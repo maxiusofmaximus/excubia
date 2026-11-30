@@ -34,6 +34,8 @@ export async function openDraft(account, draftId, { alfredCanRevise = false } = 
   detach();
   open = null;
   setEditing(false);
+  clearDraft();
+  $("mail-send").classList.add("hidden");
   const token = ++openToken;
   showView("mail");
   setError("");
@@ -46,7 +48,6 @@ export async function openDraft(account, draftId, { alfredCanRevise = false } = 
     ]);
   } catch (error) {
     if (token !== openToken) return;
-    clearDraft();
     setError(errorMessage(error));
     return;
   }
@@ -62,6 +63,7 @@ export async function openDraft(account, draftId, { alfredCanRevise = false } = 
     detach: null,
   };
   renderDraft(draft);
+  $("mail-send").classList.remove("hidden");
   attach();
   renderFlow(flows.current(draftId));
   $("mail-draft-title").focus();

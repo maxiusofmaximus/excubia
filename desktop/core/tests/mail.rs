@@ -165,14 +165,17 @@ async fn the_draft_comes_with_its_body_and_its_attachments() {
     let (base_url, captured) = spawn_server(vec![(200, DRAFT)]).await;
 
     let draft = client(&base_url)
-        .mail_draft("trabajo", "drf_1")
+        .mail_draft("trabajo", "AAMk+/example=")
         .await
         .unwrap();
 
     assert_eq!(draft.body, "Hola Bea");
     assert_eq!(draft.attachments[0].name, "presupuesto.pdf");
     let captured = captured.lock().unwrap();
-    assert_eq!(captured[0].target, "/v1/mail/drafts/drf_1?account=trabajo");
+    assert_eq!(
+        captured[0].target,
+        "/v1/mail/drafts/AAMk%2B%2Fexample%3D?account=trabajo"
+    );
 }
 
 #[tokio::test]

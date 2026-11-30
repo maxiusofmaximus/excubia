@@ -83,7 +83,7 @@ impl HostClient {
     /// no question and changes nothing.
     pub async fn mail_draft(&self, account: &str, draft_id: &str) -> MailResult<MailDraft> {
         validate_label(account)?;
-        validate_segment(draft_id)?;
+        let draft_id = encode_draft_segment(draft_id)?;
         let page: DraftPage = self
             .mail_call(
                 Method::GET,
@@ -105,7 +105,7 @@ impl HostClient {
         body: &str,
     ) -> MailResult<MailDraft> {
         validate_label(account)?;
-        validate_segment(draft_id)?;
+        let draft_id = encode_draft_segment(draft_id)?;
         let request = json!({ "account": account, "subject": subject, "body": body });
         let page: DraftPage = self
             .mail_call(
@@ -127,7 +127,7 @@ impl HostClient {
         approval_id: Option<&str>,
     ) -> MailResult<SendRequest> {
         validate_label(account)?;
-        validate_segment(draft_id)?;
+        let draft_id = encode_draft_segment(draft_id)?;
         let mut body = json!({ "account": account });
         if let Some(approval_id) = approval_id {
             validate_segment(approval_id)?;
@@ -225,6 +225,20 @@ pub(crate) fn validate_segment(id: &str) -> MailResult<()> {
     } else {
         Err(MailFailure::coded("mail_invalid_input", None))
     }
+}
+
+/// Microsoft Graph draft IDs may contain standard Base64 characters. Encode
+/// them before putting the opaque ID into a single signed URL path segment.
+fn encode_draft_segment(id: &str) -> MailResult<String> {
+    if !(1..=512).contains(&id.len())
+        || !id.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'+' | b'/' | b'=')
+        })
+    {
+        return Err(MailFailure::coded("mail_invalid_input", None));
+    }
+
+    Ok(id.replace('+', "%2B").replace('/', "%2F").replace('=', "%3D"))
 }
 
 #[derive(Debug, Deserialize)]
