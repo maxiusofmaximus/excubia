@@ -33,7 +33,7 @@ mod sweep;
 pub const ACTION: &str = "mail.send";
 
 /// How long the owner has to answer before the question expires.
-pub const SEND_TTL_SECONDS: u32 = 120;
+pub const SEND_TTL_SECONDS: u32 = 600;
 
 /// The cancel window of a send, unless the host was built with another.
 pub const DEFAULT_WINDOW: Duration = Duration::from_secs(10);

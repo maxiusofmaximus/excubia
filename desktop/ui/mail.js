@@ -72,7 +72,7 @@ function buildConnect() {
   name.autocomplete = "off";
   name.spellcheck = false;
   const kinds = kindPicker();
-  const submit = element("button", "btn primary btn-block", t("mail.connect_account"));
+  const submit = element("button", "btn primary btn-block", t("mail.connect_card_button"));
   submit.type = "submit";
   form.append(
     element("label", "field-label", t("mail.name_label")),
@@ -158,9 +158,6 @@ function onClick(event) {
   } else if (action === "cancel-revoke") {
     revoking = null;
     render();
-  } else if (action === "start-connect") {
-    ui.connect.name.focus();
-    ui.connect.form.scrollIntoView({ block: "center" });
   } else if (action === "copy-code") {
     copyText(flow.login.user_code, t("mail.code_copied"));
   } else if (action === "cancel-code") {
@@ -300,7 +297,6 @@ function connectCard() {
       "hint",
       t("mail.connect_hint"),
     ),
-    actionButton(t("mail.connect_card_button"), "start-connect", null, "btn primary btn-block"),
   );
   return card;
 }

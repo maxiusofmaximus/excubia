@@ -317,7 +317,7 @@ El id de envío o de aprobación desconocido responde `mail_invalid_input`.
   `{"seq","kind":"mail_draft","card_id","account","draft_id","to":[...],"subject","preview","created_at"}`.
   `preview` son los primeros 160 caracteres del cuerpo, con los espacios
   colapsados. La tarjeta no lleva el cuerpo ni el remitente.
-`mail_approval_denied` también cubre una aprobación caducada (120 s).
+`mail_approval_denied` también cubre una aprobación caducada (600 s).
 
 Los mensajes son fijos por código. Ningún error incluye correos, rutas, tokens
 ni `device_code`.
@@ -337,7 +337,7 @@ disable-send <etiqueta>` los quita. Un inicio de sesión normal nunca pide
 
 **Flujo.**
 1. `POST /v1/mail/drafts/{id}/send` con `{account}`: `202`,
-   `state: "awaiting_approval"`, `approval_id`, `expires_in: 120`. Crea una
+   `state: "awaiting_approval"`, `approval_id`, `expires_in: 600`. Crea una
    aprobación `mail.send` de tipo `user`, nunca delegable.
 2. El operador responde en el chat.
 3. `POST /v1/mail/drafts/{id}/send` con `{account, approval_id}`: `202`,
@@ -423,7 +423,7 @@ aprobaciones ya emitidas.
 **Reglas.**
 - Una aprobación vale para un envío. Se consume antes de programar el envío;
   reutilizarla responde `mail_approval_stale`.
-- Caducidad de la aprobación: 120 s.
+- Caducidad de la aprobación: 600 s, desde que la tarjeta se muestra por primera vez.
 - Ventana de cancelación: 10 s. Cancelar y el temporizador compiten con un
   `UPDATE` condicional; solo uno gana.
 - Límite por hora: `max_sends_per_hour` en `mail.toml`, por defecto 10 y tope

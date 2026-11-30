@@ -120,7 +120,7 @@ async fn a_send_runs_from_the_request_to_a_cancel_inside_its_window() {
     assert_eq!(status, 202, "{text}");
     let asked = parse(&text);
     assert_eq!(asked["state"], "awaiting_approval");
-    assert_eq!(asked["expires_in"], json!(120));
+    assert_eq!(asked["expires_in"], json!(600));
     let approval = asked["approval_id"]
         .as_str()
         .expect("an approval id")

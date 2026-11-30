@@ -370,7 +370,7 @@ Los códigos de envío viven en `mail.md` («Códigos de error»). Su respuesta 
 |--------|--------|-------|
 | `mail_send_not_enabled` | `400` | the account has no send consent (`host mail enable-send`) |
 | `mail_approval_stale` | `400` | the approval was spent, or the draft changed after it was approved |
-| `mail_approval_denied` | `400` | denied, or expired after 120 s; the answer for a spent `approval_id` |
+| `mail_approval_denied` | `400` | denied, or expired after 600 s; the answer for a spent `approval_id` |
 | `mail_draft_refused` | `400` | a new send question for content the owner denied: the draft must change before it is asked again (`el borrador fue rechazado; cámbialo para pedirlo de nuevo`) |
 | `mail_send_rate_limited` | `429` | the hourly limit; carries `Retry-After` |
 | `mail_invalid_input` | `400` | unknown send or approval id |
