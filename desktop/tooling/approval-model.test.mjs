@@ -86,6 +86,12 @@ test("the countdown reads minutes and padded seconds", () => {
   assert.equal(countdownText(9), "0:09");
 });
 
+test("a mail send approval counts down its host contract of 600 s, from 10:00", () => {
+  const now = Date.parse("2026-10-23T10:00:00.000Z");
+  assert.equal(remainingSeconds("2026-10-23T10:10:00.000Z", now), 600);
+  assert.equal(countdownText(600), "10:00");
+});
+
 test("a Windows cwd reads as its last folder", () => {
   assert.equal(cwdLabel("D:\\proyectos\\demo"), "demo/…");
   assert.equal(cwdLabel("/home/max/app/"), "app/…");

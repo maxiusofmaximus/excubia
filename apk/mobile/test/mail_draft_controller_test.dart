@@ -504,7 +504,7 @@ void main() {
   );
 
   test(
-    'an approval past its 120 seconds expires without a confirmation',
+    'an approval past its 600 seconds expires without a confirmation',
     () async {
       final host = _Host(
         _routes(

@@ -95,7 +95,7 @@ class MailDraftController extends ChangeNotifier {
   /// The approval the operator answers in the chat; null while no send is open.
   String? get approvalId => _approvalId;
 
-  /// When the open approval expires (120 s on the host).
+  /// When the open approval expires (600 s on the host).
   DateTime? get approvalEndsAt => _approvalEndsAt;
 
   /// When the window closes; the countdown reads it.

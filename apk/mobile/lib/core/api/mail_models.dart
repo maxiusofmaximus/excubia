@@ -98,7 +98,7 @@ class MailSendRequest {
 
   final String approvalId;
 
-  /// Seconds the approval stays open (120 on the host).
+  /// Seconds the approval stays open (600 on the host).
   final int expiresIn;
 }
 
