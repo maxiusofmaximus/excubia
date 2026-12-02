@@ -1,4 +1,4 @@
-// Ajustes → Seguridad, the row «Historial cifrado». It shows the state the host reports and
+// Ajustes → Seguridad, the row «Protección del historial». It shows the state the host reports and
 // offers the protect dialog, or the removal of the plain backup. When the host gives no
 // answer, or has no vault route (503 vault_unavailable), the whole section stays hidden.
 

@@ -95,3 +95,38 @@ async fn the_real_host_pairs_answers_and_survives_a_kill() {
 
     host.stop().await;
 }
+
+/// A clean Windows has no CLI an agent can run. The real host says so before the first message, in the
+/// shape the app reads, so the first screen can tell the person what to install (alpha.15, B1).
+#[test]
+fn the_real_host_reports_no_program_on_a_clean_path() {
+    let Some(binary) = common::host_binary() else {
+        eprintln!("saltado: falta el binario del núcleo (scripts/build-host.ps1)");
+        return;
+    };
+    let data_dir = std::env::temp_dir().join(format!("hn-engines-it-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data_dir);
+    let empty = data_dir.join("empty-path");
+    std::fs::create_dir_all(&empty).expect("carpeta vacía");
+    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+
+    let output = std::process::Command::new(&binary)
+        .arg("engines")
+        .arg("--data-dir")
+        .arg(&data_dir)
+        .env("PATH", format!("{};{system_root}\\System32", empty.display()))
+        .output()
+        .expect("el host debe ejecutarse");
+    assert!(
+        output.status.success(),
+        "engines falló: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let check = excubia_desktop::engine_commands::parse_engine_check(&String::from_utf8_lossy(
+        &output.stdout,
+    ))
+    .expect("la respuesta del host se lee");
+    assert!(!check.available, "{check:?}");
+    assert!(check.found.is_empty(), "{check:?}");
+    let _ = std::fs::remove_dir_all(&data_dir);
+}

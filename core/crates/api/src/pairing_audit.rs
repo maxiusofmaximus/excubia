@@ -81,6 +81,9 @@ pub struct PairingAttempt {
     /// The verification string shown to the Master. Not written to the audit file.
     #[serde(skip)]
     pub sas: Option<String>,
+    /// This PC's own app pairing itself with a code from `pair-code --local`: recorded, never announced in the chat.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub local: bool,
 }
 
 impl PairingAttempt {
@@ -102,6 +105,7 @@ impl PairingAttempt {
             granted_by: None,
             permissions: Vec::new(),
             sas: None,
+            local: false,
         }
     }
 }

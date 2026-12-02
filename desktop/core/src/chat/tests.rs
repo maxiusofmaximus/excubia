@@ -294,3 +294,20 @@ fn a_progress_frame_keeps_its_run_and_line_and_a_close_has_no_line() {
     assert!(close.text.is_none());
     assert_eq!(close.run_id.as_deref(), Some("run_1"));
 }
+
+#[test]
+fn the_missing_program_of_alfred_is_told_in_plain_words_in_both_languages() {
+    for code in ["seat_unavailable"] {
+        let ChatFailure::SeatUnavailable { message, action } =
+            ChatFailure::from_core(&status(409, code, "seat"), true)
+        else {
+            panic!("esperaba seat_unavailable");
+        };
+        for text in [&message, &action] {
+            for jargon in ["CLI", "MCP", "host", "motor", "engine"] {
+                assert!(!text.contains(jargon), "{jargon} en «{text}»");
+            }
+        }
+        assert!(action.contains("Comprobar de nuevo") || action.contains("Check again"));
+    }
+}

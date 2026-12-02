@@ -24,10 +24,16 @@ use excubia_pin::{unix_now, PairingLink};
 /// pairing link: the code, the LAN certificate's pins and the addresses to
 /// reach. The pins make a scanned device trust this host's certificate and no
 /// other.
-pub(super) fn pair_code(ttl_seconds: f64, lan: &[SocketAddr], data_dir: &Path) -> Result<()> {
+pub(super) fn pair_code(
+    ttl_seconds: f64,
+    lan: &[SocketAddr],
+    local: bool,
+    data_dir: &Path,
+) -> Result<()> {
     paths::ensure_data_dir(data_dir)?;
     let store = DeviceStore::open(Some(paths::devices_path(data_dir)));
-    let code = store.issue_enrollment_code(ttl_seconds)?;
+    // `--local`: the PC's own app pairs itself with this code, and that pairing posts no notice in the chat.
+    let code = store.issue_enrollment_code_for(ttl_seconds, local)?;
     excubia_host::pairing_audit::note_code_issued(data_dir, PairVia::Code);
     println!("pairing code: {code}");
     println!("single use, valid for {ttl_seconds:.0} seconds; enter it on the device");

@@ -20,6 +20,7 @@
 mod alfred;
 mod audit;
 mod devices;
+mod engines;
 mod pairing;
 mod parse;
 mod run;

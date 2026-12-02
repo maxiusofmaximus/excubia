@@ -18,6 +18,7 @@ import { installDraftCards } from "./chatdraft.js";
 import { createDelegations } from "./chatdelegations.js";
 import { filterMenuOpen, setFilterMenu } from "./chatfilters.js";
 import { chat, applyFeed, failure } from "./chatstate.js";
+import { checkEngine, openEngineLink } from "./engine-check.js";
 import { visibleOrder } from "./chatlist.js";
 import { clickRow, only, selectAll } from "./chat-select-model.js";
 import { t } from "./i18n.js";
@@ -317,6 +318,7 @@ export function installChatHandlers() {
       if (text) sender.send(text);
     } else if (target.dataset.action === "load-more") loadOlder();
     else if (target.dataset.action === "open-team") showView("agents");
+    else if (target.dataset.action === "engine-recheck") checkEngine({ refresh: true });
     else if (target.dataset.action === "review-plan") reviewPlan(target.dataset.planId);
     else if (target.dataset.action === "unarchive" && chat.conversation) {
       patchConversation(chat.conversation, { archived: false }, t("chat.unarchived"));
@@ -336,7 +338,8 @@ export function installChatHandlers() {
       patchConversation(chat.conversation, { archived: false }, t("chat.unarchived"));
     } else if (target.dataset.action === "restart-host") {
       invoke("restart_host").catch((error) => toast(failure(error).message));
-    }
+    } else if (target.dataset.action === "engine-open") openEngineLink(target.dataset.url);
+    else if (target.dataset.action === "engine-recheck") checkEngine({ refresh: true });
   });
 
   $("delegation-kill-form").addEventListener("submit", delegations.cancelAll);

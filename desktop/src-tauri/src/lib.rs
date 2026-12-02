@@ -9,6 +9,7 @@ pub mod chat_commands;
 pub mod commands;
 pub mod config;
 pub mod devices_commands;
+pub mod engine_commands;
 pub mod file_dialog;
 pub mod host_process;
 pub mod lan;
@@ -122,6 +123,7 @@ pub fn run() {
             commands::use_local_host,
             commands::use_remote_host,
             commands::restart_host,
+            engine_commands::engine_check,
             commands::agent_catalog,
             commands::set_default_agent,
             commands::create_conversation,

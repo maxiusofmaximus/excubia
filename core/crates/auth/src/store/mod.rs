@@ -34,6 +34,8 @@ struct EnrollmentCode {
     created_at: f64,
     expires_at: f64,
     used: bool,
+    /// Minted by this PC's own app to pair itself: the device it makes is not a stranger.
+    local: bool,
 }
 
 impl EnrollmentCode {

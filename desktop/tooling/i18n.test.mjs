@@ -14,8 +14,8 @@ const html = read("../ui/index.html");
 const { es, en } = dictionaries;
 
 const FILES = {
-  es: ["es.js", "es.b1.js", "es.b2.js", "es.b3.js", "es.b4.js", "es.c2.js", "es.c3.js", "es.c4.js"],
-  en: ["en.js", "en.b1.js", "en.b2.js", "en.b3.js", "en.b4.js", "en.c2.js", "en.c3.js", "en.c4.js"],
+  es: ["es.js", "es.b1.js", "es.b2.js", "es.b3.js", "es.b4.js", "es.c2.js", "es.c3.js", "es.c4.js", "es.eng.js"],
+  en: ["en.js", "en.b1.js", "en.b2.js", "en.b3.js", "en.b4.js", "en.c2.js", "en.c3.js", "en.c4.js", "en.eng.js"],
 };
 const parts = {};
 for (const [code, names] of Object.entries(FILES)) {

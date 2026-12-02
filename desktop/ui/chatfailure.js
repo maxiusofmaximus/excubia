@@ -58,7 +58,7 @@ export function renderFailure(failure, context = {}) {
     actions.append(action(t("failure.open_settings"), { action: "settings" }, "btn secondary btn-small"));
   } else if (kind === "seatUnavailable") {
     actions.append(
-      action(t("failure.check_device"), { action: "open-team" }, "btn secondary btn-small"),
+      action(t("engine.recheck"), { action: "engine-recheck" }, "btn secondary btn-small"),
       action(t("agents.retry"), { retryPending: context.pendingId || "" }, "btn primary btn-small"),
     );
   } else if (kind === "agentBusy") {

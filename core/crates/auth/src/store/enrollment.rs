@@ -46,6 +46,15 @@ impl DeviceStore {
     /// Mint a single-use pairing code and persist its hash. The plaintext is
     /// returned once, for the operator to read off the host.
     pub fn issue_enrollment_code(&self, ttl_seconds: f64) -> Result<String, StoreError> {
+        self.issue_enrollment_code_for(ttl_seconds, false)
+    }
+
+    /// Same code, marked as the PC's own app pairing itself when `local`: `enroll_marked` then says so.
+    pub fn issue_enrollment_code_for(
+        &self,
+        ttl_seconds: f64,
+        local: bool,
+    ) -> Result<String, StoreError> {
         let now = unix_seconds();
         let code = mint_enrollment_code()?;
         let mut inner = self.lock();
@@ -56,6 +65,7 @@ impl DeviceStore {
                 created_at: now,
                 expires_at: now + ttl_seconds,
                 used: false,
+                local,
             },
         );
         self.save(&inner)?;
@@ -73,6 +83,19 @@ impl DeviceStore {
         label: Option<String>,
         owner_id: &str,
     ) -> Result<Device, EnrollmentRejected> {
+        self.enroll_marked(code, curve, public_key, label, owner_id)
+            .map(|(device, _)| device)
+    }
+
+    /// `enroll`, and whether the code was this PC's own app pairing itself (`pair-code --local`).
+    pub fn enroll_marked(
+        &self,
+        code: &str,
+        curve: Curve,
+        public_key: &str,
+        label: Option<String>,
+        owner_id: &str,
+    ) -> Result<(Device, bool), EnrollmentRejected> {
         if code.is_empty() {
             return Err(EnrollmentRejected::new("enrollment code is required"));
         }
@@ -97,6 +120,7 @@ impl DeviceStore {
         // Before the code is spent: a failed draw must not burn it.
         let device_id = new_device_id()?;
         entry.used = true;
+        let local = entry.local;
         let device = Device {
             device_id,
             curve,
@@ -116,7 +140,7 @@ impl DeviceStore {
             .insert(device.device_id.clone(), device.clone());
         self.save(&inner)
             .map_err(|error| EnrollmentRejected::new(format!("store write failed: {error}")))?;
-        Ok(device)
+        Ok((device, local))
     }
 
     /// Mint (and rotate) a device's recovery code. Returned once; only the

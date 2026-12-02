@@ -50,6 +50,7 @@ impl DeviceStore {
                                 created_at: record.created_at,
                                 expires_at: record.expires_at,
                                 used: false,
+                                local: record.local,
                             },
                         )
                     })
@@ -96,6 +97,7 @@ impl DeviceStore {
                 code_hash: hash.clone(),
                 created_at: code.created_at,
                 expires_at: code.expires_at,
+                local: code.local,
             })
             .collect();
         file::write(

@@ -115,6 +115,16 @@ with line breaks turned into spaces and backticks into quotes. A refusal posts
 nothing. A failed notice is reported on stderr and never fails or undoes the
 pairing or the grant.
 
+**The app pairing itself posts nothing.** `excubia-host pair-code --local` mints
+the same single-use code, marked in the trust store (`local: true` on the code's
+record; absent otherwise). The desktop app uses it to pair with its own host, which
+is the first thing every install does and which no stranger asked for. The pairing
+a marked code makes is still written to the audit file (`"local": true` on its
+line) but posts no notice. A code minted without `--local`, and a recovery code,
+keep their notice. The mark is made on the PC by whoever can run the CLI, so it
+grants nothing a pairing code did not already grant. The notice's way out is named
+as the app names it: «Ajustes > Dispositivos».
+
 ## Verification string (SAS) — IMPLEMENTED (F1-núcleo)
 
 A pending device gets a six-digit string that the phone shows as well. The Master

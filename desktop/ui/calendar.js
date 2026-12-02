@@ -11,7 +11,7 @@ import { emptyState, errorState } from "./empty-state.js";
 import { createCalendarList } from "./calendar-list.js";
 import { createEventPanel } from "./calendar-form.js";
 import { installIcs } from "./calendar-ics.js";
-import { COMMON_ZONES, RANGES, calendarErrorText, listFailureText, zoneProblem } from "./calendar-model.js";
+import { COMMON_ZONES, RANGES, calendarErrorText, listFailureText, systemZone, zoneProblem } from "./calendar-model.js";
 
 const OFFLINE_HINT = t("calendar.offline_hint");
 const FAILED_HINT = t("calendar.failed_hint");
@@ -35,7 +35,16 @@ function paintZone(known, hint = "") {
   $("calendar-zone").hidden = !known;
   // Once a zone is set the row folds again; with none it stays folded until the operator opens it.
   if (zone) $("calendar-zone").open = false;
-  $("calendar-zone-summary").textContent = t("calendar.zone_summary", { zone: zone || t("calendar.zone_unset") });
+  $("calendar-zone-summary").textContent = zone
+    ? t("calendar.zone_summary", { zone })
+    : t("calendar.zone_summary_unset");
+  if (!zone && known) {
+    // The first visit: the PC's own zone is already in the box and the row is open, so the person
+    // only confirms it (or types theirs). Nothing is saved until they press the button.
+    const input = $("calendar-zone-input");
+    if (!input.value.trim()) input.value = systemZone();
+    $("calendar-zone").open = true;
+  }
   $("calendar-zone-hint").hidden = Boolean(zone) || !hint;
   $("calendar-zone-hint").textContent = hint;
   $("calendar-tools-hint").hidden = Boolean(zone);

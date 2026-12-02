@@ -7,13 +7,14 @@ pub const USAGE: &str = "excubia-host [--port N] [--bind ADDR] [--rows R] [--col
 [--tls-bind IP:PORT]... [--hook-ttl SECONDS] [--snapshot-lines N] \
 [--workspaces-root DIR] [--uac-plugin-dir DIR] [--tools-dir DIR] \
 [--asr-python PY --asr-script PY_FILE --asr-model DIR] [--asr-no-corrector] [--mail-sidecar http://127.0.0.1:PORT] [--spawn \"<cmdline>\"]... [--data-dir DIR]\n\
-       excubia-host pair-code [--ttl SECONDS, default 180] [--lan IP:PORT]... [--data-dir DIR]\n\
+       excubia-host pair-code [--ttl SECONDS, default 180] [--lan IP:PORT]... [--local] [--data-dir DIR]\n\
        excubia-host pair-code --pake [--uri] [--port N, default 8791] [--data-dir DIR]\n\
        excubia-host tls prepare|activate [--data-dir DIR]\n\
        excubia-host pairing-policy show|confirm|auto [--data-dir DIR]\n\
        excubia-host hook-token [--seat AGENT_ID] [--data-dir DIR]\n\
        excubia-host claude-settings --hook <excubia-uac-hook binary> [--out FILE]\n\
        excubia-host strata start | stop | status | enable-agent [--data-dir DIR]\n\
+       excubia-host engines [--data-dir DIR]\n\
        excubia-host toolchain status | install [--data-dir DIR]\n\
        excubia-host alfred local | use local|claude | status [--data-dir DIR]\n\
        excubia-host audit tail [--n N, default 50] [--data-dir DIR]\n\

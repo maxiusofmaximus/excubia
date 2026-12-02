@@ -33,6 +33,7 @@ import { checkOnboarding, installOnboarding } from "./onboarding.js";
 import { installPalette } from "./palette.js";
 import { chatBoot, chatOnConnection, chatOnEvent, chatOnStateChange } from "./chat.js";
 import { installChatHandlers } from "./chatinstall.js";
+import { checkEngine } from "./engine-check.js";
 import { installAgenda, openAgenda } from "./agenda.js";
 import { openDevices } from "./devices.js";
 import { openContacts } from "./agenda-contacts.js";
@@ -139,6 +140,8 @@ async function boot() {
     applyHostStatus(event.payload);
     renderAgents();
     chatOnConnection();
+    // The local host is up: say now, before the first message, whether Alfred has a program to work with.
+    if (event.payload && event.payload.state === "ready") checkEngine();
   });
 
   try {
@@ -156,6 +159,7 @@ async function boot() {
       // The backend owns the local host: it pairs itself and connects.
       showView("chat");
       chatBoot();
+      if (state.host && state.host.state === "ready") checkEngine();
     } else if (state.paired) {
       showView("chat");
       connectNow();

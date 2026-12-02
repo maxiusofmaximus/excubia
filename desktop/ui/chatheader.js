@@ -5,6 +5,8 @@ import { formatTime } from "./chatlist.js";
 import { chat, connection, hostName, offline } from "./chatstate.js";
 import { openStep } from "./chat-progress-model.js";
 import { conversationTitle } from "./chat-row-model.js";
+import { engine } from "./engine-state.js";
+import { engineNotice } from "./engine-check-model.js";
 
 export function renderHeader() {
   const alfred =
@@ -95,6 +97,30 @@ export function renderBanner() {
     const strong = document.createElement("strong");
     strong.textContent = t("chatheader.load_failed");
     text.append(strong, document.createTextNode(chat.loadFailure.message || ""));
+    element.classList.remove("hidden");
+    return;
+  }
+  // Before the first message: no program on this PC can answer Alfred, so say what to get and where.
+  const notice = engineNotice(engine.check, { local: Boolean(app.boot && app.boot.mode === "local") });
+  if (notice) {
+    const actions = notice.links.map((link) => [
+      t(link.label),
+      { action: "engine-open", url: link.url },
+      "btn secondary btn-small",
+    ]);
+    // A broken install is mended by installing Excubia again, not by looking twice.
+    if (notice.kind !== "broken") {
+      actions.push([
+        engine.busy ? t("engine.checking") : t("engine.recheck"),
+        { action: "engine-recheck" },
+        "btn primary btn-small",
+      ]);
+    }
+    const { element, text } = banner(actions);
+    const strong = document.createElement("strong");
+    strong.textContent = t("engine.title");
+    text.append(strong, document.createTextNode(t(notice.text)));
+    for (const button of element.querySelectorAll("[data-action='engine-recheck']")) button.disabled = engine.busy;
     element.classList.remove("hidden");
     return;
   }

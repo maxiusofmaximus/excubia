@@ -241,6 +241,20 @@ export function eventProblem(draft) {
   return null;
 }
 
+// The time zone this PC already uses, offered when the company has none yet. It is only a suggestion: the
+// zone is set once and cannot change, so the person saves it themselves. An empty string when the PC
+// names none or names one the calendar would refuse.
+export function systemZone(resolve = () => Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  try {
+    const name = String(resolve() || "").trim();
+    if (!name) return "";
+    new Intl.DateTimeFormat("en", { timeZone: name });
+    return name;
+  } catch {
+    return "";
+  }
+}
+
 export function zoneProblem(name) {
   return name.trim() ? null : t("calendar.zone_required");
 }

@@ -12,6 +12,7 @@ pub(super) fn pair_code(mut args: impl Iterator<Item = String>) -> Result<Comman
     let mut data_dir = None;
     let mut lan = Vec::new();
     let mut pake = false;
+    let mut local = false;
     let mut uri = false;
     let mut port = None;
     while let Some(arg) = args.next() {
@@ -25,6 +26,7 @@ pub(super) fn pair_code(mut args: impl Iterator<Item = String>) -> Result<Comman
                     .map_err(|_| "--ttl needs a number of seconds".to_string())?;
             }
             "--pake" => pake = true,
+            "--local" => local = true,
             "--uri" => uri = true,
             "--port" => {
                 port = Some(
@@ -48,7 +50,7 @@ pub(super) fn pair_code(mut args: impl Iterator<Item = String>) -> Result<Comman
     }
     if pake {
         // The PAKE code lives 180 s in the daemon's memory and its link has no address: these flags would be ignored.
-        if ttl_given || !lan.is_empty() {
+        if ttl_given || !lan.is_empty() || local {
             return Err("pair-code --pake takes only --port, --uri and --data-dir".to_string());
         }
         return Ok(Command::PairCodePake {
@@ -66,6 +68,7 @@ pub(super) fn pair_code(mut args: impl Iterator<Item = String>) -> Result<Comman
         return Err("--port is only for pair-code --pake (the daemon's port)".to_string());
     }
     Ok(Command::PairCode {
+        local,
         ttl_seconds,
         lan,
         data_dir: resolve_data_dir(data_dir)?,

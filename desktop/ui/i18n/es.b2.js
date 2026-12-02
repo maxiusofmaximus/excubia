@@ -220,6 +220,7 @@ export default {
   "calendar.failed_hint": "Sin zona horaria no puedes crear ni importar eventos todavía.",
   "calendar.zone_summary": "Zona horaria: {zone} · Cambiar",
   "calendar.zone_unset": "sin fijar",
+  "calendar.zone_summary_unset": "Zona horaria: por elegir · Elegir",
   "calendar.idle_with_zone": "Elige un evento de la lista para verlo aquí, o crea uno con «{button}».",
   "calendar.idle_no_zone": "Aquí verás cada evento al elegirlo.",
   "recipes.empty": "Cuando algo salga bien, guárdalo como receta y repítelo con un toque.",

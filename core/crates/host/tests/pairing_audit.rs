@@ -133,6 +133,43 @@ async fn a_pairing_leaves_one_notice_and_a_refusal_leaves_none() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn this_pcs_own_app_pairing_itself_leaves_no_notice_but_a_phone_still_does() {
+    let host = TestHost::start("pairing-notice-local").await;
+    let own = DemoIdentity::generate("", "Escritorio");
+    let local_code = host
+        .devices
+        .issue_enrollment_code_for(excubia_auth::ENROLLMENT_TTL_SECONDS, true)
+        .expect("issue local code");
+    pair_device(
+        &host.base_url(),
+        "p256",
+        &own.public_key_b64(),
+        "Escritorio",
+        &local_code,
+    )
+    .await
+    .expect("pair the app itself");
+    assert!(
+        notice_texts(&host.chat).is_empty(),
+        "the app pairing itself is no news"
+    );
+
+    let phone = DemoIdentity::generate("", "Phone");
+    pair_device(
+        &host.base_url(),
+        "p256",
+        &phone.public_key_b64(),
+        "Phone",
+        &host.pair_code(),
+    )
+    .await
+    .expect("pair a phone");
+    let texts = notice_texts(&host.chat);
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    assert!(texts[0].starts_with("Nuevo dispositivo pendiente: `Phone`"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_second_pairing_reuses_the_notice_conversation() {
     let host = TestHost::start("pairing-notice-reuse").await;
     for label in ["Phone", "Tablet"] {

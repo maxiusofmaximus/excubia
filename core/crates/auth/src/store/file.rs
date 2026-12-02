@@ -137,6 +137,9 @@ pub struct CodeRecord {
     pub created_at: f64,
     #[serde(default)]
     pub expires_at: f64,
+    /// Minted by this PC's own app for itself (`pair-code --local`): the pairing it makes is no news.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local: bool,
 }
 
 /// Read a store. Every failure is the caller's to turn into "trust nobody".

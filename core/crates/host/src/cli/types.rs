@@ -89,6 +89,8 @@ pub enum TlsCommand {
 pub enum Command {
     Run(RunOptions),
     PairCode {
+        /// `--local`: the code is for this PC's own app, so the pairing it makes posts no notice.
+        local: bool,
         ttl_seconds: f64,
         /// The addresses a device may reach the LAN listener at, for the link.
         lan: Vec<SocketAddr>,
@@ -146,6 +148,10 @@ pub enum Command {
     /// `excubia-host alfred local|use local|use claude|status`: the model Alfred answers with.
     Alfred {
         command: AlfredCommand,
+        data_dir: PathBuf,
+    },
+    /// `excubia-host engines`: is there a CLI on this PC that can answer Alfred? One JSON line.
+    Engines {
         data_dir: PathBuf,
     },
     /// `excubia-host audit tail [--n N]`: the last N events of the audit log, readable.

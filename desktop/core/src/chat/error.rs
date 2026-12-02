@@ -163,9 +163,9 @@ impl ChatFailure {
                 },
                 409 => match code.unwrap_or(message).trim() {
                     "seat_unavailable" => ChatFailure::SeatUnavailable {
-                        message: pick("El host no encuentra un CLI con MCP. El historial se conserva y no se perdió ningún mensaje.", "The host cannot find a CLI with MCP. The history is kept and no message was lost.")
+                        message: pick("Alfred necesita un programa de inteligencia artificial instalado en este PC y no encuentra ninguno. Tu historial se conserva y no se perdió ningún mensaje.", "Alfred needs an artificial intelligence program installed on this PC and cannot find one. Your history is kept and no message was lost.")
                             .to_string(),
-                        action: pick("Revisa el motor y el CLI en el equipo del host.", "Check the engine and the CLI on the host PC.").to_string(),
+                        action: pick("Instala uno y pulsa «Comprobar de nuevo».", "Install one and press “Check again”.").to_string(),
                     },
                     "agent_busy" => ChatFailure::AgentBusy {
                         message: pick("Tu mensaje no se envió. Reinténtalo cuando termine el turno actual.", "Your message was not sent. Try again when the current turn finishes.")
@@ -314,9 +314,9 @@ pub(super) fn status_failure(
     if status == StatusCode::CONFLICT {
         return match detail.as_deref().unwrap_or("") {
             "seat_unavailable" => ChatFailure::SeatUnavailable {
-                message: pick("El host no encuentra un CLI con MCP. El historial se conserva y no se perdió ningún mensaje.", "The host cannot find a CLI with MCP. The history is kept and no message was lost.")
+                message: pick("Alfred necesita un programa de inteligencia artificial instalado en este PC y no encuentra ninguno. Tu historial se conserva y no se perdió ningún mensaje.", "Alfred needs an artificial intelligence program installed on this PC and cannot find one. Your history is kept and no message was lost.")
                     .to_string(),
-                action: pick("Revisa el motor y el CLI en el equipo del host.", "Check the engine and the CLI on the host PC.").to_string(),
+                action: pick("Instala uno y pulsa «Comprobar de nuevo».", "Install one and press “Check again”.").to_string(),
             },
             "agent_busy" => ChatFailure::AgentBusy {
                 message: pick("Tu mensaje no se envió. Reinténtalo cuando termine el turno actual.", "Your message was not sent. Try again when the current turn finishes.")

@@ -21,6 +21,22 @@ fn a_pairing_code_lives_three_minutes_unless_told_otherwise() {
 }
 
 #[test]
+fn pair_code_local_is_for_this_pcs_own_app_and_not_for_pake() {
+    let Command::PairCode { local, .. } =
+        parse(args(&["pair-code", "--local", "--data-dir", "d"])).expect("parse")
+    else {
+        panic!("expected pair-code");
+    };
+    assert!(local);
+    let Command::PairCode { local, .. } = parse(args(&["pair-code"])).expect("parse") else {
+        panic!("expected pair-code");
+    };
+    assert!(!local);
+    assert!(parse(args(&["pair-code", "--pake", "--local"])).is_err());
+    assert!(USAGE.contains("[--local]"), "{USAGE}");
+}
+
+#[test]
 fn devices_recovery_takes_one_device_id_and_a_data_dir() {
     let Command::Devices { command, data_dir } =
         parse(args(&["devices", "recovery", "dev-abc", "--data-dir", "d"])).expect("parse")
@@ -138,4 +154,16 @@ fn pairing_policy_refuses_unknown_subcommands_and_arguments() {
     assert!(parse(args(&["pairing-policy"])).is_err());
     assert!(parse(args(&["pairing-policy", "maybe"])).is_err());
     assert!(parse(args(&["pairing-policy", "show", "--now"])).is_err());
+}
+
+#[test]
+fn engines_takes_only_a_data_dir_and_refuses_anything_else() {
+    let Command::Engines { data_dir } =
+        parse(args(&["engines", "--data-dir", "somewhere"])).expect("parse")
+    else {
+        panic!("not an engines command");
+    };
+    assert_eq!(data_dir, PathBuf::from("somewhere"));
+    assert!(parse(args(&["engines"])).is_ok());
+    assert!(parse(args(&["engines", "--lan", "x"])).is_err());
 }

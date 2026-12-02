@@ -23,6 +23,7 @@ pub mod craft;
 pub mod doc_create;
 pub mod doc_edit;
 pub mod doc_tools;
+pub mod engine_check;
 mod hook_token;
 pub mod local_mode;
 pub mod mail_api;

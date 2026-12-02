@@ -220,6 +220,7 @@ export default {
   "calendar.failed_hint": "Without a time zone you cannot create or import events yet.",
   "calendar.zone_summary": "Time zone: {zone} · Change",
   "calendar.zone_unset": "not set",
+  "calendar.zone_summary_unset": "Time zone: to choose · Choose",
   "calendar.idle_with_zone": "Pick an event from the list to see it here, or create one with “{button}”.",
   "calendar.idle_no_zone": "You will see each event here when you pick it.",
   "recipes.empty": "When something works, save it as a recipe and repeat it with one tap.",

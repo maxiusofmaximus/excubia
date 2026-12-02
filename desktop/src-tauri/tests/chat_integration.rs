@@ -478,7 +478,11 @@ async fn a_host_without_a_cli_answers_seat_unavailable() {
         .expect_err("sin CLI no hay asiento");
     match error {
         ChatFailure::SeatUnavailable { action, .. } => {
-            assert!(action.contains("CLI"), "{action}");
+            // In plain words: what to do, with no «CLI», «MCP», «host» or «motor».
+            assert!(action.contains("Comprobar de nuevo"), "{action}");
+            for jargon in ["CLI", "MCP", "host", "motor"] {
+                assert!(!action.contains(jargon), "{action}");
+            }
         }
         other => panic!("esperaba seat_unavailable, llegó {other:?}"),
     }

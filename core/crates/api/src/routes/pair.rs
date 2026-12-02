@@ -45,6 +45,8 @@ struct Granted {
     via: PairVia,
     /// The permissions the tailnet policy granted at once; empty when the device stays pending.
     auto_granted: Vec<Permission>,
+    /// The code was minted by this PC's own app for itself (`pair-code --local`): no stranger to announce.
+    local: bool,
 }
 
 /// What a tailnet pairing gets when the owner chose `tailnet_auto_accept`. Never `approve` or `admin`:
@@ -105,7 +107,7 @@ pub async fn pair(
                 PairOutcome::Paired => device_sas(ctx.host_pin.as_ref(), &granted.device),
                 _ => None,
             };
-            audit(
+            audit_marked(
                 &ctx,
                 &ip,
                 granted.outcome,
@@ -113,6 +115,7 @@ pub async fn pair(
                 Some(&granted.device.device_id),
                 granted.device.label.as_deref(),
                 sas,
+                granted.local,
             );
             if !granted.auto_granted.is_empty() {
                 audit_auto_grant(&ctx, &ip, &granted.device, &granted.auto_granted);
@@ -165,14 +168,18 @@ fn grant(
         return Ok(granted);
     }
 
-    match ctx.devices.enroll(
+    match ctx.devices.enroll_marked(
         code,
         curve,
         &payload.public_key,
         payload.label.clone(),
         &owner,
     ) {
-        Ok(device) => issue(ctx, device, PairOutcome::Paired, PairVia::Code),
+        Ok((device, local)) => {
+            let mut granted = issue(ctx, device, PairOutcome::Paired, PairVia::Code)?;
+            granted.local = local;
+            Ok(granted)
+        }
         Err(error) if error.internal => Err(ApiError::internal(error)),
         // A recovery code re-keys its device; anything else is the uniform refusal.
         Err(_) => match ctx.devices.use_recovery_code(
@@ -188,6 +195,7 @@ fn grant(
                 outcome: PairOutcome::Recovered,
                 via: PairVia::Recovery,
                 auto_granted: Vec::new(),
+                local: false,
             }),
             Err(error) if error.internal => Err(ApiError::internal(error)),
             Err(_) => Err(rejected()),
@@ -228,6 +236,7 @@ fn issue(
             outcome,
             via,
             auto_granted: Vec::new(),
+            local: false,
         }),
         Ok(None) => Err(ApiError::internal("device vanished while pairing")),
         Err(error) => Err(ApiError::internal(error)),
@@ -254,8 +263,25 @@ pub(super) fn audit(
     label: Option<&str>,
     sas: Option<String>,
 ) {
+    audit_marked(ctx, source_ip, outcome, via, device_id, label, sas, false);
+}
+
+/// `audit`, and whether the pairing was this PC's own app pairing itself: the line stays in the file,
+/// the chat posts nothing about it.
+#[allow(clippy::too_many_arguments)]
+fn audit_marked(
+    ctx: &ApiContext,
+    source_ip: &str,
+    outcome: PairOutcome,
+    via: PairVia,
+    device_id: Option<&str>,
+    label: Option<&str>,
+    sas: Option<String>,
+    local: bool,
+) {
     let mut attempt = PairingAttempt::new(outcome, via, device_id, label, source_ip);
     attempt.sas = sas;
+    attempt.local = local;
     ctx.pairing_audit.record(&attempt);
     ctx.audit
         .record(&AuditEvent::new("pair", device_id, outcome.name()).with("via", via.name()));

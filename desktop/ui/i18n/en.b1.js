@@ -281,7 +281,7 @@ export default {
   "delegation.not_done": "Not done",
   "delegation.task_kicker": "Task",
   "vault.state_protected": "Your history is encrypted (AES-256).",
-  "vault.state_plain": "Your history is stored unencrypted on this PC.",
+  "vault.state_plain": "Your history is stored on this PC without a key. That is normal at the start: there is nothing to do now. If you share the PC or want more privacy, protect it with a key only you have.",
   "vault.backup_note": "An unencrypted copy from before protection is kept.",
   "hire.hired": "Hired",
   "hire.aria_hired": "{name}, {title}: hired",

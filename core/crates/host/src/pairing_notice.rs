@@ -118,10 +118,15 @@ fn notice_text(attempt: &PairingAttempt) -> Option<String> {
     ) {
         return None;
     }
+    // This PC's own app pairing itself (a code from `pair-code --local`) is the first thing every install
+    // does: nobody asked it, so the chat says nothing. The audit line stays.
+    if attempt.local && attempt.outcome == PairOutcome::Paired {
+        return None;
+    }
     let device = attempt.device_id.as_deref()?;
     let label = label_span(attempt.label.as_deref().unwrap_or_default());
     // People read this in the chat: no ids or commands, the way out is the app's own button.
-    let undo = "Si no fuiste tú, revócalo en Ajustes > Mis dispositivos.";
+    let undo = "Si no fuiste tú, revócalo en Ajustes > Dispositivos.";
     match attempt.outcome {
         PairOutcome::Paired => {
             // Without a pin there is no string to check, so the notice leaves it out.
@@ -187,7 +192,7 @@ mod tests {
             notice_text(&paired).expect("a notice"),
             "Nuevo dispositivo pendiente: `Phone`, sin permisos. \
              Este número debe ser el que muestra tu móvil: **042817**. \
-             Si no fuiste tú, revócalo en Ajustes > Mis dispositivos."
+             Si no fuiste tú, revócalo en Ajustes > Dispositivos."
         );
     }
 
@@ -226,8 +231,19 @@ mod tests {
         assert_eq!(
             recovered,
             "Se usó el código de recuperación de `Pixel`. \
-             Si no fuiste tú, revócalo en Ajustes > Mis dispositivos."
+             Si no fuiste tú, revócalo en Ajustes > Dispositivos."
         );
+    }
+
+    #[test]
+    fn this_pcs_own_app_pairing_itself_posts_nothing() {
+        let mut own = attempt(PairOutcome::Paired, Some("dev-1"), Some("Escritorio"));
+        own.sas = Some("042817".to_owned());
+        own.local = true;
+        assert!(notice_text(&own).is_none());
+        // The same pairing from a stranger's code still announces itself.
+        own.local = false;
+        assert!(notice_text(&own).is_some());
     }
 
     #[test]
@@ -265,7 +281,7 @@ mod tests {
             notice_text(&unnamed).expect("a notice"),
             "Nuevo dispositivo pendiente: `sin nombre`, sin permisos. \
              Este número debe ser el que muestra tu móvil: **123456**. \
-             Si no fuiste tú, revócalo en Ajustes > Mis dispositivos."
+             Si no fuiste tú, revócalo en Ajustes > Dispositivos."
         );
     }
 }

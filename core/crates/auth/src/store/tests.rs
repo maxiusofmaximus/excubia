@@ -45,6 +45,24 @@ fn enrollment_codes_are_single_use_and_persisted_hashed() {
 }
 
 #[test]
+fn a_local_code_says_so_once_spent_and_survives_a_reopen() {
+    let (store, path, _dir) = temp_store("local-code");
+    let own = store.issue_enrollment_code_for(600.0, true).expect("issue");
+    let phone = store.issue_enrollment_code_for(600.0, false).expect("issue");
+
+    // The CLI mints the code in one process and the daemon spends it in another.
+    let daemon = DeviceStore::open(Some(path));
+    let (_, local) = daemon
+        .enroll_marked(&own, Curve::P256, &public_key(), Some("PC".into()), "")
+        .expect("enroll own");
+    assert!(local, "the code of this PC's own app is marked");
+    let (_, local) = daemon
+        .enroll_marked(&phone, Curve::P256, &public_key(), None, "")
+        .expect("enroll phone");
+    assert!(!local, "an ordinary code stays unmarked");
+}
+
+#[test]
 fn expired_codes_are_refused() {
     let (store, _, _dir) = temp_store("expired");
     let code = store.issue_enrollment_code(0.0).expect("issue");

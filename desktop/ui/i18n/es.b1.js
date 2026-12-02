@@ -281,7 +281,7 @@ export default {
   "delegation.not_done": "No se hizo",
   "delegation.task_kicker": "Tarea",
   "vault.state_protected": "Tu historial está cifrado (AES-256).",
-  "vault.state_plain": "Tu historial está guardado sin cifrar en este PC.",
+  "vault.state_plain": "Tu historial se guarda en este PC sin clave. Es lo normal al empezar: no hace falta hacer nada ahora. Si compartes el PC o quieres más privacidad, protégelo con una clave que solo tú tengas.",
   "vault.backup_note": "Queda una copia sin cifrar de antes de proteger.",
   "hire.hired": "Contratado",
   "hire.aria_hired": "{name}, {title}: contratado",

@@ -53,7 +53,7 @@ impl AppState {
             Err(error) => return Err(error.describe(WriteAction::Read).text()),
         }
 
-        let code = pair_code_from(&self.run_host_cli(&["pair-code"]).await?)?;
+        let code = pair_code_from(&self.run_host_cli(&["pair-code", "--local"]).await?)?;
         let label = lock(&self.inner).config.label.clone();
         let response = pair_device(
             base_url,
