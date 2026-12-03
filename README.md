@@ -28,6 +28,18 @@ El escritorio trae dentro el host, el programa que aloja a los agentes: no hay
 nada más que instalar. Los agentes sí van aparte: Excubia usa los que ya tengas
 en el PC (`claude`, `codex`, `commandcode`, `gemini` u `opencode`).
 
+### Desinstalar (Windows)
+
+Abre **Configuración → Aplicaciones → Aplicaciones instaladas**, busca
+**Excubia** y pulsa **Desinstalar**. También puedes ejecutar `uninstall.exe` desde
+la carpeta donde instalaste Excubia. Se quitan la app y el host incluido; los
+agentes que hayas instalado aparte se gestionan por separado.
+
+La configuración y los datos suelen guardarse en
+`%APPDATA%\dev.excubia.desktop`; los registros y datos de WebView2, en
+`%LOCALAPPDATA%\dev.excubia.desktop`. Una instalación anterior o personalizada
+puede usar otras carpetas. Revisa qué datos deseas conservar antes de borrarlos.
+
 ### Móvil (Android)
 
 Descarga el APK de la [última versión](https://github.com/maxiusofmaximus/excubia/releases/latest)
@@ -55,6 +67,52 @@ agentes CLI ──pty──▶ host (Rust, en tu PC)
   clave y firma cada petición; puedes revocar uno sin tocar los demás.
 - **Tú apruebas lo delicado.** Las acciones sensibles de un agente esperan tu
   visto bueno en el escritorio o en el móvil.
+
+## Privacidad y conexiones de red
+
+Excubia no incluye actualización automática ni telemetría: no hemos encontrado
+ninguna de las dos cosas en el código. Estas son las conexiones que hace la app
+y cuándo se producen:
+
+- **Dentro de tu PC.** El escritorio arranca al abrirse el host que lleva dentro
+  y habla con él por el bucle local (127.0.0.1). Nada sale de tu equipo.
+- **Red local (LAN), apagada por defecto.** Solo se usa si activas el
+  emparejamiento por LAN (`lan_pairing`, `false` por defecto). Entonces el host
+  escucha en tu red con TLS y anuncia su servicio por mDNS mientras hay un código
+  de emparejamiento activo.
+- **Móvil.** La app de Android solo se conecta con el PC que emparejaste y
+  consulta su estado mientras está abierta. Pide internet, cámara (para escanear
+  el QR), micrófono (voz), contactos (si los importas) y notificaciones.
+- **Correo de Microsoft 365 (Microsoft Graph).** Solo si añades una cuenta de
+  correo. Excubia lee, redacta, mueve o envía correo cuando se lo pides tú o un
+  agente que tú diriges, y cada envío espera tu aprobación. Para no usarlo, no
+  añadas ninguna cuenta.
+- **Agentes de IA** (`claude`, `codex`, `commandcode`, `gemini`, `opencode`).
+  Cada uno se conecta a su proveedor cuando trabaja en lo que le pediste. Esas
+  conexiones las hace el propio agente, no Excubia. En `opencode`, Excubia escribe
+  una configuración con la actualización automática, compartir y la búsqueda web
+  desactivadas; para los demás, las actualizaciones y la telemetría se desactivan
+  en cada herramienta.
+- **Puntuador de aprobaciones, apagado por defecto** (`backend = "none"`). Si lo
+  configuras, manda la pregunta de cada aprobación a un modelo local
+  (`local_http`, solo en 127.0.0.1 o localhost) o a un endpoint `https` en la nube
+  (`cloud`) con la clave que indiques.
+- **Instalación y actualización manuales.** `install.ps1` consulta la API de
+  GitHub y descarga el instalador solo cuando lo ejecutas. La app no se actualiza
+  sola: repite el comando para actualizar.
+
+## Code signing policy
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation
+
+- Committers and reviewers: maxiusofmaximus
+- Approvers: maxiusofmaximus
+
+**Estado actual:** el repositorio todavía no tiene un flujo que publique el
+instalador de escritorio desde GitHub Actions. Hoy los binarios se compilan en un
+equipo local. Hasta que exista ese flujo, esta sección describe el objetivo y no
+una práctica vigente: ningún binario publicado está declarado como construido en
+GitHub Actions.
 
 ## Documentación
 
