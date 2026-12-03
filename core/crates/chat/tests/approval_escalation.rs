@@ -155,6 +155,91 @@ fn a_level_that_runs_out_climbs_and_the_ttl_expires_it() {
     );
 }
 
+/// A command the lead itself asks for: nobody decides their own request.
+fn ask_as(team: &Team, seat: &str, command: &str) -> Approval {
+    let args = json!({ "command": command });
+    let cwd = team.root.to_string_lossy().to_string();
+    team.store
+        .create_approval(NewApproval {
+            conversation_id: Some(team.conversation.clone()),
+            seat_id: Some(seat.to_string()),
+            agent_label: None,
+            run_id: None,
+            pane_id: None,
+            kind: ApprovalKind::Command,
+            tool: "bash".to_string(),
+            summary: format!("Ejecutar comando: {command}"),
+            cwd: Some(cwd.clone()),
+            paths: Vec::new(),
+            risk: None,
+            action_digest: action_digest("command", "bash", &args, &cwd, &[]),
+            payload_redacted: Some(args),
+            ttl_seconds: DEFAULT_TTL_SECONDS,
+        })
+        .expect("approval")
+}
+
+// Sandbox alpha.17 (H2): the lead asked for a command and its card reached the operator after 80 s,
+// because the first 40 s waited at a lead level that cannot answer its own request.
+#[test]
+fn the_request_of_the_lead_skips_the_lead_level_and_waits_at_the_cto() {
+    let (team, clock) = timed("lead-own");
+    let approval = ask_as(&team, &team.lead, "npm install left-pad");
+    assert_eq!(approval.level.as_deref(), Some("cto"));
+    assert_eq!(approval.escalated_from.as_deref(), Some("policy"));
+    assert_eq!(approval.reason.as_deref(), Some("decider_unavailable"));
+
+    // The lead cannot decide it, and the CTO can.
+    assert!(matches!(
+        team.store
+            .decide_delegated(&lead_actor(&team), &approval.id, Decision::Approve, None),
+        Err(ChatError::ApprovalSelfApproval)
+    ));
+    assert_eq!(team.store.pending_for_approver(&lead_actor(&team)).expect("lead list").len(), 0);
+
+    clock.advance_secs(39);
+    assert_eq!(read(&team, &approval.id).level.as_deref(), Some("cto"));
+    clock.advance_secs(1);
+    let user = read(&team, &approval.id);
+    assert_eq!(user.level.as_deref(), Some("user"));
+    assert_eq!(user.escalated_from.as_deref(), Some("cto"));
+    assert_eq!(user.reason.as_deref(), Some("timeout"));
+    assert_eq!(user.status, ApprovalStatus::Pending);
+}
+
+#[test]
+fn the_cto_decides_the_request_of_the_lead() {
+    let (team, _clock) = timed("lead-own-cto");
+    let approval = ask_as(&team, &team.lead, "npm install left-pad");
+    let alfred = SeatActor {
+        agent_id: team.alfred.clone(),
+        role_id: "alfred".to_string(),
+        project_id: None,
+        conversation_id: team.conversation.clone(),
+        run_id: String::new(),
+    };
+    let decided = team
+        .store
+        .decide_delegated(&alfred, &approval.id, Decision::Approve, None)
+        .expect("the CTO decides the lead's request");
+    assert_eq!(decided.status, ApprovalStatus::Approved);
+}
+
+#[test]
+fn the_request_of_the_cto_goes_straight_to_the_operator() {
+    let (team, _clock) = timed("cto-own");
+    let approval = ask_as(&team, &team.alfred, "npm install left-pad");
+    assert_eq!(approval.level.as_deref(), Some("user"));
+}
+
+#[test]
+fn the_request_of_a_specialist_still_waits_at_the_lead() {
+    let (team, _clock) = timed("specialist-own");
+    let approval = ask(&team, "npm install left-pad");
+    assert_eq!(approval.level.as_deref(), Some("lead"));
+    assert_eq!(approval.reason.as_deref(), Some("no_rule"));
+}
+
 #[test]
 fn a_decision_in_time_stops_the_clock() {
     let (team, clock) = timed("in-time");

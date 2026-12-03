@@ -424,13 +424,46 @@ async fn a_hook_without_the_token_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_showing_of_a_cto_card_starts_no_clock_and_only_an_approver_reports_it() {
     let (host, client, _device) = approver_host("uac-seen").await;
-    let hook = host.run_hook("uac-seen");
-    let (status, body) = host
-        .hook_request(&hook.token, "POST", "/v1/chat/approvals", Some(open_body("cargo test")))
-        .await;
-    assert_eq!(status, 201, "{body}");
-    let approval_id: Value = serde_json::from_str(&body).expect("json");
-    let approval_id = approval_id["approval_id"].as_str().expect("id").to_string();
+    // The lead of a project asks inside its folder: it cannot decide its own request, so the
+    // card waits at the CTO level (a request of Alfred himself goes straight to the operator).
+    let project = host
+        .chat
+        .create_project(excubia_chat::NewProject {
+            name: "Demo".to_string(),
+            root_path: host.data_dir.join("demo"),
+        })
+        .expect("project");
+    let lead = project.lead.as_ref().expect("lead").agent_id.clone();
+    let conversation = host
+        .chat
+        .create_conversation(excubia_chat::NewConversation {
+            title: Some("uac-seen".to_string()),
+            project_id: Some(project.id.clone()),
+        })
+        .expect("conversation")
+        .id;
+    let args = json!({ "command": "npm install left-pad" });
+    let cwd = host.data_dir.join("demo").to_string_lossy().to_string();
+    let approval_id = host
+        .chat
+        .create_approval(excubia_chat::NewApproval {
+            conversation_id: Some(conversation),
+            seat_id: Some(lead),
+            agent_label: Some("ernesto".to_string()),
+            run_id: None,
+            pane_id: None,
+            kind: excubia_chat::ApprovalKind::Command,
+            tool: "bash".to_string(),
+            summary: "Ejecutar comando: npm install left-pad".to_string(),
+            cwd: Some(cwd.clone()),
+            paths: Vec::new(),
+            risk: None,
+            action_digest: excubia_chat::action_digest("command", "bash", &args, &cwd, &[]),
+            payload_redacted: Some(args),
+            ttl_seconds: excubia_chat::DEFAULT_TTL_SECONDS,
+        })
+        .expect("approval")
+        .id;
     let seen_path = format!("/v1/chat/approvals/{approval_id}/seen");
     let before = pending(&client).await[0]["expires_at"].clone();
 

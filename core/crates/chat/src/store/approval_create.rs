@@ -353,6 +353,7 @@ impl super::ChatStore {
             &transaction,
             &mut placement,
             basis.project_id.as_deref(),
+            seat_of(&basis.context, new).as_deref(),
             basis.context.conversation_id.is_some(),
             now_ms,
             expires_ms,

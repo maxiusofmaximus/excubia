@@ -188,9 +188,10 @@ fn without_a_project_the_policy_places_nothing_and_allows_nothing() {
     let desk = desk("unplaced");
     let approval = desk.ask("cargo test", Path::new("/work"), None);
 
-    // No project, so no lead can be placed: the approval skips to the CTO.
+    // No project, so no lead can be placed; the asking seat is Alfred, who cannot decide his own
+    // request (RFC approvals-escalation §4), so the approval goes to the operator.
     assert_eq!(approval.status, ApprovalStatus::Pending);
-    assert_eq!(approval.level.as_deref(), Some("cto"));
+    assert_eq!(approval.level.as_deref(), Some("user"));
     assert_eq!(approval.reason.as_deref(), Some("decider_unavailable"));
 }
 

@@ -39,24 +39,30 @@ pub(super) struct Hop {
 
 /// Whether a level has someone to decide. The lead of the project and the
 /// CTO count while their seat is not stopped; a stopped seat has no panel.
+/// The seat that asked never counts: nobody decides their own request (RFC
+/// approvals-escalation §3-§4), so a level only they could fill has no one.
 fn available(
     connection: &Connection,
     level: ApprovalLevel,
     project_id: Option<&str>,
+    requester: Option<&str>,
 ) -> Result<bool, ChatError> {
     let seats: i64 = match level {
         ApprovalLevel::Lead => match project_id {
             None => return Ok(false),
             Some(project_id) => connection.query_row(
                 "SELECT COUNT(*) FROM agent_seat
-                  WHERE role_id = 'lead' AND project_id = ?1 AND status != 'stopped'",
-                [project_id],
+                  WHERE role_id = 'lead' AND project_id = ?1 AND status != 'stopped'
+                    AND (?2 IS NULL OR id != ?2)",
+                params![project_id, requester],
                 |row| row.get(0),
             )?,
         },
         ApprovalLevel::Cto => connection.query_row(
-            "SELECT COUNT(*) FROM agent_seat WHERE role_id = 'alfred' AND status != 'stopped'",
-            [],
+            "SELECT COUNT(*) FROM agent_seat
+              WHERE role_id = 'alfred' AND status != 'stopped'
+                AND (?1 IS NULL OR id != ?1)",
+            params![requester],
             |row| row.get(0),
         )?,
         _ => 1,
@@ -71,6 +77,7 @@ pub(super) fn hop(
     connection: &Connection,
     from: ApprovalLevel,
     project_id: Option<&str>,
+    requester: Option<&str>,
     now_ms: i64,
     expires_ms: i64,
     reason: &'static str,
@@ -84,7 +91,7 @@ pub(super) fn hop(
     let mut skipped = false;
     let mut candidate = from.next();
     while let Some(level) = candidate {
-        if level == ApprovalLevel::User || available(connection, level, project_id)? {
+        if level == ApprovalLevel::User || available(connection, level, project_id, requester)? {
             let reason = if skipped { DECIDER_UNAVAILABLE } else { reason };
             return Ok(Hop { level, reason });
         }
@@ -103,6 +110,7 @@ pub(super) fn route(
     connection: &Connection,
     placement: &mut Placement,
     project_id: Option<&str>,
+    requester: Option<&str>,
     has_conversation: bool,
     now_ms: i64,
     expires_ms: i64,
@@ -119,7 +127,7 @@ pub(super) fn route(
     } else if waits_for_agent && placement.level == ApprovalLevel::Lead {
         let reason = placement.reason.unwrap_or("no_rule");
         let from = placement.escalated_from.unwrap_or(ApprovalLevel::Policy);
-        let climbed = hop(connection, from, project_id, now_ms, expires_ms, reason)?;
+        let climbed = hop(connection, from, project_id, requester, now_ms, expires_ms, reason)?;
         placement.level = climbed.level;
         placement.reason = Some(climbed.reason);
     }
@@ -284,6 +292,7 @@ fn escalate(
         connection,
         from,
         project_id.as_deref(),
+        approval.seat_id.as_deref(),
         at_ms,
         expires_ms,
         TIMEOUT,
