@@ -19,6 +19,8 @@ import {
   formatBytes,
   isAtRest,
   needsSettings,
+  rememberAccountNames,
+  shownAccountName,
 } from "./mail-model.js";
 
 const flows = createSendFlows({ invoke });
@@ -52,10 +54,12 @@ export async function openDraft(account, draftId, { alfredCanRevise = false } = 
     return;
   }
   if (token !== openToken) return;
+  rememberAccountNames(accounts);
   const entry = accounts.find((item) => item.label === account);
   open = {
     draftId,
     account,
+
     draft,
     alfredCanRevise,
     sendEnabled: Boolean(entry && entry.send_enabled),
@@ -164,7 +168,7 @@ function clearDraft() {
 
 // What the operator reads: the fields, the body as plain text, the attachments.
 function renderDraft(draft) {
-  $("mail-draft-account").textContent = t("mail.draft_account", { account: draft.account });
+  $("mail-draft-account").textContent = t("mail.draft_account", { account: shownAccountName(draft.account) });
   const rows = [
     [t("mail.draft_from"), draft.from || "—"],
     [t("mail.draft_to"), addressLine(draft.to)],

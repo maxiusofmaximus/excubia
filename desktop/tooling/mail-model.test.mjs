@@ -6,7 +6,13 @@ import {
   APPROVAL_DENIED_TEXT,
   APPROVAL_STALE_TEXT,
   SEND_FAILED_TEXT,
+  accountDisplayName,
   accountNameProblem,
+  rememberAccountNames,
+  resetAccountNames,
+  ensureAccountName,
+  accountNameKnown,
+  shownAccountName,
   addressLine,
   approvalStep,
   attachmentLine,
@@ -133,15 +139,46 @@ test("only the codes the operator can fix in the settings point there", () => {
   assert.equal(needsSettings("mail_approval_stale"), false);
 });
 
-test("a name the host cannot keep is refused before the sign-in starts", () => {
-  // alpha.15 sandbox: «Prueba ficticia» passed Microsoft and failed afterwards on the space.
-  for (const bad of ["Prueba ficticia", "Cuenta ñ", "a/b", ".oculta", "", "x".repeat(65)]) {
-    const problem = accountNameProblem(bad);
-    assert.ok(problem && /espacios|spaces/.test(problem), `${bad}: ${problem}`);
-  }
-  for (const good of ["Trabajo", "Personal", "trabajo-1", "ana.perez@outlook.com", "x".repeat(64)]) {
+test("an account can be named naturally: spaces, accents and symbols are fine", () => {
+  // alpha.15/16 sandbox: «Prueba ficticia» was refused for its space; the host now makes the label.
+  for (const good of [
+    "Prueba ficticia",
+    "Trabajo personal",
+    "Correo de Ana",
+    "Cuenta ñandú «única»",
+    "Trabajo",
+    "ana.perez@outlook.com",
+    "日本語",
+    "x".repeat(64),
+    "ñ".repeat(64),
+  ]) {
     assert.equal(accountNameProblem(good), null, good);
   }
+});
+
+test("only an empty, too long or control-character name is refused", () => {
+  for (const bad of ["", "   ", "x".repeat(65), "a\nb", "a\u0000b", undefined]) {
+    const problem = accountNameProblem(bad);
+    assert.ok(problem && /1 (y|to) 64/.test(problem), `${JSON.stringify(bad)}: ${problem}`);
+  }
+});
+
+test("the typed name is always what is shown, and an old account shows its label", () => {
+  assert.equal(accountDisplayName({ label: "Prueba-ficticia", display_name: "Prueba ficticia" }), "Prueba ficticia");
+  assert.equal(accountDisplayName({ label: "Trabajo" }), "Trabajo");
+  assert.equal(accountDisplayName({ label: "Trabajo", display_name: "  " }), "Trabajo");
+  assert.equal(accountDisplayName({ label: "Trabajo", display_name: "" }), "Trabajo");
+  rememberAccountNames([
+    { label: "Prueba-ficticia", display_name: "Prueba ficticia" },
+    { label: "Correo-de-Ana-2", display_name: "Correo-de-Ana" },
+    { label: "viejo" },
+  ]);
+  assert.equal(shownAccountName("Prueba-ficticia"), "Prueba ficticia");
+  assert.equal(shownAccountName("Correo-de-Ana-2"), "Correo-de-Ana");
+  assert.equal(shownAccountName("viejo"), "viejo");
+  assert.equal(shownAccountName("desconocida"), "desconocida");
+  const rows = digestRows({ account: "Prueba-ficticia", from: "a@b.c" });
+  assert.equal(rows[0][1], "Prueba ficticia");
 });
 
 test("the code step says Microsoft may ask for a password or a verification code on its own page", async () => {
@@ -149,4 +186,36 @@ test("the code step says Microsoft may ask for a password or a verification code
   assert.match(dictionaries.es["mail.device_hint"], /Microsoft puede pedírtela, o un código de verificación/);
   assert.match(dictionaries.en["mail.device_hint"], /Microsoft may ask for it, or for a verification code/);
   assert.doesNotMatch(dictionaries.es["mail.device_hint"], /Aquí no se piden contraseñas/);
+});
+
+test("the typed name is loaded on demand, once at a time, and a miss is not asked again at once", async () => {
+  resetAccountNames();
+  let asked = 0;
+  const list = [{ label: "Correo-de-Ana", display_name: "Correo de Ana" }];
+  const fetchAccounts = async () => {
+    asked += 1;
+    return list;
+  };
+  const [one, two] = await Promise.all([
+    ensureAccountName("Correo-de-Ana", fetchAccounts, 1000),
+    ensureAccountName("Correo-de-Ana", fetchAccounts, 1000),
+  ]);
+  assert.deepEqual([one, two, asked], ["Correo de Ana", "Correo de Ana", 1]);
+  // Known: no request. Unknown label: one read, then none inside the retry window, one after it.
+  assert.equal(await ensureAccountName("Correo-de-Ana", fetchAccounts, 1001), "Correo de Ana");
+  assert.equal(await ensureAccountName("otra", fetchAccounts, 20000), "otra");
+  assert.equal(asked, 2);
+  assert.equal(await ensureAccountName("otra", fetchAccounts, 20500), "otra");
+  assert.equal(asked, 2);
+  assert.equal(await ensureAccountName("otra", fetchAccounts, 36000), "otra");
+  assert.equal(asked, 3);
+});
+
+test("a failing account list leaves the label and does not throw", async () => {
+  resetAccountNames();
+  const name = await ensureAccountName("trabajo", async () => {
+    throw new Error("boom");
+  });
+  assert.equal(name, "trabajo");
+  assert.equal(accountNameKnown("trabajo"), false);
 });

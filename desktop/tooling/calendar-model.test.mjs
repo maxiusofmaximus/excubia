@@ -11,6 +11,7 @@ import {
   calendarErrorText,
   deleteQuestion,
   emptyListText,
+  enterAtHours,
   eventProblem,
   eventRow,
   formValues,
@@ -23,6 +24,7 @@ import {
   reminderChoices,
   reminderFromSelect,
   reminderLabel,
+  setCurrentYear,
   shiftAnchor,
   whenText,
   windowLabel,
@@ -31,6 +33,9 @@ import {
 } from "../ui/calendar-model.js";
 
 const MADRID = "Europe/Madrid";
+
+// The fixtures are dated 2026: «the current year» is pinned so the tests do not age.
+setCurrentYear(() => 2026);
 
 function event(overrides) {
   return {
@@ -265,4 +270,32 @@ test("a list that cannot be read names the missing grant", () => {
     listFailureText({ kind: "forbidden" }),
     "Este dispositivo no tiene el permiso READ_STATE. Pídeselo al PC.",
   );
+});
+
+test("an event in another year says the year (alpha.16 sandbox P-1: «15 ene» was 2027)", () => {
+  const next = event({ start_utc: "2027-01-15T09:30:00.000Z", end_utc: null });
+  assert.match(whenText(next, MADRID), /^15 ene 2027, 10:30$/);
+  const wholeDay = event({ all_day: true, start_utc: "2027-01-14T23:00:00.000Z", end_utc: null });
+  assert.match(whenText(wholeDay, MADRID), /15 ene 2027/);
+  assert.equal(windowLabel(windowOf("day", "2027-01-15")), "15 ene 2027");
+  assert.match(groupByDay([next], MADRID)[0].label, /15 de enero de 2027/);
+  assert.match(whenText(event({}), MADRID), /^29 oct, 09:30/, "the current year stays out");
+  setCurrentYear(() => 2027);
+  try {
+    assert.equal(windowLabel(windowOf("day", "2027-01-15")), "15 ene", "in 2027 the year is the current one");
+    assert.match(whenText(event({}), MADRID), /^29 oct 2026, /, "last year says its year");
+  } finally {
+    setCurrentYear(() => 2026);
+  }
+});
+
+test("a first click on the time field enters at the hours; the next ones move between segments", () => {
+  const calls = [];
+  const input = { focus: () => calls.push("focus") };
+  const event = { preventDefault: () => calls.push("prevent") };
+  assert.equal(enterAtHours(input, event, {}), true);
+  assert.deepEqual(calls, ["prevent", "focus"]);
+  calls.length = 0;
+  assert.equal(enterAtHours(input, event, input), false, "already focused: the click picks the segment");
+  assert.deepEqual(calls, []);
 });

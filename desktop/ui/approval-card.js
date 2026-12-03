@@ -39,7 +39,8 @@ import {
   stampFor,
 } from "./approval-model.js";
 import { moveBatch } from "./approval-move.js";
-import { digestRows } from "./mail-model.js";
+import { invoke } from "./core.js";
+import { accountNameKnown, digestRows, ensureAccountName } from "./mail-model.js";
 import { githubSection } from "./github-link-card.js";
 import { githubExplanation, githubMissing, isGithubLinkTool } from "./github-link-model.js";
 
@@ -98,12 +99,26 @@ function actionsRow(entry, status, mine) {
 }
 
 // What the operator reads before a send: the host's `details`, as text only.
-function mailDigest(details) {
+// The account row shows the name the person typed. The card can appear before any page that lists the
+// accounts was opened (and after a restart), so while the host's list is unknown the row starts with the
+// label and is filled in place as soon as the list arrives; the card is not redrawn.
+export function mailDigest(details, fetchAccounts = readAccounts) {
   const list = element("dl", "mail-digest");
-  for (const [label, value] of digestRows(details)) {
-    list.append(element("dt", null, label), element("dd", null, value));
-  }
+  digestRows(details).forEach(([label, value], index) => {
+    const cell = element("dd", null, value);
+    if (index === 0 && details.account && !accountNameKnown(details.account)) {
+      ensureAccountName(details.account, fetchAccounts).then((name) => {
+        if (cell.textContent !== name) cell.textContent = name;
+      });
+    }
+    list.append(element("dt", null, label), cell);
+  });
   return list;
+}
+
+function readAccounts() {
+  if (!invoke) return Promise.reject(new Error("no host"));
+  return invoke("mail_accounts");
 }
 
 function forbiddenNote() {

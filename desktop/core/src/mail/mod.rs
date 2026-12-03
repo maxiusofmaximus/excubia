@@ -133,7 +133,11 @@ fn detail_code(body: &[u8]) -> Option<String> {
 /// One account of the store. `send_enabled` is true only with the send consent.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct MailAccount {
+    /// The host's identifier for the account (safe for a file name).
     pub label: String,
+    /// The name the person typed; empty when talking to a host that predates free names.
+    #[serde(default)]
+    pub display_name: String,
     #[serde(default)]
     pub tenant: String,
     #[serde(default)]

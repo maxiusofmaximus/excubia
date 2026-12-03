@@ -85,7 +85,7 @@ export default {
   "mail.name_label": "Nombre para esta cuenta",
   "mail.kind_label": "Tipo de cuenta",
   "mail.name_required": "Escribe un nombre para la cuenta.",
-  "mail.name_invalid": "Ese nombre no sirve: usa solo letras sin acentos, números, guiones, puntos o @, sin espacios (por ejemplo: Trabajo o Personal).",
+  "mail.name_invalid": "Ese nombre no sirve: escribe entre 1 y 64 caracteres, sin saltos de línea (por ejemplo: Trabajo personal o Correo de Ana).",
   "mail.open_by_id": "Abrir borrador por id",
   "mail.open_submit": "Abrir borrador",
   "mail.account_label": "Cuenta",

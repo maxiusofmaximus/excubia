@@ -267,11 +267,23 @@ pub(super) fn resolve_context(
         if !conversation_exists(connection, conversation_id)? {
             return Err(ChatError::NoSuchConversation);
         }
-        // The seat's open task in this same conversation is the one the card belongs to.
-        let delegation = match &new.seat_id {
-            Some(seat_id) => active_delegation_of(connection, "to_agent_id", seat_id)?
-                .filter(|delegation| &delegation.0 == conversation_id),
-            None => None,
+        // A run-scoped hook names its task by the run: that task is the one the card belongs to, and a
+        // task that is no longer open takes no new card (the CLI of a cancelled task may still ask, and
+        // nothing would ever close what it leaves pending: alpha.16 sandbox I-A).
+        let run_task = delegation_of_run(connection, &new.run_id)?
+            .filter(|delegation| &delegation.0 == conversation_id);
+        if let Some(task) = &run_task {
+            if !delegation_is_open(connection, &task.1)? {
+                return Err(ChatError::ApprovalScopeDenied);
+            }
+        }
+        // Otherwise the seat's open task in this same conversation is the one the card belongs to.
+        let delegation = match (run_task, &new.seat_id) {
+            (Some(task), _) => Some((task.0, task.1)),
+            (None, Some(seat_id)) => active_delegation_of(connection, "to_agent_id", seat_id)?
+                .filter(|delegation| &delegation.0 == conversation_id)
+                .map(|delegation| (delegation.0, delegation.1)),
+            (None, None) => None,
         };
         return Ok(ApprovalContext {
             conversation_id: Some(conversation_id.clone()),

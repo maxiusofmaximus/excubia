@@ -149,7 +149,7 @@ export default {
   "calendar.ics_result_label": "Result of the .ics file",
   "calendar.skipped": "Skipped",
   "calendar.zone": "Time zone",
-  "calendar.zone_hint": "Events are shown and edited in your company time zone. I suggest this PC's; if it is not yours, type another. It is set only once.",
+  "calendar.zone_hint": "Events are shown and edited in your company time zone. I suggest this PC's because it is the one its clock uses; if it is not yours, type another. It is set only once.",
   "calendar.zone_label": "Zone",
   "calendar.zone_save": "Save time zone",
   "calendar.range_label": "Period",

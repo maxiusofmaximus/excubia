@@ -67,7 +67,16 @@ pub async fn run_event_loop(
         }
         sink.connection(ConnectionStatus::Connecting).await;
 
-        let response = match client.events().await {
+        // A loop that was cancelled while the request was in flight (the local host restarted and a
+        // new loop took over) must not report its failure: it would overwrite the new loop's state.
+        let response = tokio::select! {
+            _ = cancel.cancelled() => return,
+            response = client.events() => response,
+        };
+        if cancel.is_cancelled() {
+            return;
+        }
+        let response = match response {
             Ok(response) => response,
             Err(error) => {
                 if error.is_fatal_for_stream() {
@@ -137,6 +146,9 @@ pub async fn run_event_loop(
             }
         };
 
+        if cancel.is_cancelled() {
+            return;
+        }
         sink.connection(ConnectionStatus::Offline { reason }).await;
 
         if !sleep_or_cancel(&cancel, delay).await {

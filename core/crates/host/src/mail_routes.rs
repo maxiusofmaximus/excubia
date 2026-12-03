@@ -100,6 +100,7 @@ impl MailActions for MailLogins {
             .into_iter()
             .map(|account| MailAccount {
                 label: account.label,
+                display_name: account.display_name,
                 tenant: account.tenant.as_str().to_owned(),
                 upn: account.upn,
                 send_enabled: account.send_enabled,

@@ -24,6 +24,7 @@ import {
 import {
   calendarErrorText,
   deleteQuestion,
+  enterAtHours,
   eventProblem,
   formValues,
   joinDateTime,
@@ -61,6 +62,7 @@ function edgeField({ id, label, value, allDay }) {
   time.value = stored.time;
   time.hidden = allDay;
   time.setAttribute("aria-label", `${t("calendarform.time")} · ${label}`);
+  time.addEventListener("pointerdown", (event) => enterAtHours(time, event, document.activeElement));
 
   const caption = element("label", "agenda-label", label);
   caption.htmlFor = id;

@@ -85,7 +85,7 @@ export default {
   "mail.name_label": "Name for this account",
   "mail.kind_label": "Account type",
   "mail.name_required": "Type a name for the account.",
-  "mail.name_invalid": "That name will not work: use only letters without accents, numbers, hyphens, dots or @, and no spaces (for example: Work or Personal).",
+  "mail.name_invalid": "That name will not work: use 1 to 64 characters, with no line breaks (for example: Personal work or Ana's mail).",
   "mail.open_by_id": "Open draft by ID",
   "mail.open_submit": "Open draft",
   "mail.account_label": "Account",

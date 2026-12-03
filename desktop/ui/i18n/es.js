@@ -149,7 +149,7 @@ export default {
   "calendar.ics_result_label": "Resultado del archivo .ics",
   "calendar.skipped": "Omitidos",
   "calendar.zone": "Zona horaria",
-  "calendar.zone_hint": "Los eventos se muestran y se editan en la zona de tu empresa. Te propongo la de este PC; si no es la tuya, escribe otra. Se fija una sola vez.",
+  "calendar.zone_hint": "Los eventos se muestran y se editan en la zona de tu empresa. Te propongo la de este PC porque es la que marca su reloj; si no es la tuya, escribe otra. Se fija una sola vez.",
   "calendar.zone_label": "Zona",
   "calendar.zone_save": "Guardar zona",
   "calendar.range_label": "Periodo",

@@ -114,6 +114,9 @@ impl AppState {
     }
 
     pub fn stop_local_host(&self) {
+        // The stream belongs to the host that is going away: left running, it reports the dying
+        // host as offline after the next host is already connected (alpha.16 sandbox I-C).
+        self.stop_stream();
         if let Some(shutdown) = lock(&self.host_shutdown).take() {
             shutdown.cancel();
         }

@@ -211,3 +211,62 @@ fn a_resident_request_with_no_open_task_is_refused() {
     );
     assert_eq!(team.store.pending_approval_count().expect("count"), 0);
 }
+
+/// A request as a run-scoped hook opens it: the conversation, the seat and the run.
+fn run_ask(team: &Team, run_id: Option<String>, digest: &str) -> Result<String, ChatError> {
+    team.store
+        .create_approval(NewApproval {
+            conversation_id: Some(team.conversation.clone()),
+            seat_id: Some(team.lead.clone()),
+            agent_label: None,
+            run_id,
+            pane_id: None,
+            kind: ApprovalKind::Command,
+            tool: "bash".to_string(),
+            summary: "Set-Content prueba.txt".to_string(),
+            cwd: None,
+            paths: Vec::new(),
+            risk: Some(Risk::High),
+            action_digest: digest.to_string(),
+            payload_redacted: Some(json!({ "command": "Set-Content prueba.txt" })),
+            ttl_seconds: 600,
+        })
+        .map(|approval| approval.id)
+}
+
+/// The run a task was handed to: what its CLI's hook sends with every request.
+fn run_of(team: &Team, delegation: &str) -> Option<String> {
+    team.store
+        .lock()
+        .query_row("SELECT run_id FROM delegation WHERE id = ?1", [delegation], |row| row.get(0))
+        .expect("run of the delegation")
+}
+
+/// alpha.16 sandbox I-A: cancelling the task left its card in «Pendientes de ti».
+#[test]
+fn cancelling_a_task_closes_the_card_of_its_run_scoped_hook() {
+    let team = team();
+    let delegation = assign(&team, "Crea un archivo de prueba").expect("delegation");
+    let run_id = run_of(&team, &delegation);
+    let card = run_ask(&team, run_id, &digest("f")).expect("approval");
+    assert_eq!(team.store.pending_approval_count().expect("count"), 1);
+
+    team.store.cancel_delegation(&delegation).expect("cancel");
+
+    assert_eq!(team.store.pending_approval_count().expect("count"), 0);
+    assert_eq!(team.store.approval(&card).expect("row").status.as_str(), "expired");
+}
+
+/// The cancelled task's CLI may still be running: what it asks next is refused, not left pending.
+#[test]
+fn a_run_scoped_request_after_the_task_was_cancelled_is_refused() {
+    let team = team();
+    let delegation = assign(&team, "Crea un archivo de prueba").expect("delegation");
+    let run_id = run_of(&team, &delegation);
+    team.store.cancel_delegation(&delegation).expect("cancel");
+
+    let late = run_ask(&team, run_id, &digest("g"));
+
+    assert!(matches!(late, Err(ChatError::ApprovalScopeDenied)), "{late:?}");
+    assert_eq!(team.store.pending_approval_count().expect("count"), 0);
+}

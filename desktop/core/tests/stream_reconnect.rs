@@ -264,3 +264,52 @@ fn state_frame(revision: u64, pane_id: &str) -> String {
     });
     format!("event: state\ndata: {payload}\n\n")
 }
+
+/// alpha.16 sandbox I-C: the local host restarted, a new loop took over and the cancelled one, whose request
+/// was still in flight, reported its failure afterwards: the screen said «Sin conexión» on a healthy host.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancelled_loop_never_reports_offline_after_it_was_replaced() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (close_now, closed) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        read_headers(&mut socket).await;
+        // The old host is going away: no answer, then the connection drops.
+        let _ = closed.await;
+        let _ = socket.shutdown().await;
+    });
+
+    let identity = DeviceIdentity::generate("dev-test", "test");
+    let client = Arc::new(HostClient::new(&format!("http://{address}"), identity).unwrap());
+    let store = Arc::new(Mutex::new(StateStore::default()));
+    let sink = Arc::new(RecordingSink::default());
+    let cancel = CancellationToken::new();
+    let task = tokio::spawn(run_event_loop(
+        client,
+        store,
+        sink.clone(),
+        cancel.clone(),
+        StreamOptions {
+            retry_base: Duration::from_millis(20),
+            retry_max: Duration::from_millis(60),
+            idle_timeout: Duration::from_secs(3),
+        },
+    ));
+    wait_until("the request is in flight", || {
+        sink.connections.lock().unwrap().contains(&"connecting")
+    })
+    .await;
+
+    // The new loop takes over (this one is cancelled) and only then does the old request fail.
+    cancel.cancel();
+    let _ = close_now.send(());
+    timeout(Duration::from_secs(2), task)
+        .await
+        .expect("the cancelled loop must stop")
+        .unwrap();
+
+    let seen = sink.connections.lock().unwrap().clone();
+    assert_eq!(seen, vec!["connecting"], "a replaced loop reported {seen:?}");
+    server.abort();
+}

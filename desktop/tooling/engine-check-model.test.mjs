@@ -71,3 +71,9 @@ test("the OpenCode button lands on the Desktop download, not on the home page", 
     assert.match(dictionaries[language]["engine.missing"], /Desktop/);
   }
 });
+
+test("the notice says what to do when Edge asks to keep the download", () => {
+  // alpha.16 sandbox I-D: Edge held the OpenCode installer until «Conservar» was pressed in the downloads list.
+  assert.match(dictionaries.es["engine.missing"], /Edge[^.]*descarga no es habitual[^.]*«Conservar»/);
+  assert.match(dictionaries.en["engine.missing"], /Edge[^.]*download is not common[^.]*“Keep”/);
+});

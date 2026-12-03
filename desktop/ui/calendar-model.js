@@ -130,9 +130,36 @@ export function shiftAnchor(id, anchor, step) {
   return addDays(anchor, step * rangeOf(id).days);
 }
 
-const shortDate = (day) => dayDate(day).toLocaleDateString(locale(), { day: "numeric", month: "short", timeZone: "UTC" });
+// A click on a time field lands on the segment under the pointer: on its right side that is the minutes,
+// and the entry starts there (alpha.16 sandbox P-3). When the field did not have the focus yet, the first
+// click only focuses it, which starts at the hours; the next clicks move between segments as usual.
+export function enterAtHours(input, event, active) {
+  if (active === input) return false;
+  event.preventDefault();
+  input.focus();
+  return true;
+}
+
+// The year is said only when it is not the current one: «15 ene 2027» in 2026, «15 ene» in 2027.
+let currentYear = () => new Date().getFullYear();
+
+// For tests: the clock the «current year» comes from.
+export function setCurrentYear(read) {
+  currentYear = read;
+}
+
+const yearPart = (day) => (day.slice(0, 4) === String(currentYear()) ? {} : { year: "numeric" });
+
+const shortDate = (day) =>
+  dayDate(day).toLocaleDateString(locale(), { day: "numeric", month: "short", ...yearPart(day), timeZone: "UTC" });
 const longDate = (day) =>
-  dayDate(day).toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  dayDate(day).toLocaleDateString(locale(), {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    ...yearPart(day),
+    timeZone: "UTC",
+  });
 
 export function windowLabel({ from, to }) {
   const last = addDays(to, -1);

@@ -16,7 +16,9 @@ use excubia_mail::auth::{
     poll_device_login, start_device_login, start_send_consent, DeviceLogin, Tenant,
 };
 use excubia_mail::graph::fetch_upn;
-use excubia_mail::{check_account_label, Account, AccountStore, HttpTransport, MailError, Redacted};
+use excubia_mail::{
+    check_account_label, Account, AccountStore, HttpTransport, MailError, Redacted,
+};
 use serde::Serialize;
 
 use crate::mail_send::MailSends;
@@ -46,7 +48,10 @@ pub struct LoginStart {
 /// One login this host has started, and where it stands.
 struct Login {
     login_id: String,
+    /// What the client asked with: the name typed for a login, the label for a consent.
     account: String,
+    /// The label the account is (or will be) saved under.
+    label: String,
     purpose: Purpose,
     status: LoginStatus,
 }
@@ -55,6 +60,8 @@ struct Login {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AccountSummary {
     pub label: String,
+    /// The name the person typed; the label itself for an account saved before free names.
+    pub display_name: String,
     pub tenant: Tenant,
     pub upn: String,
     pub send_enabled: bool,
@@ -173,11 +180,36 @@ impl MailLogins {
             .client_id
             .clone()
             .ok_or(MailError::NotConfigured)?;
+        // A login takes any name the person typed: the label (the account's file name) is made from it
+        // here, so no name is refused after the person signed in at Microsoft. A consent works on an
+        // account that exists, so `account` is already its label.
+        //
+        // The label is chosen and reserved in one step, under the lock and before any await: two
+        // logins that start together cannot pick the same label. The reservation is a pending
+        // login, taken back by the guard if the start fails or the caller gives up.
+        let login_id = new_ulid();
+        let (label, display_name) = match purpose {
+            Purpose::Login => self.reserve_login(&login_id, account)?,
+            Purpose::Send => {
+                self.record(
+                    &login_id,
+                    account.trim(),
+                    account,
+                    purpose,
+                    LoginStatus::Pending,
+                );
+                (account.to_owned(), None)
+            }
+        };
+        let mut reservation = Reservation {
+            logins: self,
+            login_id: login_id.clone(),
+            armed: true,
+        };
         if purpose == Purpose::Login {
-            // The label is the account's file name: refuse a bad one now, before the person signs in at
-            // Microsoft, not when the account is saved afterwards (`mail_invalid_input` after «¡Hecho!»).
-            check_account_label(account)?;
+            check_account_label(&label)?;
         }
+        let shown = display_name.as_deref().unwrap_or(&label);
         if let Some(conversation) = conversation_id {
             self.inner
                 .chat
@@ -186,11 +218,11 @@ impl MailLogins {
         }
         let transport = self.inner.transport.as_ref();
         let device = match purpose {
-            Purpose::Login => start_device_login(transport, &client_id, account, tenant).await?,
-            Purpose::Send => start_send_consent(transport, &client_id, account, tenant).await?,
+            Purpose::Login => start_device_login(transport, &client_id, &label, tenant).await?,
+            Purpose::Send => start_send_consent(transport, &client_id, &label, tenant).await?,
         };
         let start = LoginStart {
-            login_id: new_ulid(),
+            login_id,
             user_code: device.user_code.clone(),
             verification_uri: device.verification_uri.clone(),
             expires_in: device.expires_in,
@@ -202,28 +234,36 @@ impl MailLogins {
                 .open_mail_card(NewMailCard {
                     conversation_id: conversation,
                     login_id: &start.login_id,
-                    account,
+                    account: shown,
                     user_code: &start.user_code,
                     verification_uri: &start.verification_uri,
                     expires_in: start.expires_in,
                 })
                 .map_err(chat_error)?;
         }
-        self.record(&start.login_id, account, purpose, LoginStatus::Pending);
+        // The login stands from here: the background task owns it.
+        reservation.armed = false;
 
         let logins = self.clone();
         let login_id = start.login_id.clone();
-        let label = account.to_owned();
+        let typed = account.trim().to_owned();
         tokio::spawn(async move {
             let status = logins
-                .finish(purpose, &client_id, &label, tenant, &device)
+                .finish(
+                    purpose,
+                    &client_id,
+                    &label,
+                    display_name.as_deref(),
+                    tenant,
+                    &device,
+                )
                 .await;
             // The card goes before the status is published, so whoever sees the
             // final status finds no card left behind.
             if logins.inner.chat.close_mail_card(&login_id).is_err() {
                 eprintln!("mail: the sign-in card could not be taken away");
             }
-            logins.record(&login_id, &label, purpose, status);
+            logins.record(&login_id, &typed, &label, purpose, status);
         });
         Ok(start)
     }
@@ -252,7 +292,9 @@ impl MailLogins {
         self.logins()
             .iter()
             .rev()
-            .find(|login| login.account == account && login.purpose == purpose)
+            .find(|login| {
+                login.purpose == purpose && (login.account == account || login.label == account)
+            })
             .map(|login| login.status.clone())
             .ok_or_else(unknown_login)
     }
@@ -266,6 +308,7 @@ impl MailLogins {
             .into_iter()
             .map(|account| AccountSummary {
                 send_enabled: account.send_enabled(),
+                display_name: account.shown_name().to_owned(),
                 label: account.label,
                 tenant: account.tenant,
                 upn: account.upn,
@@ -294,6 +337,7 @@ impl MailLogins {
         purpose: Purpose,
         client_id: &str,
         label: &str,
+        display_name: Option<&str>,
         tenant: Tenant,
         device: &DeviceLogin,
     ) -> LoginStatus {
@@ -312,7 +356,10 @@ impl MailLogins {
             match purpose {
                 Purpose::Login => {
                     let upn = fetch_upn(transport, tokens.access_token()).await?;
-                    let account = Account::new(label, tenant, upn.clone(), tokens);
+                    let mut account = Account::new(label, tenant, upn.clone(), tokens);
+                    if let Some(name) = display_name {
+                        account = account.named(name);
+                    }
                     self.inner.store.save(&account)?;
                     Ok::<String, MailError>(upn)
                 }
@@ -336,17 +383,55 @@ impl MailLogins {
     }
 
     /// Records the status of a login, starting it on first sight.
-    fn record(&self, login_id: &str, account: &str, purpose: Purpose, status: LoginStatus) {
+    fn record(
+        &self,
+        login_id: &str,
+        account: &str,
+        label: &str,
+        purpose: Purpose,
+        status: LoginStatus,
+    ) {
         let mut logins = self.logins();
         match logins.iter_mut().find(|login| login.login_id == login_id) {
             Some(login) => login.status = status,
             None => logins.push(Login {
                 login_id: login_id.to_owned(),
                 account: account.to_owned(),
+                label: label.to_owned(),
                 purpose,
                 status,
             }),
         }
+    }
+
+    /// Chooses the label for a name the person typed and records the login as pending, both under
+    /// one lock, so a second login cannot choose the same label in between. Only local files are
+    /// read while the lock is held; no network call is made.
+    fn reserve_login(
+        &self,
+        login_id: &str,
+        account: &str,
+    ) -> Result<(String, Option<String>), MailError> {
+        let mut logins = self.logins();
+        let reserved: Vec<String> = logins
+            .iter()
+            .filter(|login| login.purpose == Purpose::Login && login.status == LoginStatus::Pending)
+            .map(|login| login.label.clone())
+            .collect();
+        let (label, shown) = self.inner.store.resolve_label(account, &reserved)?;
+        logins.push(Login {
+            login_id: login_id.to_owned(),
+            account: account.trim().to_owned(),
+            label: label.clone(),
+            purpose: Purpose::Login,
+            status: LoginStatus::Pending,
+        });
+        Ok((label, shown))
+    }
+
+    /// Takes back a login that never started.
+    fn release(&self, login_id: &str) {
+        self.logins().retain(|login| login.login_id != login_id);
     }
 
     fn logins(&self) -> MutexGuard<'_, Vec<Login>> {
@@ -354,6 +439,21 @@ impl MailLogins {
             .logins
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Frees the label a login reserved when the start fails or is dropped before it ends.
+struct Reservation<'a> {
+    logins: &'a MailLogins,
+    login_id: String,
+    armed: bool,
+}
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.logins.release(&self.login_id);
+        }
     }
 }
 

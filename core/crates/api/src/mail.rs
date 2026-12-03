@@ -37,6 +37,8 @@ pub enum MailLoginStatus {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct MailAccount {
     pub label: String,
+    /// The name the person typed, shown wherever the account shows; the label for an older account.
+    pub display_name: String,
     pub tenant: String,
     pub upn: String,
     pub send_enabled: bool,

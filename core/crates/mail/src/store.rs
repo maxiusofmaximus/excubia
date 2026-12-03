@@ -26,13 +26,18 @@ const FORMAT_VERSION: u8 = 1;
 const KEY_FILE: &str = "master.key";
 const ACCOUNT_SUFFIX: &str = ".json";
 const MAX_LABEL_BYTES: usize = 64;
+const MAX_NAME_CHARS: usize = 64;
 
 /// One signed-in mailbox. `send` holds the tokens of the send consent: present
 /// only after the owner grants `Mail.Send` (MAIL2A), and removed by revoking it.
 /// `rules` holds the tokens of the rules consent (F3A) in the same way.
 #[derive(Clone)]
 pub struct Account {
+    /// The identifier: what the store file is named after. Always passes `validate_label`.
     pub label: String,
+    /// The name the person typed («Prueba ficticia»), shown wherever the account shows. `None` for an
+    /// account saved before names were free: its label is then what the person typed.
+    pub display_name: Option<String>,
     pub tenant: Tenant,
     pub upn: String,
     pub tokens: Tokens,
@@ -49,12 +54,26 @@ impl Account {
     ) -> Self {
         Self {
             label: label.into(),
+            display_name: None,
             tenant,
             upn: upn.into(),
             tokens,
             send: None,
             rules: None,
         }
+    }
+
+    /// The same account shown under the name the person typed.
+    pub fn named(self, display_name: impl Into<String>) -> Self {
+        Self {
+            display_name: Some(display_name.into()),
+            ..self
+        }
+    }
+
+    /// What to show for this account: the typed name, or the label of an older account.
+    pub fn shown_name(&self) -> &str {
+        self.display_name.as_deref().unwrap_or(&self.label)
     }
 
     /// The same account with rotated login tokens; the send and rules consents
@@ -112,6 +131,7 @@ impl fmt::Debug for Account {
         formatter
             .debug_struct("Account")
             .field("label", &self.label)
+            .field("display_name", &self.display_name)
             .field("tenant", &self.tenant)
             .field("upn", &self.upn)
             .field("tokens", &self.tokens)
@@ -325,10 +345,106 @@ impl AccountStore {
         }
     }
 
+    /// The label to save a login under for the name the person typed, and the name to show (`None`
+    /// when the name already is the label, as for every account saved before free names).
+    ///
+    /// - An account that already shows that name keeps its label: signing in again renews it.
+    /// - Otherwise the label is the name made safe (`label_for_name`), with `-2`, `-3`… added when
+    ///   another account or a login in progress (`reserved`) already uses it, ignoring case because
+    ///   the label is a file name and Windows does not tell «Work» from «work».
+    pub fn resolve_label(
+        &self,
+        name: &str,
+        reserved: &[String],
+    ) -> Result<(String, Option<String>), MailError> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > MAX_NAME_CHARS || name.chars().any(char::is_control)
+        {
+            return Err(MailError::InvalidInput(Redacted::new(
+                "an account name is 1-64 printable characters",
+            )));
+        }
+        let accounts = self.names()?;
+        if let Some((label, _)) = accounts
+            .iter()
+            .find(|(label, shown)| shown == name && !is_reserved(label, reserved))
+        {
+            let shown = (label != name).then(|| name.to_owned());
+            return Ok((label.clone(), shown));
+        }
+        let base = label_for_name(name);
+        let taken = |candidate: &str| {
+            accounts
+                .iter()
+                .any(|(label, _)| label.eq_ignore_ascii_case(candidate))
+                || is_reserved(candidate, reserved)
+        };
+        let mut label = base.clone();
+        let mut n = 2u32;
+        while taken(&label) {
+            label = format!("{base}-{n}");
+            n += 1;
+        }
+        let shown = (label != name).then(|| name.to_owned());
+        Ok((label, shown))
+    }
+
+    /// `(label, shown name)` of every account, read from the files (no token kept).
+    fn names(&self) -> Result<Vec<(String, String)>, MailError> {
+        let mut out = Vec::new();
+        for label in self.labels()? {
+            // An unreadable file still holds its label, so a new name never lands on it.
+            let shown = match self.load(&label) {
+                Ok(Some(account)) => account.shown_name().to_owned(),
+                _ => label.clone(),
+            };
+            out.push((label, shown));
+        }
+        Ok(out)
+    }
+
     fn path(&self, label: &str) -> Result<PathBuf, MailError> {
         validate_label(label)?;
         Ok(self.dir.join(format!("{label}{ACCOUNT_SUFFIX}")))
     }
+}
+
+fn is_reserved(label: &str, reserved: &[String]) -> bool {
+    reserved
+        .iter()
+        .any(|other| other.eq_ignore_ascii_case(label))
+}
+
+/// A safe label for a name the person typed: accents dropped («Correo de Ana» → `Correo-de-Ana`,
+/// «Día» → `Dia`), every other run of unusual characters turned into one `-`, at most 56 bytes so
+/// `-NN` still fits. A name with no usable letter («日本語») becomes `cuenta`.
+pub fn label_for_name(name: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    let mut out = String::new();
+    let mut pending_dash = false;
+    for ch in name.trim().nfd().filter(|ch| !is_combining(*ch)) {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '@') || (ch == '.' && !out.is_empty()) {
+            if pending_dash && !out.is_empty() {
+                out.push('-');
+            }
+            pending_dash = false;
+            out.push(ch);
+        } else {
+            pending_dash = true;
+        }
+    }
+    let mut out: String = out.trim_matches(['.', '-']).to_owned();
+    out.truncate(56);
+    let out = out.trim_end_matches(['.', '-']).to_owned();
+    if out.is_empty() {
+        "cuenta".to_owned()
+    } else {
+        out
+    }
+}
+
+fn is_combining(ch: char) -> bool {
+    matches!(ch as u32, 0x0300..=0x036F)
 }
 
 /// The rule for an account label, which is also its file name in the store. Checked when a sign-in
@@ -352,6 +468,9 @@ pub fn validate_label(label: &str) -> Result<(), MailError> {
 #[derive(Serialize, Deserialize)]
 struct StoredAccount {
     label: String,
+    /// Absent in files written before free names: the label is then the name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    display_name: Option<String>,
     tenant: Tenant,
     upn: String,
     #[serde(flatten)]
@@ -395,6 +514,7 @@ impl From<&Account> for StoredAccount {
     fn from(account: &Account) -> Self {
         Self {
             label: account.label.clone(),
+            display_name: account.display_name.clone(),
             tenant: account.tenant,
             upn: account.upn.clone(),
             login: StoredTokens::from(&account.tokens),
@@ -408,6 +528,7 @@ impl StoredAccount {
     fn into_account(self) -> Account {
         Account {
             label: self.label,
+            display_name: self.display_name,
             tenant: self.tenant,
             upn: self.upn,
             tokens: self.login.into_tokens(),

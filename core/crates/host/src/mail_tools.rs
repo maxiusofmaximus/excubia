@@ -223,6 +223,7 @@ impl MailTools {
             .map(|account| {
                 json!({
                     "label": account.label,
+                    "name": account.shown_name(),
                     "tenant": account.tenant.as_str(),
                     "upn": account.upn,
                 })

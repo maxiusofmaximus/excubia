@@ -1,7 +1,7 @@
 // «Alfred needs an AI program» fragment (English): the first-start notice. ../i18n.js joins it.
 export default {
   "engine.title": "Alfred cannot work yet. ",
-  "engine.missing": "It needs an artificial intelligence program installed on this PC and there is none. Claude Code uses your Claude account; OpenCode includes free models (on its page, download “Desktop” for Windows). Install one, come back here and press “Check again”.",
+  "engine.missing": "It needs an artificial intelligence program installed on this PC and there is none. Claude Code uses your Claude account; OpenCode includes free models (on its page, download “Desktop” for Windows). If Edge says the download is not common, open the downloads list, press “Keep” and open it. Install one, come back here and press “Check again”.",
   "engine.outdated": "The artificial intelligence program on this PC is too old. Update it, come back here and press “Check again”.",
   "engine.broken": "A part of Excubia is missing on this PC. Install the app again and open it once more.",
   "engine.get_claude": "Get Claude Code",

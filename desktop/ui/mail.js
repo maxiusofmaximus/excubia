@@ -9,12 +9,15 @@ import { openDraft } from "./mail-draft.js";
 import { kindPicker } from "./mail-kinds.js";
 import { errorMessage } from "./format.js";
 import {
+  accountDisplayName,
   accountKindLabel,
   accountNameProblem,
   accountsState,
   countdownFor,
   expiryMs,
   secondsUntil,
+  rememberAccountNames,
+  shownAccountName,
   signInOutcome,
   signInTenant,
 } from "./mail-model.js";
@@ -177,6 +180,7 @@ function onClick(event) {
 async function loadAccounts() {
   try {
     accounts = await invoke("mail_accounts");
+    rememberAccountNames(accounts);
   } catch (error) {
     accounts = [];
     notice = errorMessage(error);
@@ -188,7 +192,7 @@ async function revoke(account) {
   revoking = null;
   try {
     await invoke("mail_send_disable", { account });
-    notice = t("mail.send_revoked", { account });
+    notice = t("mail.send_revoked", { account: shownAccountName(account) });
   } catch (error) {
     notice = errorMessage(error);
   }
@@ -252,7 +256,7 @@ async function poll(current) {
     return;
   }
   stopFlow();
-  notice = outcome.ok && current.kind === "consent" ? t("mail.send_allowed", { account: current.account }) : outcome.text;
+  notice = outcome.ok && current.kind === "consent" ? t("mail.send_allowed", { account: shownAccountName(current.account) }) : outcome.text;
   await loadAccounts();
 }
 
@@ -312,10 +316,10 @@ function accountRow(account) {
   const row = element("li", "mail-account");
   const info = element("div", "mail-account-info");
   const who = [accountKindLabel(account.tenant), account.upn].filter(Boolean).join(" · ");
-  info.append(element("strong", null, account.label), element("span", "hint", who));
+  info.append(element("strong", null, accountDisplayName(account)), element("span", "hint", who));
   row.append(info);
   if (revoking === account.label) {
-    row.append(revokeConfirm(account.label));
+    row.append(revokeConfirm(account.label, accountDisplayName(account)));
     return row;
   }
   const toggle = element("button", "mail-switch");
@@ -338,12 +342,12 @@ function accountRow(account) {
   return row;
 }
 
-function revokeConfirm(label) {
+function revokeConfirm(label, shown) {
   const box = element("div", "mail-revoke");
   box.setAttribute("role", "group");
-  box.setAttribute("aria-label", t("mail.revoke_label", { account: label }));
+  box.setAttribute("aria-label", t("mail.revoke_label", { account: shown }));
   box.append(
-    element("p", null, t("mail.revoke_question", { account: label })),
+    element("p", null, t("mail.revoke_question", { account: shown })),
     actionButton(t("mail.revoke"), "confirm-revoke", label, "btn destructive"),
     actionButton(t("mail.cancel"), "cancel-revoke", label, "btn ghost"),
   );
@@ -358,7 +362,9 @@ function renderCode() {
   const heading = element(
     "h3",
     null,
-    flow.kind === "consent" ? t("mail.consent_heading", { account: flow.account }) : t("mail.sign_in_heading", { account: flow.account }),
+    flow.kind === "consent"
+      ? t("mail.consent_heading", { account: shownAccountName(flow.account) })
+      : t("mail.sign_in_heading", { account: flow.account }),
   );
   const countdown = element("p", "device-countdown", countdownFor(flow.untilMs));
   countdown.id = "device-countdown";
@@ -383,8 +389,14 @@ function renderCode() {
 // The open-by-id form lists the accounts it can open a draft from.
 function renderOpenChoices() {
   const select = ui.open.select;
-  const labels = accounts ? accounts.map((account) => account.label) : [];
-  select.replaceChildren(...labels.map((label) => element("option", null, label)));
-  select.disabled = !labels.length;
-  ui.open.id.disabled = !labels.length;
+  const list = accounts || [];
+  select.replaceChildren(
+    ...list.map((account) => {
+      const option = element("option", null, accountDisplayName(account));
+      option.value = account.label;
+      return option;
+    }),
+  );
+  select.disabled = !list.length;
+  ui.open.id.disabled = !list.length;
 }

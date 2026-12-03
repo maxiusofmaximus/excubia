@@ -5,6 +5,7 @@
 
 pub mod docs;
 mod http;
+pub mod media_worker;
 #[allow(unused_imports)]
 pub use http::{approval_body, detail, raw_exchange};
 mod poll;
@@ -569,6 +570,7 @@ impl TestHost {
         apps: &[App],
         tailnet: Option<Arc<dyn TailnetOwners>>,
     ) -> Self {
+        media_worker::ensure();
         let devices = Arc::new(DeviceStore::open(Some(paths::devices_path(&data_dir))));
         let host_pin = excubia_pin::Fingerprint::of_spki(b"harness host certificate");
         let store = StateStore::open("test", Some(paths::counters_path(&data_dir)));

@@ -148,7 +148,7 @@ export function attachmentLine(attachments) {
 // covers, as label/value rows, read from the host's `details`.
 export function digestRows(details) {
   return [
-    [t("mail.digest.account"), details.account || "—"],
+    [t("mail.digest.account"), details.account ? shownAccountName(details.account) : "—"],
     [t("mail.digest.from"), details.from || "—"],
     [t("mail.digest.to"), addressLine(details.to)],
     ["Cc", addressLine(details.cc)],
@@ -171,11 +171,72 @@ export function radioStep(index, key, count) {
   return step === undefined ? null : (index + step + count) % count;
 }
 
-// The host keeps each account in a file named after it, so the name is 1-64 letters without accents,
-// digits, «-», «_», «.» or «@», and does not start with a dot (store.rs `validate_label`). Said before
-// the sign-in starts: the host would only find out after the person signed in at Microsoft.
-const ACCOUNT_NAME = /^[A-Za-z0-9@_-][A-Za-z0-9@._-]{0,63}$/;
-
+// The person names an account as they like («Prueba ficticia», «Correo de Ana»): spaces and accents
+// included. The host turns the name into a safe internal label (store.rs `label_for_name`) and keeps
+// the typed name to show, so the only limits left are the ones of any text field: 1-64 characters,
+// no line breaks or control characters.
 export function accountNameProblem(name) {
-  return ACCOUNT_NAME.test(name) ? null : t("mail.name_invalid");
+  const text = String(name ?? "").trim();
+  const length = [...text].length;
+  const control = /[\u0000-\u001f\u007f-\u009f]/.test(text);
+  return length >= 1 && length <= 64 && !control ? null : t("mail.name_invalid");
+}
+
+// What to show for an account the host listed: the name the person typed. An account saved before
+// free names has no `display_name`, and its label is what the person typed.
+export function accountDisplayName(account) {
+  if (!account) return "";
+  const name = typeof account.display_name === "string" ? account.display_name.trim() : "";
+  return name || account.label || "";
+}
+
+// label → typed name, from the last list the host gave. Approval cards carry the label (the host's
+// identifier); this puts the typed name back in front of the person.
+let shownNames = new Map();
+
+export function rememberAccountNames(accounts) {
+  shownNames = new Map((accounts || []).map((account) => [account.label, accountDisplayName(account)]));
+}
+
+export function shownAccountName(label) {
+  return shownNames.get(label) || label;
+}
+
+// The map above is only filled by the pages that list accounts (Correo, a draft). A card in the chat
+// can come first — also on a fresh start, with nothing visited — so the card asks for the list itself.
+// One request is shared by every card waiting for it. A list that was read and did not have the label
+// (an old host, an account removed meanwhile) or that failed is not asked again for a while, so
+// nothing loops; the card keeps the label as the fallback and never shows the error.
+const NAMES_RETRY_MS = 15000;
+let namesRequest = null;
+let namesReadAt = 0;
+
+export function resetAccountNames() {
+  shownNames = new Map();
+  namesRequest = null;
+  namesReadAt = 0;
+}
+
+export function accountNameKnown(label) {
+  return shownNames.has(label);
+}
+
+// Resolves to the name to show for `label`: the typed name once the host's list has it, else the label.
+// `fetchAccounts` reads the host's account list; any failure of it is swallowed here.
+export function ensureAccountName(label, fetchAccounts, now = Date.now()) {
+  if (!label || shownNames.has(label)) return Promise.resolve(shownAccountName(label));
+  if (!namesRequest) {
+    if (namesReadAt && now - namesReadAt < NAMES_RETRY_MS) return Promise.resolve(label);
+    namesRequest = Promise.resolve()
+      .then(fetchAccounts)
+      .then((accounts) => {
+        if (Array.isArray(accounts)) rememberAccountNames(accounts);
+      })
+      .catch(() => {})
+      .finally(() => {
+        namesReadAt = now;
+        namesRequest = null;
+      });
+  }
+  return namesRequest.then(() => shownAccountName(label));
 }
