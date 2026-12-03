@@ -10,6 +10,7 @@ import { kindPicker } from "./mail-kinds.js";
 import { errorMessage } from "./format.js";
 import {
   accountKindLabel,
+  accountNameProblem,
   accountsState,
   countdownFor,
   expiryMs,
@@ -86,6 +87,12 @@ function buildConnect() {
     const label = name.value.trim();
     if (!label) {
       notice = t("mail.name_required");
+      render();
+      return;
+    }
+    const problem = accountNameProblem(label);
+    if (problem) {
+      notice = problem;
       render();
       return;
     }

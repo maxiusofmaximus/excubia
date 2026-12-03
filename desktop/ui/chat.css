@@ -423,11 +423,16 @@
   gap: 8px;
 }
 
+/* The notice takes the room its text needs, up to a cap: the thread keeps its messages in view
+   (sandbox run of alpha.15, I-01). Its buttons wrap under the text instead of squeezing it (I-03). */
 .chat-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 10px;
   flex: none;
+  max-height: min(40vh, 260px);
+  overflow-y: auto;
   margin: 12px 18px 0;
   padding: 11px 13px;
   border: 1px solid var(--line-strong);
@@ -436,6 +441,11 @@
   color: var(--text-2);
   font-size: 12.5px;
   line-height: 1.5;
+}
+
+.chat-banner .banner-text {
+  flex: 1 1 260px;
+  min-width: 0;
 }
 
 .chat-banner strong {
@@ -463,6 +473,7 @@
 
 .chat-banner .banner-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-left: auto;
   flex: none;

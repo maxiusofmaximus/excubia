@@ -170,3 +170,12 @@ export function radioStep(index, key, count) {
   const step = RADIO_STEPS.get(key);
   return step === undefined ? null : (index + step + count) % count;
 }
+
+// The host keeps each account in a file named after it, so the name is 1-64 letters without accents,
+// digits, «-», «_», «.» or «@», and does not start with a dot (store.rs `validate_label`). Said before
+// the sign-in starts: the host would only find out after the person signed in at Microsoft.
+const ACCOUNT_NAME = /^[A-Za-z0-9@_-][A-Za-z0-9@._-]{0,63}$/;
+
+export function accountNameProblem(name) {
+  return ACCOUNT_NAME.test(name) ? null : t("mail.name_invalid");
+}

@@ -331,7 +331,9 @@ impl AccountStore {
     }
 }
 
-fn validate_label(label: &str) -> Result<(), MailError> {
+/// The rule for an account label, which is also its file name in the store. Checked when a sign-in
+/// starts, so a name the store would refuse is never found out after the user signed in at Microsoft.
+pub fn validate_label(label: &str) -> Result<(), MailError> {
     let valid = !label.is_empty()
         && label.len() <= MAX_LABEL_BYTES
         && !label.starts_with('.')

@@ -19,6 +19,7 @@ import {
   canRevoke,
   deviceFailureText,
   deviceKind,
+  deviceTitle,
   grantChoices,
   groupSas,
   orderDevices,
@@ -166,4 +167,23 @@ test("the approval texts say what to compare, or that there is nothing to compar
   assert.equal(SAS_HINT, "Compárala con la que muestra el móvil. Si no coincide, revoca el dispositivo.");
   assert.equal(NO_SAS_HINT, "No hay cadena de verificación: aprueba solo si estás seguro de que es tu móvil.");
   assert.equal(APPROVE_WARNING, "Se concederán los permisos marcados a este dispositivo.");
+});
+
+// Sandbox run of alpha.15 (P-02): a PC that was never named got «Escritorio» plus its machine name,
+// which is a technical id («Escritorio 8DF0FE77-535E-4») and must not be the first line of the screen.
+test("P-02: this PC's default name reads «Este PC», not the machine id", () => {
+  assert.equal(deviceTitle("Escritorio 8DF0FE77-535E-4", { mine: true }), "Este PC");
+});
+
+test("P-02: another PC with a default id name reads as an unnamed computer", () => {
+  assert.equal(deviceTitle("Escritorio 8DF0FE77-535E-4", { mine: false }), "Ordenador sin nombre");
+  assert.doesNotMatch(deviceTitle("Escritorio 8DF0FE77-535E-4"), /8DF0FE77/);
+});
+
+test("P-02: a real machine name or a name the person chose is shown as it is", () => {
+  assert.equal(deviceTitle("Escritorio MAXLI-PC", { mine: true }), "Escritorio MAXLI-PC");
+  assert.equal(deviceTitle("Escritorio Prueba", { mine: true }), "Escritorio Prueba");
+  assert.equal(deviceTitle("Portátil de Ana", { mine: false }), "Portátil de Ana");
+  assert.equal(deviceTitle("", { mine: false }), "Sin nombre");
+  assert.equal(deviceTitle(undefined, { mine: false }), "Sin nombre");
 });

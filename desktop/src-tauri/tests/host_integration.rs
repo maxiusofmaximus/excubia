@@ -115,6 +115,9 @@ fn the_real_host_reports_no_program_on_a_clean_path() {
         .arg("--data-dir")
         .arg(&data_dir)
         .env("PATH", format!("{};{system_root}\\System32", empty.display()))
+        // The standard install folders of Claude Code and OpenCode Desktop count as «installed» too.
+        .env("USERPROFILE", &empty)
+        .env("LOCALAPPDATA", &empty)
         .output()
         .expect("el host debe ejecutarse");
     assert!(
@@ -128,5 +131,55 @@ fn the_real_host_reports_no_program_on_a_clean_path() {
     .expect("la respuesta del host se lee");
     assert!(!check.available, "{check:?}");
     assert!(check.found.is_empty(), "{check:?}");
+    let _ = std::fs::remove_dir_all(&data_dir);
+}
+
+/// alpha.16 B1: Claude Code's native installer puts `claude.exe` in `%USERPROFILE%\.local\bin`, which a
+/// new PC does not have on PATH. The host finds it there and says so.
+#[test]
+fn the_real_host_finds_claude_in_the_native_install_folder() {
+    let Some(binary) = common::host_binary() else {
+        eprintln!("saltado: falta el binario del núcleo (scripts/build-host.ps1)");
+        return;
+    };
+    let data_dir = std::env::temp_dir().join(format!("hn-engines-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data_dir);
+    let empty = data_dir.join("empty-path");
+    let home = data_dir.join("home");
+    let bin = home.join(".local").join("bin");
+    std::fs::create_dir_all(&empty).expect("carpeta vacía");
+    std::fs::create_dir_all(&bin).expect("carpeta del instalador");
+    let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("tooling")
+        .join("fake-claude.rs");
+    let built = std::process::Command::new("rustc")
+        .args(["--edition", "2021", "-O"])
+        .arg(&source)
+        .arg("-o")
+        .arg(bin.join("claude.exe"))
+        .status();
+    if !built.is_ok_and(|status| status.success()) {
+        eprintln!("saltado: no hay rustc para compilar el claude de prueba");
+        return;
+    }
+    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    let output = std::process::Command::new(&binary)
+        .arg("engines")
+        .arg("--data-dir")
+        .arg(&data_dir)
+        .env("PATH", format!("{};{system_root}\\System32", empty.display()))
+        .env("USERPROFILE", &home)
+        .env("LOCALAPPDATA", &empty)
+        .output()
+        .expect("el host debe ejecutarse");
+    let check = excubia_desktop::engine_commands::parse_engine_check(&String::from_utf8_lossy(
+        &output.stdout,
+    ))
+    .expect("la respuesta del host se lee");
+    assert!(
+        check.found.iter().any(|engine| engine.name == "claude"),
+        "{check:?}"
+    );
     let _ = std::fs::remove_dir_all(&data_dir);
 }

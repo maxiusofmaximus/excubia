@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use anyhow::{anyhow, Context, Result};
-use excubia_api::{AgentCatalog, EngineListing};
+use excubia_api::{AgentCatalog, AgentSpec, EngineListing};
 use excubia_detect::AgentKind;
 use excubia_seat::{probe, shipped, CliId, CliProfile, HookSupport, SelectedProfile};
 
@@ -74,6 +74,20 @@ pub fn configured_profiles(catalog: &AgentCatalog) -> Vec<CliProfile> {
         {
             profile.command.clone_from(&spec.command);
         }
+    }
+    // Claude Code's native installer is not on a new PC's PATH until a new terminal opens, and
+    // OpenCode Desktop never puts its CLI there: use the standard install when PATH has nothing.
+    for profile in profiles
+        .iter_mut()
+        .filter(|profile| matches!(profile.id, CliId::Claude))
+    {
+        let spec = AgentSpec {
+            command: profile.command.clone(),
+            args: Vec::new(),
+            label: None,
+            env: Default::default(),
+        };
+        profile.command = spec.with_standard_install("claude").command;
     }
     profiles
 }
@@ -186,7 +200,12 @@ mod tests {
             .iter()
             .find(|profile| matches!(profile.id, CliId::Claude))
             .expect("claude profile");
-        assert_eq!(claude.command, "claude");
+        // The bare name, or this PC's standard native install when PATH cannot start it.
+        assert!(
+            claude.command == "claude" || claude.command.ends_with("claude.exe"),
+            "{}",
+            claude.command
+        );
     }
 
     #[test]

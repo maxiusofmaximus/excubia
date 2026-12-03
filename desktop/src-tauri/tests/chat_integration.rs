@@ -130,10 +130,19 @@ async fn start_host_binary(
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(match std::env::var_os("EXCUBIA_TEST_STDERR") {
+            Some(path) => Stdio::from(std::fs::File::create(path).expect("stderr file")),
+            None => Stdio::null(),
+        })
         .kill_on_drop(true);
     if let Some(path) = path {
         command.env("PATH", path);
+        // A custom PATH stands for «what this PC has installed»: the host also looks in the standard
+        // install folders of Claude Code and OpenCode Desktop, so those point at an empty folder too
+        // and the PC's real programs never answer the test.
+        let home = data_dir.join("empty-home");
+        std::fs::create_dir_all(&home).ok()?;
+        command.env("USERPROFILE", &home).env("LOCALAPPDATA", &home);
     }
     if let Some(cli) = test_cli {
         command.env("EXCUBIA_TEST_CLI", cli);
@@ -267,7 +276,21 @@ async fn wait_for_messages(
                 return page.messages;
             }
         }
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
+    match client.chat_messages(conversation_id, Some(0), None).await {
+        Ok(page) => {
+            for message in &page.messages {
+                eprintln!(
+                    "DBG {} {} {} {:?}",
+                    message.seq,
+                    message.author_kind,
+                    message.state,
+                    message.body_md.chars().take(80).collect::<String>()
+                );
+            }
+        }
+        Err(error) => eprintln!("DBG error {error:?}"),
     }
     panic!("timeout esperando los mensajes del host");
 }
@@ -311,6 +334,17 @@ async fn the_real_host_answers_three_turns_and_keeps_order_across_a_restart() {
             .await
             .expect("enviar");
         assert!(accepted.message.seq > 0);
+        // One turn at a time: messages sent while another waits join one batch (`seat/queue.rs`),
+        // so a burst of three is answered twice, and this test is about three turns.
+        let wanted = index + 1;
+        wait_for_messages(&client, &id, |messages| {
+            messages
+                .iter()
+                .filter(|message| message.author_kind == "agent")
+                .count()
+                >= wanted
+        })
+        .await;
     }
 
     let messages = wait_for_messages(&client, &id, |messages| messages.len() >= 6).await;

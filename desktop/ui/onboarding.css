@@ -71,6 +71,12 @@
   outline-offset: 2px;
 }
 
+/* The step's title takes focus so a screen reader reads it first; it is not a control, so it
+   shows no frame (sandbox run of alpha.15, P-06). */
+.view-onboarding h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
 /* The team step's rows: the whole row is the checkbox, the box shows the mark. */
 .pick-list {
   display: grid;

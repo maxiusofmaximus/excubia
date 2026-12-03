@@ -339,12 +339,13 @@
   box-shadow: var(--comic-shadow);
 }
 
+/* The title is the person's own words: their capitals stay (sandbox run of alpha.15, P-03). */
 .thread-title h1 {
   font-family: var(--display);
   font-size: 18px;
   font-weight: 400;
   letter-spacing: 0.03em;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 /* -- bubbles: cut corners, a hard shadow, the author as a tag ------------- */

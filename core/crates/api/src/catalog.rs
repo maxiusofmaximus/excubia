@@ -106,6 +106,81 @@ impl AgentSpec {
     }
 }
 
+impl AgentSpec {
+    /// This spec, pointing at the standard Windows install of `name` when its bare command (`claude`,
+    /// `opencode`) is not something the host can start from `PATH`. A path the operator wrote in
+    /// `agents.toml`, or a command already runnable from `PATH`, is never replaced. Looked up on every
+    /// call, so an install made while the host runs is found by the next check.
+    pub fn with_standard_install(mut self, name: &str) -> Self {
+        if !cfg!(windows) {
+            return self;
+        }
+        let found = standard_install(
+            name,
+            &self.command,
+            std::env::var_os("PATH"),
+            std::env::var_os("PATHEXT"),
+            &|key| std::env::var_os(key),
+        );
+        if let Some(file) = found {
+            self.command = file.to_string_lossy().into_owned();
+        }
+        self
+    }
+}
+
+/// Where the official Windows installers put each CLI, resolved against `env`.
+///
+/// - `claude`: the native installer writes `%USERPROFILE%\.local\bin\claude.exe`
+///   (code.claude.com/docs/en/troubleshoot-install, "Check native Claude Code install").
+/// - `opencode`: OpenCode Desktop (a per-user NSIS install, `perMachine: false` in its
+///   `electron-builder.config.ts`) bundles the CLI as `resources\opencode-cli.exe` beside the app
+///   (`desktop-cli.ts` `executableName()`), under `%LOCALAPPDATA%\Programs\ai.opencode.desktop`
+///   (seen on a clean Windows install, alpha.15 sandbox run). It is not on `PATH`.
+fn standard_locations(name: &str, env: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
+    let under = |variable: &str, tail: &[&str]| {
+        env(variable).map(|base| {
+            tail.iter()
+                .fold(PathBuf::from(base), |path, part| path.join(part))
+        })
+    };
+    match name {
+        "claude" => under("USERPROFILE", &[".local", "bin", "claude.exe"]),
+        "opencode" => under(
+            "LOCALAPPDATA",
+            &[
+                "Programs",
+                "ai.opencode.desktop",
+                "resources",
+                "opencode-cli.exe",
+            ],
+        ),
+        _ => None,
+    }
+    .into_iter()
+    .collect()
+}
+
+/// The standard install to use instead of `command`, if `command` is the bare name of the agent, the
+/// host cannot start it from `PATH`, and a standard location holds the program.
+fn standard_install(
+    name: &str,
+    command: &str,
+    path: Option<OsString>,
+    pathext: Option<OsString>,
+    env: &dyn Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    if command.trim() != name {
+        return None;
+    }
+    if locate(name, path, pathext).is_some_and(|file| runnable_file(&file)) {
+        return None;
+    }
+    standard_locations(name, env)
+        .into_iter()
+        .find(|file| file.is_file())
+}
+
 /// Whether the host can start this file directly. On Windows only a file with an extension
 /// (`.exe`, `.cmd`, …) can be started. A `.exe` that is not a program is not caught here: the start fails.
 fn runnable_file(file: &Path) -> bool {
@@ -261,12 +336,15 @@ impl AgentCatalog {
         state
             .agents
             .iter()
-            .map(|(name, spec)| CatalogEntry {
-                name: name.clone(),
-                label: spec.label.clone(),
-                available: spec.available(),
-                runnable: spec.runnable(),
-                fixable: spec.cmd_shim().is_some(),
+            .map(|(name, spec)| {
+                let spec = spec.clone().with_standard_install(name);
+                CatalogEntry {
+                    name: name.clone(),
+                    label: spec.label.clone(),
+                    available: spec.available(),
+                    runnable: spec.runnable(),
+                    fixable: spec.cmd_shim().is_some(),
+                }
             })
             .collect()
     }
@@ -333,7 +411,10 @@ impl AgentCatalog {
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.agents.get(name).cloned()
+        state
+            .agents
+            .get(name)
+            .map(|spec| spec.clone().with_standard_install(name))
     }
 
     /// The agent this PC starts new conversations with, while it still exists and runs.
@@ -700,5 +781,94 @@ env = { ANTHROPIC_BASE_URL = "http://127.0.0.1:8080", ANTHROPIC_AUTH_TOKEN = "st
         // A default that stops running is not offered.
         std::fs::remove_file(&present).expect("remove");
         assert_eq!(catalog.default_name(), None);
+    }
+
+    /// An environment with the two Windows roots under `root`, and the files the installers write.
+    fn fake_windows(root: &Path) -> impl Fn(&str) -> Option<OsString> {
+        let home = root.to_path_buf();
+        move |key| match key {
+            "USERPROFILE" => Some(home.join("user").into_os_string()),
+            "LOCALAPPDATA" => Some(home.join("local").into_os_string()),
+            _ => None,
+        }
+    }
+
+    fn install(root: &Path, relative: &str) -> PathBuf {
+        let file = root.join(relative);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("dirs");
+        std::fs::write(&file, b"MZ").expect("write");
+        file
+    }
+
+    #[test]
+    fn opencode_desktop_is_found_beside_the_app_when_path_has_nothing() {
+        let dir = temp_dir("standard-opencode");
+        let cli = install(
+            &dir,
+            "local/Programs/ai.opencode.desktop/resources/opencode-cli.exe",
+        );
+        let found = standard_install("opencode", "opencode", None, None, &fake_windows(&dir));
+        assert_eq!(found, Some(cli));
+    }
+
+    #[test]
+    fn claude_native_install_is_found_in_the_user_local_bin() {
+        let dir = temp_dir("standard-claude");
+        let exe = install(&dir, "user/.local/bin/claude.exe");
+        let found = standard_install("claude", "claude", None, None, &fake_windows(&dir));
+        assert_eq!(found, Some(exe));
+    }
+
+    #[test]
+    fn nothing_is_invented_when_the_standard_file_is_missing() {
+        let dir = temp_dir("standard-missing");
+        let env = fake_windows(&dir);
+        assert_eq!(standard_install("opencode", "opencode", None, None, &env), None);
+        assert_eq!(standard_install("claude", "claude", None, None, &env), None);
+        assert_eq!(standard_install("gemini", "gemini", None, None, &env), None);
+    }
+
+    #[test]
+    fn a_command_the_operator_wrote_or_path_can_run_is_left_alone() {
+        let dir = temp_dir("standard-keep");
+        install(
+            &dir,
+            "local/Programs/ai.opencode.desktop/resources/opencode-cli.exe",
+        );
+        let env = fake_windows(&dir);
+        // A path in agents.toml is the operator's choice.
+        assert_eq!(
+            standard_install("opencode", "D:/mine/opencode.exe", None, None, &env),
+            None
+        );
+        // A runnable program on PATH wins over the app's copy.
+        let bin = install(&dir, "bin/opencode.exe");
+        let path = std::env::join_paths([bin.parent().expect("bin")]).expect("path");
+        let pathext = Some(OsString::from(".EXE"));
+        if cfg!(windows) {
+            assert_eq!(
+                standard_install("opencode", "opencode", Some(path), pathext, &env),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn a_path_shim_the_host_cannot_start_does_not_hide_the_install() {
+        // pnpm leaves an extensionless script beside its `.CMD`: found, but not runnable on Windows.
+        if !cfg!(windows) {
+            return;
+        }
+        let dir = temp_dir("standard-shim");
+        let cli = install(
+            &dir,
+            "local/Programs/ai.opencode.desktop/resources/opencode-cli.exe",
+        );
+        let script = install(&dir, "pnpm/opencode");
+        install(&dir, "pnpm/opencode.CMD");
+        let path = std::env::join_paths([script.parent().expect("pnpm")]).expect("path");
+        let pathext = Some(OsString::from(".EXE;.CMD"));
+        let found = standard_install("opencode", "opencode", Some(path), pathext, &fake_windows(&dir));
+        assert_eq!(found, Some(cli));
     }
 }

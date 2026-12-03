@@ -6,6 +6,7 @@ import {
   APPROVAL_DENIED_TEXT,
   APPROVAL_STALE_TEXT,
   SEND_FAILED_TEXT,
+  accountNameProblem,
   addressLine,
   approvalStep,
   attachmentLine,
@@ -130,4 +131,22 @@ test("only the codes the operator can fix in the settings point there", () => {
   assert.equal(needsSettings("mail_send_not_enabled"), true);
   assert.equal(needsSettings("forbidden"), true);
   assert.equal(needsSettings("mail_approval_stale"), false);
+});
+
+test("a name the host cannot keep is refused before the sign-in starts", () => {
+  // alpha.15 sandbox: «Prueba ficticia» passed Microsoft and failed afterwards on the space.
+  for (const bad of ["Prueba ficticia", "Cuenta ñ", "a/b", ".oculta", "", "x".repeat(65)]) {
+    const problem = accountNameProblem(bad);
+    assert.ok(problem && /espacios|spaces/.test(problem), `${bad}: ${problem}`);
+  }
+  for (const good of ["Trabajo", "Personal", "trabajo-1", "ana.perez@outlook.com", "x".repeat(64)]) {
+    assert.equal(accountNameProblem(good), null, good);
+  }
+});
+
+test("the code step says Microsoft may ask for a password or a verification code on its own page", async () => {
+  const { dictionaries } = await import("../ui/i18n.js");
+  assert.match(dictionaries.es["mail.device_hint"], /Microsoft puede pedírtela, o un código de verificación/);
+  assert.match(dictionaries.en["mail.device_hint"], /Microsoft may ask for it, or for a verification code/);
+  assert.doesNotMatch(dictionaries.es["mail.device_hint"], /Aquí no se piden contraseñas/);
 });

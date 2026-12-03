@@ -16,7 +16,7 @@ use excubia_mail::auth::{
     poll_device_login, start_device_login, start_send_consent, DeviceLogin, Tenant,
 };
 use excubia_mail::graph::fetch_upn;
-use excubia_mail::{Account, AccountStore, HttpTransport, MailError, Redacted};
+use excubia_mail::{check_account_label, Account, AccountStore, HttpTransport, MailError, Redacted};
 use serde::Serialize;
 
 use crate::mail_send::MailSends;
@@ -173,6 +173,11 @@ impl MailLogins {
             .client_id
             .clone()
             .ok_or(MailError::NotConfigured)?;
+        if purpose == Purpose::Login {
+            // The label is the account's file name: refuse a bad one now, before the person signs in at
+            // Microsoft, not when the account is saved afterwards (`mail_invalid_input` after «¡Hecho!»).
+            check_account_label(account)?;
+        }
         if let Some(conversation) = conversation_id {
             self.inner
                 .chat

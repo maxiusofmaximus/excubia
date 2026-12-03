@@ -114,12 +114,30 @@ fn escape(text: &str) -> String {
     out
 }
 
+/// A Windows checkout with `core.autocrlf` turns the template into CRLF, and mrml refuses that file
+/// (`UnexpectedToken` at the first tag); the markup is the same with either line end.
 fn render(source: &str) -> Result<String, MailError> {
+    let source = source.replace("\r\n", "\n");
     let refused =
         || MailError::InvalidInput(Redacted::new("the mail template could not be rendered"));
-    let parsed = mrml::parse(source).map_err(|_| refused())?;
+    let parsed = mrml::parse(&source).map_err(|_| refused())?;
     parsed
         .element
         .render(&mrml::prelude::render::RenderOptions::default())
         .map_err(|_| refused())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_template_renders_with_windows_line_ends_too() {
+        let crlf = TEMPLATE.replace("\r\n", "\n").replace('\n', "\r\n");
+        let html = render(&fill(&crlf, "Asunto", "<mj-text>Hola</mj-text>")).expect("CRLF renders");
+        assert!(html.contains("Hola"), "{html}");
+        let lf = render(&fill(&TEMPLATE.replace("\r\n", "\n"), "Asunto", "<mj-text>Hola</mj-text>"))
+            .expect("LF renders");
+        assert_eq!(html, lf);
+    }
 }

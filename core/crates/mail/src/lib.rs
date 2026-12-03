@@ -92,7 +92,7 @@ pub use send::{
     check_budget, DraftReview, SendAttachment, SendState, SendView, RATE_WINDOW_SECONDS,
 };
 pub use send_failure::{FailCode, Retry, SendFailure};
-pub use store::{Account, AccountStore, FileKey, KeySource};
+pub use store::{validate_label as check_account_label, Account, AccountStore, FileKey, KeySource};
 pub use template::{agent_html, agent_text};
 pub use transport::{HttpResponse, HttpTransport, ReqwestTransport};
 pub use upload::{DEFAULT_UPLOAD_CHUNK_BYTES, MAX_UPLOAD_CHUNK_BYTES, UPLOAD_GRANULE_BYTES};

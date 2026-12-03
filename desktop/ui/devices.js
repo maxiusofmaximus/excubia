@@ -21,6 +21,7 @@ import {
   canRevoke,
   deviceFailureText,
   deviceKind,
+  deviceTitle,
   grantChoices,
   groupSas,
   orderDevices,
@@ -79,7 +80,7 @@ function row(device, thisDevice) {
   const mine = device.device_id === thisDevice;
 
   const title = element("p", "device-title");
-  title.append(element("strong", null, device.label || t("devices.no_name")));
+  title.append(element("strong", null, deviceTitle(device.label, { mine })));
   if (mine) title.append(element("span", "device-tag", t("devices.this_device_tag")));
   if (device.revoked) title.append(element("span", "device-tag is-revoked", t("devices.revoked_tag")));
 

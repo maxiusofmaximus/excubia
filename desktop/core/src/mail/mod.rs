@@ -67,7 +67,7 @@ pub fn mail_text(code: &str) -> Option<&'static str> {
 pub fn mail_text_in(code: &str, lang: UiLang) -> Option<&'static str> {
     Some(match code {
         "mail_not_configured" => lang.pick("El correo aún no está configurado en tu equipo. Falta registrar la aplicación de Microsoft; quien administra el equipo puede hacerlo.", "Mail is not set up on your PC yet. The Microsoft app registration is missing; whoever manages this PC can do it."),
-        "mail_invalid_input" => lang.pick("Los datos enviados no son válidos. Revísalos y vuelve a intentarlo.", "The data sent is not valid. Check it and try again."),
+        "mail_invalid_input" => lang.pick("Algo de lo que se envió no es válido (por ejemplo, un nombre de cuenta con espacios, acentos o símbolos). Corrígelo y vuelve a intentarlo.", "Something that was sent is not valid (for example, an account name with spaces, accents or symbols). Fix it and try again."),
         "mail_invalid_config" => lang.pick("La configuración de correo del host no es válida. Quien administra el equipo debe revisarla.", "The host's mail settings are not valid. Whoever manages this PC should check them."),
         "mail_unavailable" => lang.pick("Microsoft o la red no responden. Reinténtalo más tarde.", "Microsoft or the network is not responding. Try again later."),
         "mail_auth_failed" => lang.pick("Microsoft rechazó la sesión de esta cuenta. Vuelve a conectarla.", "Microsoft rejected this account's session. Connect it again."),

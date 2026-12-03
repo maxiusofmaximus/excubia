@@ -130,3 +130,36 @@ async fn without_a_client_id_no_login_starts() {
     assert_eq!(error.code(), "mail_not_configured");
     assert!(transport.asked().is_empty());
 }
+
+/// alpha.15 sandbox: the person typed «Prueba ficticia», Microsoft said «¡Hecho!» and only then did the
+/// store refuse the label (it is the account's file name), so the sign-in ended as `mail_invalid_input`.
+#[tokio::test]
+async fn a_name_the_store_would_refuse_is_refused_before_microsoft_is_asked() {
+    for label in ["Prueba ficticia", "Cuenta ñ", "a/b", ".oculta", ""] {
+        let dir = TestDir::new("mail-api-bad-label");
+        let transport = Arc::new(Scripted::new(vec![device_answer()]));
+        let logins = service(&dir, &transport, Some("app"));
+
+        let error = logins
+            .start(label, Tenant::Consumers, None)
+            .await
+            .expect_err(label);
+
+        assert_eq!(error.code(), "mail_invalid_input", "{label:?}");
+        assert!(transport.asked().is_empty(), "{label:?} reached Microsoft");
+    }
+}
+
+#[tokio::test]
+async fn a_plain_name_and_an_address_still_sign_in() {
+    for label in ["Personal", "trabajo-1", "ana.perez@outlook.com"] {
+        let dir = TestDir::new("mail-api-good-label");
+        let transport = Arc::new(Scripted::new(vec![device_answer()]));
+        let logins = service(&dir, &transport, Some("app"));
+        let start = logins
+            .start(label, Tenant::Consumers, None)
+            .await
+            .expect(label);
+        settled(&logins, &start.login_id).await;
+    }
+}

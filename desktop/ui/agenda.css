@@ -173,6 +173,22 @@
   font: inherit;
 }
 
+/* An edge of an event: the day, then the time beside it (calendar-form.js). The day takes the room. */
+.agenda-datetime {
+  display: flex;
+  gap: 8px;
+}
+
+.agenda-datetime input[type="date"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.agenda-datetime input[type="time"] {
+  flex: 0 0 9.5em;
+  width: auto;
+}
+
 .agenda-field textarea {
   resize: vertical;
 }

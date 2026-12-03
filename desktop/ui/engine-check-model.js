@@ -6,7 +6,8 @@
 // reply sends can choose where the button goes.
 export const ENGINE_LINKS = Object.freeze({
   claude: "https://claude.com/product/claude-code",
-  opencode: "https://opencode.ai",
+  // The Desktop section of the install docs: the Windows download that also carries the program Alfred needs.
+  opencode: "https://opencode.ai/docs#desktop",
 });
 
 // What the banner says, or null when there is nothing to say: the PC is not the one the app runs

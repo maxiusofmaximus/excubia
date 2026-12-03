@@ -212,6 +212,26 @@ function problem(field, message) {
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
+// The year of a date input's value, or 0 while the value is incomplete. A browser keeps taking digits
+// into a year («202610»), so the form moves on by itself the moment the year reaches four digits.
+const yearOf = (value) => (DAY_PATTERN.test(value) ? Number(value.slice(0, 4)) : 0);
+export function yearJustCompleted(before, after) {
+  return yearOf(after) >= 1000 && yearOf(before) < 1000;
+}
+
+// The date and the time of one edge of an event, joined the way the host reads them. Missing either
+// part gives «», so the form asks for it instead of guessing.
+export function joinDateTime(date, time) {
+  return date && time ? `${date}T${time}` : "";
+}
+
+// A stored edge, back into its date and its time; a day alone has no time yet.
+export function splitDateTime(value) {
+  const text = value || "";
+  if (TIME_PATTERN.test(text)) return { date: text.slice(0, 10), time: text.slice(11) };
+  return { date: DAY_PATTERN.test(text) ? text : "", time: "" };
+}
+
 // The first problem of an event draft, or null. Times compare as text: both shapes sort right.
 export function eventProblem(draft) {
   const title = draft.title.trim();

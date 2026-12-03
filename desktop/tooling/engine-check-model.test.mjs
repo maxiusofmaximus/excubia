@@ -62,3 +62,12 @@ test("every text the notice uses exists in both languages and speaks without jar
     }
   }
 });
+
+test("the OpenCode button lands on the Desktop download, not on the home page", () => {
+  const url = new URL(ENGINE_LINKS.opencode);
+  assert.equal(url.hostname, "opencode.ai");
+  assert.equal(url.hash, "#desktop");
+  for (const language of ["es", "en"]) {
+    assert.match(dictionaries[language]["engine.missing"], /Desktop/);
+  }
+});

@@ -40,6 +40,7 @@ function banner(actions) {
   icon.setAttribute("aria-hidden", "true");
   icon.textContent = "!";
   const text = document.createElement("span");
+  text.className = "banner-text";
   text.dataset.bannerText = "";
   element.append(icon, text);
   if (actions) {

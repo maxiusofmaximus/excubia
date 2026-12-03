@@ -65,6 +65,22 @@ export function deviceKind(label) {
   return "";
 }
 
+// A PC never named is «Escritorio» plus its machine name. Some machine names are a technical id
+// (a fresh sandbox, a reinstalled PC): the first line shows «Este PC» for this device, and an unnamed
+// computer for another one, never that id. A name the person chose, or a plain machine name, stays.
+const AUTO_NAME = /^Escritorio\s+(\S+)$/;
+const MACHINE_ID = /^[0-9A-Fa-f]{6,}(-[0-9A-Fa-f]+)*$/;
+
+export function deviceTitle(label, { mine = false } = {}) {
+  const text = String(label || "").trim();
+  if (!text) return t("devices.no_name");
+  const auto = text.match(AUTO_NAME);
+  if (auto && MACHINE_ID.test(auto[1])) {
+    return t(mine ? "devices.this_pc" : "devices.unnamed_computer");
+  }
+  return text;
+}
+
 // The id as the screen shows it; the whole id goes to the clipboard only.
 export function shortDeviceId(deviceId) {
   if (deviceId.length <= 12) return deviceId;

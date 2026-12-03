@@ -26,27 +26,79 @@ import {
   deleteQuestion,
   eventProblem,
   formValues,
+  joinDateTime,
   reminderChoices,
   reminderFromSelect,
   reminderLabel,
+  splitDateTime,
   whenText,
+  yearJustCompleted,
 } from "./calendar-model.js";
 import { ruleText } from "./calendar-recurrence-model.js";
 import { recurrenceBlock } from "./calendar-recurrence.js";
 
-// A day becomes the start of that day when the event turns timed; a time keeps its day.
-function inputValue(value, allDay) {
-  if (!value) return "";
-  if (allDay) return value.slice(0, 10);
-  return value.length === 10 ? `${value}T09:00` : value;
+// The whole-day switch shows or hides the time of both edges. A day that turns timed gets 09:00
+// when it has no time yet, the hour the form always offered.
+function retype(fields, allDay) {
+  for (const entry of [fields.start, fields.end]) entry.setAllDay(allDay);
 }
 
-// The whole-day switch retypes the two dates: a day picker or a date and time.
-function retype(fields, allDay) {
-  for (const entry of [fields.start, fields.end]) {
-    entry.control.type = allDay ? "date" : "datetime-local";
-    entry.control.value = inputValue(entry.control.value, allDay);
-  }
+// One edge of the event (start or end): a day, and for a timed event a time in its own input. The
+// day moves on to the time by itself once its year has four digits, so «15122026» then «1000» fills
+// the edge right (sandbox run of alpha.15, I-02). `value` reads as the host expects it: «YYYY-MM-DD»
+// for a whole day, «YYYY-MM-DDTHH:mm» for a timed edge, «» while either part is missing.
+function edgeField({ id, label, value, allDay }) {
+  const stored = splitDateTime(value);
+  const date = element("input");
+  date.type = "date";
+  date.id = id;
+  date.value = stored.date;
+  date.autocomplete = "off";
+
+  const time = element("input");
+  time.type = "time";
+  time.id = `${id}-time`;
+  time.value = stored.time;
+  time.hidden = allDay;
+  time.setAttribute("aria-label", `${t("calendarform.time")} · ${label}`);
+
+  const caption = element("label", "agenda-label", label);
+  caption.htmlFor = id;
+  const row = element("div", "agenda-datetime");
+  row.append(date, time);
+  const error = element("p", "agenda-error");
+  error.id = `${id}-error`;
+  error.hidden = true;
+  date.setAttribute("aria-describedby", error.id);
+
+  const node = element("div", "agenda-field");
+  node.append(caption, row, error);
+
+  let whole = allDay;
+  let previous = date.value;
+  date.addEventListener("input", () => {
+    const completed = yearJustCompleted(previous, date.value);
+    previous = date.value;
+    if (completed && !whole) time.focus();
+  });
+
+  return {
+    node,
+    control: date,
+    get value() {
+      return whole ? date.value : joinDateTime(date.value, time.value);
+    },
+    setAllDay(on) {
+      whole = on;
+      time.hidden = on;
+      if (!on && date.value && !time.value) time.value = "09:00";
+    },
+    setError(text) {
+      error.textContent = text || "";
+      error.hidden = !text;
+      date.setAttribute("aria-invalid", text ? "true" : "false");
+    },
+  };
 }
 
 function reminderSelect(current) {
@@ -65,22 +117,22 @@ function reminderSelect(current) {
 function formControls(event, schedule) {
   const fields = {
     title: field({ id: "calendar-title", label: t("schedule.title_label"), value: event?.title || "" }),
-    start: field({
+    start: edgeField({
       id: "calendar-start",
       label: t("calendarform.start"),
-      type: schedule.allDay ? "date" : "datetime-local",
       value: schedule.start,
+      allDay: schedule.allDay,
     }),
-    end: field({
+    end: edgeField({
       id: "calendar-end",
       label: t("calendarform.end"),
-      type: schedule.allDay ? "date" : "datetime-local",
       value: schedule.end,
+      allDay: schedule.allDay,
     }),
     location: field({ id: "calendar-location", label: t("calendarform.place"), value: event?.location || "" }),
     notes: field({ id: "calendar-notes", label: t("calendarform.notes"), value: event?.notes || "", multiline: true, rows: 4 }),
   };
-  fields.recurrence = recurrenceBlock({ rule: event?.recurrence ?? null, startOf: () => fields.start.control.value });
+  fields.recurrence = recurrenceBlock({ rule: event?.recurrence ?? null, startOf: () => fields.start.value });
   const allDay = element("input");
   allDay.type = "checkbox";
   allDay.id = "calendar-allday";
@@ -167,8 +219,8 @@ export function createEventPanel({ onSaved, onDeleted, onClosed }) {
     const repeat = form.fields.recurrence.read();
     const draft = {
       title: form.fields.title.control.value.trim(),
-      start: form.fields.start.control.value,
-      end: form.fields.end.control.value || null,
+      start: form.fields.start.value,
+      end: form.fields.end.value || null,
       all_day: form.allDay.checked,
       location: form.fields.location.control.value.trim(),
       notes: form.fields.notes.control.value.trim(),
