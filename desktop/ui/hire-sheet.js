@@ -4,7 +4,7 @@
 import { $, invoke, toast } from "./core.js";
 import { avatarElement } from "./avatar.js";
 import { errorMessage } from "./format.js";
-import { AREA_CAP, AREA_CAP_NOTICE, hiredIn, isHired } from "./hires-model.js";
+import { AREA_CAP, AREA_CAP_NOTICE, hiredIn, isHired, isLeadRole } from "./hires-model.js";
 import { areaLabel, roleLabel } from "./catalog-labels.js";
 import { t } from "./i18n.js";
 
@@ -58,6 +58,7 @@ function areaBlock(team, area) {
   list.className = "role-list";
   list.setAttribute("role", "list");
   for (const id of area.roles) {
+    if (isLeadRole(id)) continue; // the lead is fixed on the team, never contracted
     const role = team.catalog.roles.find((item) => item.id === id);
     if (role) list.append(roleRow(role, full, isHired(team.hires, role.id)));
   }

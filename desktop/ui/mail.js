@@ -378,6 +378,7 @@ function renderCode() {
       "hint",
       t("mail.device_hint", { uri: flow.login.verification_uri }),
     ),
+    element("p", "hint", t("mail.gmail_hint")),
     element("code", "device-code-value", flow.login.user_code),
     countdown,
     actionButton(t("recovery.copy"), "copy-code", null, "btn secondary btn-block"),

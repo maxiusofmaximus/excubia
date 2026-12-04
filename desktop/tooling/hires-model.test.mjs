@@ -11,7 +11,9 @@ import {
   groupByArea,
   hiredIn,
   isHired,
+  isLeadRole,
   joinLabels,
+  leadView,
   leaderCount,
   showsHireButton,
   readStateText,
@@ -32,6 +34,22 @@ const hire = (id, area, status = "hired", extra = {}) => ({
   avatar: null,
   status,
   ...extra,
+});
+
+test("el líder fijo es Ernesto con el título «Líder del proyecto», nunca un contratado", () => {
+  assert.equal(isLeadRole("ernesto"), true);
+  assert.equal(isLeadRole("bob"), false);
+  assert.deepEqual(leadView([{ id: "ernesto", name: "Ernesto" }]), {
+    name: "Ernesto",
+    avatar: "ernesto",
+    title: "Líder del proyecto",
+  });
+  // Without a catalogue yet, the card still reads Ernesto.
+  assert.equal(leadView([]).name, "Ernesto");
+  // The lead never adds to the contracted count nor to the group of his area.
+  const hires = [hire("bob", "programacion")];
+  assert.equal(hiredIn(hires, "programacion"), 1);
+  assert.equal(activeHires(hires).some((item) => isLeadRole(item.role)), false);
 });
 
 test("solo cuentan los contratados activos; los despedidos no entran en el equipo", () => {

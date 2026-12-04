@@ -61,6 +61,16 @@ button.hire-row {
   cursor: pointer;
 }
 
+/* The lead's card: a plain row, nothing to tap, so no hover change (the comic theme's hover too). */
+.hire-row.lead-row,
+.hire-row.lead-row:hover {
+  cursor: default;
+}
+
+.hire-row.lead-row:hover::before {
+  background: var(--deep);
+}
+
 .hire-text {
   display: flex;
   flex: 1 1 auto;

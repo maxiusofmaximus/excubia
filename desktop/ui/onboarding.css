@@ -111,6 +111,12 @@
   background: var(--raised);
 }
 
+/* The lead's row: the same card, without a box or a button, and it cannot be tapped. */
+.pick-fixed {
+  cursor: default;
+  background: var(--raised);
+}
+
 .pick:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

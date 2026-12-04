@@ -8,7 +8,15 @@ import { avatarElement } from "./avatar.js";
 import { friendlyError } from "./friendly-error.js";
 import { errorState } from "./empty-state.js";
 import { currentDeviceId, grantCommand } from "./approval-model.js";
-import { activeHires, groupByArea, leaderCount, readStateText, showsHireButton, showsHireSection } from "./hires-model.js";
+import {
+  activeHires,
+  groupByArea,
+  leadView,
+  leaderCount,
+  readStateText,
+  showsHireButton,
+  showsHireSection,
+} from "./hires-model.js";
 import { installHireDialogs, openHireActions } from "./hire-dialogs.js";
 import { installHireSheet, renderHireSheet } from "./hire-sheet.js";
 import { roleLabel } from "./catalog-labels.js";
@@ -83,6 +91,36 @@ function hireRow(hire) {
   return item;
 }
 
+// The lead is on the team for good: a card with no button, no checkbox and no way to dismiss him.
+function leadCard() {
+  const view = leadView(team.catalog?.roles || []);
+  const item = document.createElement("li");
+  const row = document.createElement("div");
+  row.className = "hire-row lead-row";
+  const face = avatarElement({ name: view.name, characterId: view.avatar, px: 44, faceFromName: false });
+  const text = document.createElement("span");
+  text.className = "hire-text";
+  const name = document.createElement("span");
+  name.className = "hire-name";
+  name.textContent = view.name;
+  const title = document.createElement("span");
+  title.className = "hire-title";
+  title.textContent = view.title;
+  text.append(name, title);
+  row.append(face, text);
+  item.append(row);
+  return item;
+}
+
+// Drawn on its own, above «Contratados»: it shows even with nobody hired, and never counts as a hire.
+export function renderLead() {
+  const list = document.createElement("ul");
+  list.className = "hire-list";
+  list.setAttribute("role", "list");
+  list.append(leadCard());
+  $("team-lead-body").replaceChildren(list);
+}
+
 function groupBlock(group) {
   const section = document.createElement("section");
   section.className = "hire-group";
@@ -131,6 +169,7 @@ function bodyBlocks() {
 }
 
 function renderTeam() {
+  renderLead();
   $("btn-hire").classList.toggle("hidden", !showsHireButton(team));
   // Nobody hired: the team band's empty sentence speaks for this section, so it stays away.
   $("team-hires").classList.toggle("hidden", !showsHireSection(team));
@@ -146,6 +185,7 @@ async function changed() {
 // `onChange` runs after each change of the team, so the header of Equipo can follow.
 export function installTeam(onChange) {
   afterChange = onChange;
+  renderLead();
   installHireDialogs(changed);
   installHireSheet(changed);
   $("btn-hire").addEventListener("click", () => {

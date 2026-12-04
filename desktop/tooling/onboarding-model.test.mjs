@@ -35,6 +35,17 @@ test("cada nivel preselecciona su parte del área: personal, profesional o equip
   assert.deepEqual(presetRoles([programacion], "equipo"), ["bob", "ines", "conan", "nicole"]);
 });
 
+test("el líder del proyecto nunca se preselecciona como contratación, en ningún nivel", () => {
+  const conLider = {
+    id: "programacion",
+    roles: ["ernesto", "bob"],
+    levels: { personal: ["ernesto"], profesional: ["ernesto", "bob"], equipo: ["ernesto", "bob"] },
+  };
+  assert.deepEqual(presetRoles([conLider], "personal"), []);
+  assert.deepEqual(presetRoles([conLider], "profesional"), ["bob"]);
+  assert.deepEqual(presetRoles([conLider], "equipo"), ["bob"]);
+});
+
 test("un nivel que el catálogo no trae cae a profesional, como en el host", () => {
   const sinNivel = { ...video, levels: { profesional: ["vera"] } };
 

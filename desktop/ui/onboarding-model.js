@@ -2,7 +2,7 @@
 // how a toggle stays under the cap of one area, and the closing sentence.
 // tooling/onboarding-model.test.mjs runs them without a window.
 
-import { AREA_CAP, AREA_CAP_NOTICE, hiredIn, joinLabels, hiredNoun } from "./hires-model.js";
+import { AREA_CAP, AREA_CAP_NOTICE, hiredIn, isLeadRole, joinLabels, hiredNoun } from "./hires-model.js";
 import { t } from "./i18n.js";
 
 // People the area would hold once the step is confirmed: the contracted ones plus the picks.
@@ -16,13 +16,14 @@ export const LEVELS = [
   { id: "equipo", label: t("onboarding.level_equipo"), help: t("onboarding.level_equipo_help") },
 ];
 
-// Profesional is the level a skipped step falls back to, as on the host.
+// Profesional is the level a skipped step falls back to, as on the host. The lead
+// is fixed on the team, so no level preselects him as a hire.
 export function presetRoles(areas, level) {
   const roles = [];
   for (const area of areas) {
     const preset = area.levels?.[level] ?? area.levels?.profesional ?? [];
     for (const role of preset) {
-      if (area.roles.includes(role) && !roles.includes(role)) roles.push(role);
+      if (area.roles.includes(role) && !isLeadRole(role) && !roles.includes(role)) roles.push(role);
     }
   }
   return roles;

@@ -159,6 +159,7 @@ export default {
   "approval.fact_status": "Status",
   "approval.fact_time": "Time",
   "team.review": "See pending",
+  "team.lead_title": "Project lead",
   "team.review_aria": "See pending for {name}",
   "chat.send.archived": "The conversation is archived.",
   "team.empty": "You don't have anyone hired yet. Hire whoever you need and you'll see here what each one is doing.",

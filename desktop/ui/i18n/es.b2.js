@@ -110,6 +110,7 @@ export default {
   "mail.sign_in_heading": "Inicia sesión en {account}",
   "mail.code_timer_label": "Tiempo restante del código",
   "mail.device_hint": "Abre {uri} en el navegador e introduce este código. Excubia nunca ve tu contraseña: Microsoft puede pedírtela, o un código de verificación, en su propia página.",
+  "mail.gmail_hint": "Si Microsoft envía un código a una cuenta de Gmail, léelo en otra pestaña: Google pedirá tu contraseña normal en su propia página. Excubia no la ve ni sabe si Google la rechaza; si no entras, cancela y empieza de nuevo. Para esto no hace falta una contraseña de aplicación de Google: solo la piden programas que leen o envían Gmail por IMAP o SMTP y no usan el inicio de sesión de Google. Instrucciones oficiales de Google: https://support.google.com/accounts/answer/185833",
   "chatmenu.pin": "★ Fijar",
   "chatmenu.unpin": "☆ Dejar de fijar",
   "chatmenu.rename": "✎ Renombrar",

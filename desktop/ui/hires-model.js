@@ -8,6 +8,21 @@ import { t } from "./i18n.js";
 
 export const AREA_CAP = 8;
 
+// The project lead is Ernesto, always on the team: the catalogue's «ernesto» role is
+// that same seat, so it is never offered as a hire and never shown as a checkbox.
+export const LEAD_ROLE_ID = "ernesto";
+
+export function isLeadRole(roleId) {
+  return roleId === LEAD_ROLE_ID;
+}
+
+// The lead's fixed card on Equipo: his name from the catalogue when it has him, and the one title.
+// He is not a hire, so he is never counted in «Contratados» nor in the team's counter.
+export function leadView(roles = []) {
+  const role = roles.find((item) => isLeadRole(item.id));
+  return { name: role?.name || "Ernesto", avatar: LEAD_ROLE_ID, title: t("team.lead_title") };
+}
+
 // Alfred is fixed on the team and the host refuses him as an avatar, so the
 // picker offers the eight characters that can be hired.
 export const HIRE_CHARACTERS = CHARACTER_IDS.filter((id) => id !== "alfred");

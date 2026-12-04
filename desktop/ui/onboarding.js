@@ -7,7 +7,7 @@ import { $, app, invoke, toast } from "./core.js";
 import { showView } from "./nav.js";
 import { avatarElement } from "./avatar.js";
 import { errorMessage } from "./format.js";
-import { AREA_CAP } from "./hires-model.js";
+import { AREA_CAP, LEAD_ROLE_ID, isLeadRole } from "./hires-model.js";
 import { areaLabel, roleLabel } from "./catalog-labels.js";
 import {
   LEVELS,
@@ -118,6 +118,25 @@ function pickRow({ key, name, title, avatar, picked, onToggle }) {
   return item;
 }
 
+// A fixed row is on the team for good: no checkbox, no button, nothing to tap.
+function fixedRow({ name, title, avatar }) {
+  const item = document.createElement("li");
+  const row = document.createElement("div");
+  row.className = "pick pick-fixed";
+  const text = document.createElement("span");
+  text.className = "pick-text";
+  const who = document.createElement("span");
+  who.className = "pick-name";
+  who.textContent = name;
+  const what = document.createElement("span");
+  what.className = "pick-title";
+  what.textContent = title;
+  text.append(who, what);
+  row.append(avatarElement({ name, characterId: avatar, px: 40, faceFromName: false }), text);
+  item.append(row);
+  return item;
+}
+
 function pickList(rows) {
   const list = document.createElement("ul");
   list.className = "pick-list";
@@ -146,11 +165,13 @@ function pick(roleId, area) {
 
 function teamStep(catalog) {
   const { hires } = teamSnapshot();
+  const lead = catalog.roles.find((role) => isLeadRole(role.id)) ?? { name: "Ernesto", avatar: LEAD_ROLE_ID };
   const alfred = document.createElement("section");
   alfred.setAttribute("aria-label", t("onboarding.alfred_always"));
   alfred.append(
     pickList([
       pickRow({ key: "alfred", name: "Alfred", title: t("onboarding.alfred_title"), avatar: "alfred", picked: true }),
+      fixedRow({ name: lead.name, title: t("onboarding.lead_title"), avatar: lead.avatar }),
     ]),
   );
   const blocks = [heading(t("onboarding.team_heading")), lede(t("onboarding.team_lede"), "hint"), alfred];
@@ -161,7 +182,10 @@ function teamStep(catalog) {
       notice.setAttribute("role", "alert");
       section.append(notice);
     }
-    const roles = area.roles.map((id) => catalog.roles.find((item) => item.id === id)).filter(Boolean);
+    const roles = area.roles
+      .filter((id) => !isLeadRole(id))
+      .map((id) => catalog.roles.find((item) => item.id === id))
+      .filter(Boolean);
     section.append(
       pickList(
         roles.map((role) =>

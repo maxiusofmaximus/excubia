@@ -221,6 +221,7 @@ export default {
   "schedules.launched": "Job started · {status}",
   "schedules.toast_deleted": "Task deleted",
   "onboarding.alfred_title": "Technical director (CTO)",
+  "onboarding.lead_title": "Project lead",
   "onboarding.hello": "Hi, I'm Alfred",
   "onboarding.areas_lede": "I'm your CTO, and I'll help you put the team together. To start, which areas do you work in? Pick one or more.",
   "onboarding.level_heading": "How big a team do you want?",

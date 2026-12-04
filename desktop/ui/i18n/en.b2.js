@@ -110,6 +110,7 @@ export default {
   "mail.sign_in_heading": "Sign in to {account}",
   "mail.code_timer_label": "Time left for the code",
   "mail.device_hint": "Open {uri} in your browser and enter this code. Excubia never sees your password: Microsoft may ask for it, or for a verification code, on its own page.",
+  "mail.gmail_hint": "If Microsoft sends a code to a Gmail account, read it in another tab: Google will ask for your usual password on its own page. Excubia never sees it and cannot tell whether Google rejects it; if you can't get in, cancel and start again. This step does not need a Google app password: only programs that read or send Gmail over IMAP or SMTP and do not use Google's sign-in ask for one. Google's official instructions: https://support.google.com/accounts/answer/185833",
   "chatmenu.pin": "★ Pin",
   "chatmenu.unpin": "☆ Unpin",
   "chatmenu.rename": "✎ Rename",

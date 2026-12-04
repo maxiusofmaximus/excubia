@@ -159,6 +159,7 @@ export default {
   "approval.fact_status": "Estado",
   "approval.fact_time": "Hora",
   "team.review": "Ver pendientes",
+  "team.lead_title": "Líder del proyecto",
   "team.review_aria": "Ver pendientes de {name}",
   "chat.send.archived": "La conversación está archivada.",
   "team.empty": "Todavía no tienes a nadie contratado. Contrata a quien necesites y verás aquí en qué anda cada uno.",
