@@ -1,0 +1,139 @@
+# Compila el instalador de Excubia para Windows (setup.exe, NSIS) desde un checkout limpio
+# y lo sube como artefacto de Actions, listo para una futura solicitud de firma en SignPath.
+# No firma, no usa secretos, no crea releases ni etiquetas: la publicación sigue siendo manual.
+name: desktop-setup
+
+on:
+  workflow_dispatch:
+  # TEMPORAL: solo para probar Actions desde la rama de trabajo, sin integrar en main.
+  # Retirar o revisar tras la prueba (ver RESULT-WORKFLOW.md §9). No añade permisos.
+  push:
+    branches: [wip/signpath-excubia]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-setup-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Versiones fijas: la del compilador es la que usa el desarrollo local y la del CLI de Tauri
+  # coincide con la del crate `tauri` de desktop/Cargo.lock (el paso de versiones lo comprueba).
+  RUST_TOOLCHAIN: "1.99.1"
+  TAURI_CLI_VERSION: "2.12.4"
+
+jobs:
+  setup:
+    name: setup.exe de Windows (sin firmar)
+    # Imagen fijada: windows-latest cambia de versión sin aviso y movería el resultado.
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Compilador fijado y host MSVC: build-host.ps1 y el paquete NSIS suponen este destino.
+      - name: Instalar el compilador de Rust fijado
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal --no-self-update
+          if ($LASTEXITCODE -ne 0) { throw "rustup no instaló $env:RUST_TOOLCHAIN" }
+          rustup default $env:RUST_TOOLCHAIN
+          if ($LASTEXITCODE -ne 0) { throw "rustup default falló" }
+          $rustc = rustc -vV
+          $hostTriple = ($rustc | Select-String '^host: ').ToString().Split(' ')[1].Trim()
+          if ($hostTriple -ne "x86_64-pc-windows-msvc") { throw "host inesperado: $hostTriple" }
+          $rustc
+
+      # Comprueba origen y versiones antes de gastar tiempo de compilación.
+      - name: Comprobar versiones y bloqueos
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $conf = Get-Content -Raw desktop/src-tauri/tauri.conf.json | ConvertFrom-Json
+          $version = $conf.version
+          if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "versión no válida en tauri.conf.json: $version" }
+          $lock = Get-Content -Raw desktop/Cargo.lock
+          $tauriMatch = [regex]::Match($lock, '(?m)^name = "tauri"\r?\nversion = "([^"]+)"')
+          if (-not $tauriMatch.Success) { throw "no encuentro tauri en desktop/Cargo.lock" }
+          $tauriLock = $tauriMatch.Groups[1].Value
+          if ($tauriLock -ne $env:TAURI_CLI_VERSION) { throw "tauri $tauriLock en Cargo.lock y CLI $env:TAURI_CLI_VERSION no coinciden" }
+          # La ruta del instalador (<target>\release\bundle\nsis) solo es la esperada sin
+          # target de compilación fijado por variable de entorno o por configuración de cargo.
+          if ($env:CARGO_BUILD_TARGET) { throw "CARGO_BUILD_TARGET definido: la ruta del bundle cambiaría" }
+          foreach ($d in @('.cargo', 'desktop/.cargo', 'desktop/src-tauri/.cargo')) {
+            if (Test-Path $d) { throw "hay ${d}: puede fijar build.target y cambiar la ruta del bundle" }
+          }
+          # Un lock desfasado con los Cargo.toml falla aquí, no tras la compilación.
+          cargo metadata --locked --format-version 1 --manifest-path core/Cargo.toml > $null
+          if ($LASTEXITCODE -ne 0) { throw "core/Cargo.lock no coincide con core/Cargo.toml" }
+          cargo metadata --locked --format-version 1 --manifest-path desktop/Cargo.toml > $null
+          if ($LASTEXITCODE -ne 0) { throw "desktop/Cargo.lock no coincide con desktop/Cargo.toml" }
+          "Versión del instalador: $version (tauri $tauriLock)" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Instalar el CLI de Tauri fijado
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo install tauri-cli --version "=$env:TAURI_CLI_VERSION" --locked
+          if ($LASTEXITCODE -ne 0) { throw "cargo install tauri-cli falló" }
+          cargo tauri --version
+
+      # Sidecars: excubia-host, excubia-mcp, excubia-media-worker y excubia-uac-hook con el
+      # nombre de triple que espera Tauri, más la copia del plugin UAC en src-tauri/uac-plugin.
+      - name: Compilar los sidecars
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          pwsh -NoProfile -File desktop/scripts/build-host.ps1 -Profile release
+          if ($LASTEXITCODE -ne 0) { throw "build-host.ps1 falló" }
+
+      - name: Compilar el instalador NSIS
+        shell: pwsh
+        working-directory: desktop/src-tauri
+        run: |
+          $ErrorActionPreference = "Stop"
+          # Los argumentos tras `--` llegan a `cargo build` (tauri-cli 2.12.4, cargo_command):
+          # --locked impide que la compilación reescriba desktop/Cargo.lock.
+          cargo tauri build --bundles nsis --ci -- --locked
+          if ($LASTEXITCODE -ne 0) { throw "cargo tauri build falló" }
+
+      # La compilación no debe haber tocado los lockfiles.
+      - name: Comprobar que los lockfiles no cambiaron
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          git diff --exit-code -- core/Cargo.lock desktop/Cargo.lock
+          if ($LASTEXITCODE -ne 0) { throw "la compilación modificó un Cargo.lock" }
+
+      - name: Comprobar el instalador y anotar su huella
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          # Ruta real (tauri-bundler 2.10.4, fijado por tauri-cli 2.12.4):
+          # desktop/target/release/bundle/nsis/<productName>_<version>_x64-setup.exe
+          $conf = Get-Content -Raw desktop/src-tauri/tauri.conf.json | ConvertFrom-Json
+          $expected = "$($conf.productName)_$($conf.version)_x64-setup.exe"
+          $files = @(Get-ChildItem -Path desktop/target/release/bundle/nsis -Filter "*-setup.exe" -File)
+          if ($files.Count -ne 1) { throw "se esperaba un único *-setup.exe y hay $($files.Count)" }
+          $setup = $files[0]
+          if ($setup.Name -ne $expected) { throw "nombre inesperado: $($setup.Name); esperado $expected" }
+          if ($setup.Length -lt 1MB) { throw "el instalador es demasiado pequeño: $($setup.Length) bytes" }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $setup.FullName).Hash.ToLower()
+          "### Instalador sin firmar" >> $env:GITHUB_STEP_SUMMARY
+          "- Archivo: ``$($setup.Name)`` ($($setup.Length) bytes)" >> $env:GITHUB_STEP_SUMMARY
+          "- SHA-256: ``$hash``" >> $env:GITHUB_STEP_SUMMARY
+          "- Compilado en GitHub Actions desde el commit ``$env:GITHUB_SHA``" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Subir el instalador como artefacto
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: excubia-desktop-setup
+          path: desktop/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14

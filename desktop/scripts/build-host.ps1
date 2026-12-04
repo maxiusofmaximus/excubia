@@ -28,7 +28,8 @@ if (-not $triple) { throw "no pude leer el target triple de rustc" }
 
 $env:CARGO_BUILD_JOBS = "4"
 Write-Output "compilando excubia-host + excubia-mcp + excubia-media-worker ($Profile) desde $CoreDir"
-$buildArgs = @()
+# --locked: el build no puede reescribir core/Cargo.lock en silencio.
+$buildArgs = @("--locked")
 if ($Profile -eq "release") { $buildArgs += "--release" }
 & cargo build @buildArgs -p excubia-host -p excubia-seat -p excubia-media --bins --manifest-path (Join-Path $CoreDir "Cargo.toml") --target-dir $targetDir
 if ($LASTEXITCODE -ne 0) { throw "cargo build falló con $LASTEXITCODE" }
