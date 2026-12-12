@@ -39,4 +39,10 @@ describe("reduce: el estado de la sesión sale de los eventos del agente", () =>
     expect(s.problems).toHaveLength(1);
     expect(s.status).toBe("blocked");
   });
+
+  it("si la comprobación final falla, no se da por terminado", () => {
+    const s = run([{ type: "user", text: "x" }, { type: "check", command: "pnpm test", ok: false, output: "1 failed" }, { type: "done" }]);
+    expect(s.status).toBe("failed");
+    expect(s.check?.ok).toBe(false);
+  });
 });

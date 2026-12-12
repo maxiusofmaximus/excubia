@@ -66,6 +66,14 @@ export default function App() {
                   <p className="text-sm">{session.engineError.queHacer}</p>
                 </div>
               )}
+              {session.check && (
+                <div className={session.check.ok ? "border-l-4 border-state-done bg-card px-4 py-3" : "border-l-4 border-destructive bg-card px-4 py-3"}>
+                  <p className="text-sm font-semibold">
+                    {session.check.ok ? "Comprobación final: las pruebas pasan" : "Comprobación final: las pruebas fallan"}
+                  </p>
+                  <pre className="mt-1 max-h-40 overflow-auto font-mono text-xs text-muted-foreground">{session.check.command}{"\n"}{session.check.output}</pre>
+                </div>
+              )}
               {session.status === "done" && session.lastCostUsd !== undefined && (
                 <p className="font-mono text-xs text-muted-foreground">Coste: {session.lastCostUsd.toFixed(3)} US$</p>
               )}

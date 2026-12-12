@@ -15,7 +15,8 @@ export type AgentEvent =
   | { type: "approval_answered"; id: string }
   | ({ type: "problem" } & Problem)
   | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number }
-  | { type: "engine_error"; error: EngineError };
+  | { type: "engine_error"; error: EngineError }
+  | { type: "check"; command: string; ok: boolean; output: string };
 
 export type ThreadEntry =
   | { kind: "user"; text: string }
@@ -32,6 +33,7 @@ export interface Session {
   engineError?: EngineError;
   sessionId?: string;
   lastCostUsd?: number;
+  check?: { command: string; ok: boolean; output: string };
 }
 
 export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [] };
@@ -39,7 +41,7 @@ export const initialSession: Session = { status: "idle", thread: [], approvals: 
 export function reduce(s: Session, e: AgentEvent): Session {
   switch (e.type) {
     case "user":
-      return { ...s, status: "working", engineError: undefined, thread: [...s.thread, { kind: "user", text: e.text }] };
+      return { ...s, status: "working", engineError: undefined, check: undefined, thread: [...s.thread, { kind: "user", text: e.text }] };
     case "session":
       return { ...s, sessionId: e.sessionId };
     case "text":
@@ -58,12 +60,16 @@ export function reduce(s: Session, e: AgentEvent): Session {
       const { type: _t, ...p } = e;
       return { ...s, status: "blocked", problems: [...s.problems, p] };
     }
+    case "check": {
+      const { type: _t, ...check } = e;
+      return { ...s, check };
+    }
     case "engine_error":
       return { ...s, status: "failed", engineError: e.error };
     case "done":
       return {
         ...s,
-        status: s.engineError ? "failed" : s.problems.length ? "blocked" : "done",
+        status: s.engineError || s.check?.ok === false ? "failed" : s.problems.length ? "blocked" : "done",
         sessionId: e.sessionId ?? s.sessionId,
         lastCostUsd: e.costUsd,
         approvals: [],

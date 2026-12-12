@@ -5,6 +5,7 @@ import { createSdkMcpServer, query, tool, type PermissionResult } from "@anthrop
 import { z } from "zod";
 import { decide } from "./policy.ts";
 import { classifyEngineError } from "./errors.ts";
+import { runCheck } from "./check.ts";
 import { send, summarize, type Inbound } from "./protocol.ts";
 
 const pending = new Map<string, (allow: boolean, always: boolean) => void>();
@@ -72,7 +73,10 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
             send({ type: "tool", name: block.name, summary: summarize(block.input as Record<string, unknown>) });
         }
       } else if (m.type === "result") {
-        if (m.subtype !== "success")
+        if (m.subtype === "success") {
+          const check = await runCheck(msg.folder);
+          if (check) send({ type: "check", ...check });
+        } else
           send({ type: "engine_error", error: classifyEngineError({ text: m.errors?.join("\n") ?? m.subtype }) });
         send({
           type: "done",

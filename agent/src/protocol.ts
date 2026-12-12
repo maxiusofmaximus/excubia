@@ -14,7 +14,8 @@ export type Outbound =
   | { type: "approval_request"; id: string; tool: string; summary: string; reason: string }
   | { type: "problem"; que: string; porque: string }
   | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number }
-  | { type: "engine_error"; error: EngineError };
+  | { type: "engine_error"; error: EngineError }
+  | { type: "check"; command: string; ok: boolean; output: string };
 
 export function send(msg: Outbound): void {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
