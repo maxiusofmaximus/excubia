@@ -4,6 +4,7 @@ use crate::{Fingerprint, PairingLink, PakeLink, PinError};
 
 fn sample() -> PakeLink {
     PakeLink {
+        addresses: Vec::new(),
         code: "ABCD2345".to_string(),
         host: Fingerprint::of_spki(b"host"),
         expires_at: 1_730_000_180,
@@ -47,14 +48,14 @@ fn an_unknown_scheme_is_refused_like_any_other_foreign_link() {
 }
 
 #[test]
-fn an_address_or_a_backup_pin_is_refused() {
+fn an_address_in_a_v2_link_or_a_backup_pin_is_refused() {
     let uri = sample().to_uri();
-    for extra in ["a=192.168.1.20:7443", "b=AAAA"] {
-        assert!(matches!(
-            refused(&format!("{uri}&{extra}")),
-            PinError::MalformedLink(_)
-        ));
-    }
+    // A v2 link with an address claims a version it is not: only v3 carries addresses.
+    assert!(matches!(
+        refused(&format!("{uri}&a=192.168.1.20:7443")),
+        PinError::UnsupportedLinkVersion(_)
+    ));
+    assert!(matches!(refused(&format!("{uri}&b=AAAA")), PinError::MalformedLink(_)));
 }
 
 #[test]
@@ -136,6 +137,7 @@ fn the_code_alphabet_is_the_one_that_mints_codes() {
     for _ in 0..50 {
         let code = excubia_pake::Code::generate().expect("rng");
         let link = PakeLink {
+            addresses: Vec::new(),
             code: code.reveal().to_owned(),
             ..sample()
         };
@@ -160,4 +162,21 @@ fn a_link_expires_at_its_expiry_and_parsing_does_not_check() {
         ..link
     };
     assert_eq!(PakeLink::parse(&old.to_uri()).expect("parse"), old);
+}
+
+#[test]
+fn a_v3_link_carries_the_host_addresses() {
+    let mut link = sample();
+    link.addresses = vec!["192.168.1.20:8443".parse().expect("lan"), "100.86.64.51:8443".parse().expect("tailnet")];
+    let uri = link.to_uri();
+    assert!(uri.starts_with("excubia://pair?v=3&"), "{uri}");
+    assert_eq!(PakeLink::parse(&uri).expect("parse"), link);
+}
+
+#[test]
+fn a_v2_link_still_parses_without_addresses() {
+    let link = sample();
+    let uri = link.to_uri();
+    assert!(uri.starts_with("excubia://pair?v=2&"), "{uri}");
+    assert!(PakeLink::parse(&uri).expect("parse").addresses.is_empty());
 }

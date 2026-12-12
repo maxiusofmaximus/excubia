@@ -22,6 +22,8 @@ pub const LINK_PREFIX: &str = "excubia://pair?";
 pub const LINK_VERSION: u32 = 1;
 const MAX_CODE_CHARS: usize = 64;
 pub const PAKE_LINK_VERSION: u32 = 2;
+/// A PAKE link that also carries the host addresses (`a=`).
+pub const PAKE_LINK_ADDRESS_VERSION: u32 = 3;
 /// Characters of a PAKE code and the symbols they come from: a copy of `excubia_pake::Code`, which this crate
 /// cannot depend on; a test compares both.
 const PAKE_CODE_CHARS: usize = 8;
@@ -150,11 +152,14 @@ fn query_of(uri: &str) -> Result<&str, PinError> {
 }
 
 /// The v2 link: `excubia://pair?v=2&c=<8 chars>&h=<pin>&e=<unix>`. The code is a live secret, so is the URI.
+/// v3 (the new Excubia) adds the host addresses, `&a=<ip:port>` repeated, so the phone need not discover
+/// them: an address only says where to knock, the pin still says who must answer.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PakeLink {
     pub code: String,
     pub host: Fingerprint,
     pub expires_at: i64,
+    pub addresses: Vec<SocketAddr>,
 }
 
 impl fmt::Debug for PakeLink {
@@ -164,16 +169,20 @@ impl fmt::Debug for PakeLink {
             .field("code", &"..")
             .field("host", &self.host)
             .field("expires_at", &self.expires_at)
+            .field("addresses", &self.addresses)
             .finish()
     }
 }
 
 impl PakeLink {
     pub fn to_uri(&self) -> String {
-        format!(
-            "{LINK_PREFIX}v={PAKE_LINK_VERSION}&c={}&h={}&e={}",
-            self.code, self.host, self.expires_at
-        )
+        let version = if self.addresses.is_empty() { PAKE_LINK_VERSION } else { PAKE_LINK_ADDRESS_VERSION };
+        let mut uri = format!("{LINK_PREFIX}v={version}&c={}&h={}", self.code, self.host);
+        for address in &self.addresses {
+            let _ = write!(uri, "&a={address}");
+        }
+        let _ = write!(uri, "&e={}", self.expires_at);
+        uri
     }
 
     /// Whether `now` (unix seconds) is at or past the code's expiry. The caller asks: parsing does not.
@@ -184,6 +193,7 @@ impl PakeLink {
     pub fn parse(uri: &str) -> Result<Self, PinError> {
         let query = query_of(uri)?;
         let (mut version, mut code, mut host, mut expires) = (None, None, None, None);
+        let mut addresses = Vec::new();
         for pair in query.split('&') {
             let (key, value) = pair
                 .split_once('=')
@@ -193,12 +203,18 @@ impl PakeLink {
                 "c" => once(&mut code, value)?,
                 "h" => once(&mut host, value)?,
                 "e" => once(&mut expires, value)?,
-                "a" | "b" => return Err(malformed("a v2 link carries no address or backup pin")),
+                "a" => addresses.push(
+                    value
+                        .parse::<SocketAddr>()
+                        .map_err(|_| malformed("an address is not ip:port"))?,
+                ),
+                "b" => return Err(malformed("a pake link carries no backup pin")),
                 other => return Err(malformed(&format!("unknown field {other}"))),
             }
         }
         let version = required(version, "v")?;
-        if version != PAKE_LINK_VERSION.to_string() {
+        let expected = if addresses.is_empty() { PAKE_LINK_VERSION } else { PAKE_LINK_ADDRESS_VERSION };
+        if version != expected.to_string() {
             return Err(PinError::UnsupportedLinkVersion(version.to_string()));
         }
         let code = required(code, "c")?;
@@ -213,6 +229,7 @@ impl PakeLink {
             expires_at: required(expires, "e")?
                 .parse::<i64>()
                 .map_err(|_| malformed("the expiry is not a unix time"))?,
+            addresses,
         })
     }
 }
