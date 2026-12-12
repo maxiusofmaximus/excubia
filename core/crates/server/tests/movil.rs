@@ -116,6 +116,7 @@ async fn pair_watch_and_approve_from_the_phone() {
     let (status, answer) = request(&mut tls, "POST", "/v1/pair/pake/finish", &[], body.as_bytes()).await;
     assert_eq!(status, 200, "{answer}");
     let device = answer["device_id"].as_str().unwrap().to_owned();
+    assert!(answer["recovery_code"].as_str().is_some_and(|c| !c.is_empty()));
     assert_eq!(server.devices().len(), 1);
 
     // Sin firma no hay nada; con firma, el móvil pide algo en la carpeta del escritorio.

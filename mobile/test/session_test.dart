@@ -1,0 +1,53 @@
+import 'package:excubia_movil/core/session.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Session run(List<Map<String, dynamic>> events) => events.fold(const Session(), reduce);
+
+void main() {
+  test('el hilo y el estado salen de los eventos', () {
+    final s = run([
+      {'type': 'user', 'text': 'hola', 'origin': 'movil'},
+      {'type': 'text', 'text': 'Miro'},
+      {'type': 'tool', 'name': 'Read', 'summary': 'README.md'},
+    ]);
+    expect(s.status, Status.working);
+    expect(s.thread.length, 3);
+    expect((s.thread.first as UserEntry).fromPhone, isTrue);
+  });
+
+  test('una tarjeta bloquea hasta que alguien la responde', () {
+    var s = run([
+      {'type': 'user', 'text': 'sube'},
+      {'type': 'approval_request', 'id': 'a1', 'tool': 'Bash', 'summary': 'git push', 'reason': 'sube', 'canAlways': true},
+    ]);
+    expect(s.status, Status.blocked);
+    expect(s.approvals.single.canAlways, isTrue);
+    s = reduce(s, {'type': 'approval_answered', 'id': 'a1', 'origin': 'escritorio'});
+    expect(s.approvals, isEmpty);
+    expect(s.status, Status.working);
+  });
+
+  test('un fallo del motor nunca parece un final normal', () {
+    final s = run([
+      {'type': 'user', 'text': 'x'},
+      {'type': 'engine_error', 'error': {'kind': 'sin_cuota', 'titulo': 'Sin cuota', 'queHacer': 'Recarga'}},
+      {'type': 'done'},
+    ]);
+    expect(s.status, Status.failed);
+    expect(s.engineError?.kind, 'sin_cuota');
+  });
+
+  test('si la comprobación final falla, no está terminado', () {
+    final s = run([
+      {'type': 'user', 'text': 'x'},
+      {'type': 'check', 'command': 'pnpm test', 'ok': false, 'output': '1 failed'},
+      {'type': 'done'},
+    ]);
+    expect(s.status, Status.failed);
+  });
+
+  test('los eventos que no conoce no rompen nada', () {
+    final s = run([{'type': 'grants', 'grants': []}, {'type': 'device_paired'}, {'type': 'ready'}]);
+    expect(s.status, Status.idle);
+  });
+}

@@ -4,3 +4,5 @@ analyzer:
   exclude:
     - build/**
     - android/**
+    - rust_builder/**
+    - lib/src/rust/**

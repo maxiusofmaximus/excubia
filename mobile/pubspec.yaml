@@ -7,9 +7,13 @@ environment:
   sdk: ^3.13.5
 
 dependencies:
+  apk_core:
+    path: rust_builder
   flutter:
     sdk: flutter
   flutter_rust_bridge: 2.13.0
+  flutter_secure_storage: 11.2.0
+  mobile_scanner: 7.4.2
 
 dev_dependencies:
   flutter_test:
@@ -18,3 +22,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/alfred/

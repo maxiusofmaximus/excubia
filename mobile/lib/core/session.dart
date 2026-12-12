@@ -1,0 +1,145 @@
+// Estado de la conversación, derivado solo de los eventos del hub. Es el mismo modelo que el del
+// escritorio (app/src/lib/session.ts), pasado a Dart.
+
+enum Status { idle, working, blocked, done, failed }
+
+sealed class Entry {
+  const Entry();
+}
+
+class UserEntry extends Entry {
+  const UserEntry(this.text, {this.fromPhone = false});
+  final String text;
+  final bool fromPhone;
+}
+
+class AgentEntry extends Entry {
+  const AgentEntry(this.text);
+  final String text;
+}
+
+class ToolEntry extends Entry {
+  const ToolEntry(this.name, this.summary);
+  final String name;
+  final String summary;
+}
+
+class Approval {
+  const Approval({required this.id, required this.tool, required this.summary, required this.reason, required this.canAlways});
+  final String id;
+  final String tool;
+  final String summary;
+  final String reason;
+  final bool canAlways;
+}
+
+class Problem {
+  const Problem(this.que, this.porque);
+  final String que;
+  final String porque;
+}
+
+class EngineError {
+  const EngineError(this.kind, this.titulo, this.queHacer);
+  final String kind;
+  final String titulo;
+  final String queHacer;
+}
+
+class Check {
+  const Check(this.command, this.ok, this.output);
+  final String command;
+  final bool ok;
+  final String output;
+}
+
+class Session {
+  const Session({
+    this.status = Status.idle,
+    this.thread = const [],
+    this.approvals = const [],
+    this.problems = const [],
+    this.engineError,
+    this.check,
+  });
+
+  final Status status;
+  final List<Entry> thread;
+  final List<Approval> approvals;
+  final List<Problem> problems;
+  final EngineError? engineError;
+  final Check? check;
+
+  Session copy({
+    Status? status,
+    List<Entry>? thread,
+    List<Approval>? approvals,
+    List<Problem>? problems,
+    EngineError? engineError,
+    bool clearError = false,
+    Check? check,
+    bool clearCheck = false,
+  }) =>
+      Session(
+        status: status ?? this.status,
+        thread: thread ?? this.thread,
+        approvals: approvals ?? this.approvals,
+        problems: problems ?? this.problems,
+        engineError: clearError ? null : (engineError ?? this.engineError),
+        check: clearCheck ? null : (check ?? this.check),
+      );
+}
+
+String _s(Map<String, dynamic> e, String k) => e[k] is String ? e[k] as String : '';
+
+Session reduce(Session s, Map<String, dynamic> e) {
+  switch (e['type']) {
+    case 'user':
+      return s.copy(
+        status: Status.working,
+        clearError: true,
+        clearCheck: true,
+        thread: [...s.thread, UserEntry(_s(e, 'text'), fromPhone: e['origin'] == 'movil')],
+      );
+    case 'text':
+      return s.copy(
+        status: s.approvals.isEmpty ? Status.working : Status.blocked,
+        thread: [...s.thread, AgentEntry(_s(e, 'text'))],
+      );
+    case 'tool':
+      return s.copy(thread: [...s.thread, ToolEntry(_s(e, 'name'), _s(e, 'summary'))]);
+    case 'approval_request':
+      return s.copy(status: Status.blocked, approvals: [
+        ...s.approvals,
+        Approval(
+          id: _s(e, 'id'),
+          tool: _s(e, 'tool'),
+          summary: _s(e, 'summary'),
+          reason: _s(e, 'reason'),
+          canAlways: e['canAlways'] == true,
+        ),
+      ]);
+    case 'approval_answered':
+      final left = s.approvals.where((a) => a.id != e['id']).toList();
+      return s.copy(approvals: left, status: left.isEmpty ? Status.working : Status.blocked);
+    case 'problem':
+      return s.copy(status: Status.blocked, problems: [...s.problems, Problem(_s(e, 'que'), _s(e, 'porque'))]);
+    case 'check':
+      return s.copy(check: Check(_s(e, 'command'), e['ok'] == true, _s(e, 'output')));
+    case 'engine_error':
+      final err = (e['error'] as Map?)?.cast<String, dynamic>() ?? const {};
+      return s.copy(status: Status.failed, engineError: EngineError(_s(err, 'kind'), _s(err, 'titulo'), _s(err, 'queHacer')));
+    case 'done':
+      final failed = s.engineError != null || s.check?.ok == false;
+      return s.copy(
+        status: failed ? Status.failed : (s.problems.isNotEmpty ? Status.blocked : Status.done),
+        approvals: const [],
+      );
+    case 'exited':
+      return (s.status == Status.working || s.status == Status.blocked)
+          ? s.copy(status: Status.failed, engineError: const EngineError('motor', 'El proceso del agente se cerró', 'Vuelve a pedírselo; si se repite, revisa el PC.'))
+          : s;
+    default:
+      return s;
+  }
+}

@@ -1,0 +1,89 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'client.dart';
+import 'session.dart';
+
+enum Link { connecting, live, offline }
+
+/// Mantiene la conversación al día: se conecta, y si se corta, vuelve a intentarlo.
+/// Cada conexión trae la conversación desde el principio, así que el estado se rehace entero.
+class Conversation extends ChangeNotifier {
+  Conversation(this.client);
+  final ExcubiaClient client;
+
+  Session session = const Session();
+  Link link = Link.connecting;
+  String? lastError;
+  StreamSubscription<Map<String, dynamic>>? _sub;
+  Timer? _retry;
+  bool _closed = false;
+  int _attempt = 0;
+
+  void start() => _connect();
+
+  void _connect() {
+    if (_closed) return;
+    link = Link.connecting;
+    notifyListeners();
+    var fresh = true;
+    _sub = client.events().listen(
+      (event) {
+        if (fresh) {
+          session = const Session();
+          fresh = false;
+          _attempt = 0;
+        }
+        link = Link.live;
+        session = reduce(session, event);
+        notifyListeners();
+      },
+      onError: (Object e) => _lost(e),
+      onDone: () => _lost(null),
+      cancelOnError: true,
+    );
+  }
+
+  void _lost(Object? error) {
+    if (_closed) return;
+    lastError = error?.toString();
+    link = Link.offline;
+    notifyListeners();
+    _attempt++;
+    final wait = Duration(seconds: [2, 4, 8, 15, 30][_attempt.clamp(1, 5) - 1]);
+    _retry = Timer(wait, _connect);
+  }
+
+  void reconnectNow() {
+    _retry?.cancel();
+    _sub?.cancel();
+    _connect();
+  }
+
+  Future<String?> send(String text) async {
+    try {
+      await client.sendMessage(text);
+      return null;
+    } on Object catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<String?> answer(String id, {required bool allow, bool always = false}) async {
+    try {
+      final ok = await client.answer(id, allow: allow, always: always);
+      return ok ? null : 'Ya se había respondido desde otro sitio.';
+    } on Object catch (e) {
+      return e.toString();
+    }
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _retry?.cancel();
+    _sub?.cancel();
+    super.dispose();
+  }
+}

@@ -1,16 +1,62 @@
 import 'package:flutter/material.dart';
 
-void main() {
-  runApp(const MainApp());
+import 'core/client.dart';
+import 'core/controller.dart';
+import 'core/store.dart';
+import 'src/rust/frb_generated.dart';
+import 'ui/chat_screen.dart';
+import 'ui/pair_screen.dart';
+import 'ui/theme.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await RustLib.init();
+  final pairing = await PairingStore().load();
+  runApp(ExcubiaApp(initial: pairing));
 }
 
-class MainApp extends StatelessWidget {
-  const MainApp({super.key});
+class ExcubiaApp extends StatefulWidget {
+  const ExcubiaApp({super.key, this.initial});
+  final Pairing? initial;
+  @override
+  State<ExcubiaApp> createState() => _ExcubiaAppState();
+}
+
+class _ExcubiaAppState extends State<ExcubiaApp> {
+  Conversation? _conversation;
 
   @override
-  Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: Scaffold(body: Center(child: Text('Hello World!'))),
-    );
+  void initState() {
+    super.initState();
+    if (widget.initial != null) _open(widget.initial!);
+  }
+
+  void _open(Pairing p) {
+    _conversation?.dispose();
+    _conversation = Conversation(ExcubiaClient(p))..start();
+  }
+
+  Future<void> _forget() async {
+    await PairingStore().clear();
+    setState(() {
+      _conversation?.dispose();
+      _conversation = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'Excubia',
+        debugShowCheckedModeBanner: false,
+        theme: excubiaTheme(),
+        home: _conversation == null
+            ? PairScreen(onPaired: (p) => setState(() => _open(p)))
+            : ChatScreen(conversation: _conversation!, onUnpair: _forget),
+      );
+
+  @override
+  void dispose() {
+    _conversation?.dispose();
+    super.dispose();
   }
 }

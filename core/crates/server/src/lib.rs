@@ -276,8 +276,11 @@ async fn pake_finish(
             return refuse(StatusCode::INTERNAL_SERVER_ERROR, "store");
         }
     }
+    let Ok(Some(recovery)) = state.devices.issue_recovery_code(&device.device_id) else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "store");
+    };
     state.hub.publish(json!({ "type": "device_paired", "deviceId": device.device_id }));
-    Json(json!({ "device_id": device.device_id })).into_response()
+    Json(json!({ "device_id": device.device_id, "recovery_code": recovery })).into_response()
 }
 
 // ---- peticiones firmadas (de excubia-old/core/crates/api/src/middleware.rs) --------------------------------
