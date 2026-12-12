@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { GrantStore } from "./grants.ts";
+import { simulate } from "./simulated.ts";
 import { send, summarize, type Inbound } from "./protocol.ts";
 
 const pending = new Map<string, (allow: boolean, always: boolean) => void>();
@@ -85,6 +86,13 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     }
     return { behavior: "allow", updatedInput: input };
   };
+
+  if (process.env.EXCUBIA_ENGINE === "simulado") {
+    const ask = async (tool: string, input: Record<string, unknown>) => (await canUseTool(tool, input)).behavior === "allow";
+    await simulate(msg.text, send, ask, Number(process.env.EXCUBIA_SIM_DELAY_MS ?? 400));
+    current = undefined;
+    return;
+  }
 
   try {
     for await (const m of query({
