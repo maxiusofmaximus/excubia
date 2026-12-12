@@ -1,0 +1,378 @@
+//! Servidor del móvil, dentro de la app de escritorio. Escucha TLS en la LAN con un certificado propio que
+//! el móvil fija por su huella; el móvil se empareja con un código PAKE que se muestra en el escritorio y
+//! después firma cada petición con su clave. Las piezas de seguridad vienen del Excubia viejo
+//! (`excubia-old/core/crates/api`: `tls.rs`, `pake_slot.rs`, `routes/pake.rs`, `middleware.rs`).
+
+pub mod hub;
+mod pake_slot;
+mod tls;
+
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::{to_bytes, Body, Bytes};
+use axum::extract::{ConnectInfo, Path as UrlPath, Request, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Extension, Json, Router};
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use excubia_auth::{
+    p256_public_key_is_valid, Curve, DeviceStore, HeaderSource, Permission, RequestVerifier, SignedRequest, VerifiedDevice,
+};
+use excubia_pake::{Role, Session, MESSAGE_LEN};
+use excubia_pin::{server_config, unix_now, Fingerprint, Identity, PakeLink};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::StreamExt as _;
+
+pub use hub::{Hub, HubError};
+use pake_slot::{PakeSlot, PAKE_CODE_TTL};
+
+/// Puerto por defecto. El Excubia viejo usa 8443; este no choca con él.
+pub const DEFAULT_PORT: u16 = 8543;
+const MAX_BODY: usize = 64 * 1024;
+const TAG_LEN: usize = 32;
+
+/// Desde dónde llegó una petición y con qué canal TLS (para atar el emparejado a esa conexión).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeerAddr {
+    pub addr: SocketAddr,
+    pub binding: Option<[u8; 32]>,
+}
+
+struct AppState {
+    devices: Arc<DeviceStore>,
+    verifier: RequestVerifier,
+    pin: Fingerprint,
+    pake: PakeSlot,
+    hub: Arc<Hub>,
+}
+
+/// Lo que la app de escritorio necesita del servidor.
+#[derive(Clone)]
+pub struct ServerHandle {
+    state: Arc<AppState>,
+    pub port: u16,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    #[error("identidad TLS: {0}")]
+    Identity(String),
+    #[error("no se pudo escuchar en el puerto {0}: {1}")]
+    Bind(u16, std::io::Error),
+}
+
+/// El certificado del PC se crea una vez y se guarda: si cambiara, los móviles emparejados dejarían de fiarse.
+fn load_identity(dir: &Path) -> Result<Identity, StartError> {
+    let (cert, key) = (dir.join("tls-cert.der"), dir.join("tls-key.der"));
+    if let (Ok(c), Ok(k)) = (std::fs::read(&cert), std::fs::read(&key)) {
+        return Ok(Identity::from_parts(c, k));
+    }
+    let identity = Identity::generate().map_err(|e| StartError::Identity(e.to_string()))?;
+    std::fs::create_dir_all(dir).map_err(|e| StartError::Identity(e.to_string()))?;
+    std::fs::write(&cert, identity.cert_der()).map_err(|e| StartError::Identity(e.to_string()))?;
+    std::fs::write(&key, identity.key_der()).map_err(|e| StartError::Identity(e.to_string()))?;
+    Ok(identity)
+}
+
+/// Arranca el servidor en segundo plano (dentro de un runtime de tokio).
+pub async fn start(data_dir: PathBuf, bind: SocketAddr, hub: Arc<Hub>) -> Result<ServerHandle, StartError> {
+    let identity = load_identity(&data_dir)?;
+    let pin = identity.fingerprint().map_err(|e| StartError::Identity(e.to_string()))?;
+    let config = server_config(&identity).map_err(|e| StartError::Identity(e.to_string()))?;
+    let devices = Arc::new(DeviceStore::open(Some(data_dir.join("dispositivos.json"))));
+    let state = Arc::new(AppState {
+        verifier: RequestVerifier::new(devices.clone()),
+        devices,
+        pin,
+        pake: PakeSlot::new(),
+        hub,
+    });
+    let listener = tls::TlsListener::bind(bind, Arc::new(config)).await.map_err(|e| StartError::Bind(bind.port(), e))?;
+    let port = axum::serve::Listener::local_addr(&listener).map(|a| a.port()).unwrap_or(bind.port());
+    let app = router(state.clone());
+    tokio::spawn(tls::serve_connections(listener, app));
+    Ok(ServerHandle { state, port })
+}
+
+fn router(state: Arc<AppState>) -> Router {
+    let signed = Router::new()
+        .route("/v1/events", get(events))
+        .route("/v1/state", get(app_state))
+        .route("/v1/messages", post(message))
+        .route("/v1/approvals/{id}", post(approval))
+        .layer(middleware::from_fn_with_state(state.clone(), authenticate));
+    Router::new()
+        .route("/v1/health", get(|| async { Json(json!({ "ok": true, "app": "excubia" })) }))
+        .route("/v1/pair/pake/start", post(pake_start))
+        .route("/v1/pair/pake/finish", post(pake_finish))
+        .merge(signed)
+        .with_state(state)
+}
+
+// ---- emparejado (de excubia-old/core/crates/api/src/routes/pake.rs) ----------------------------------------
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PairingOffer {
+    pub code: String,
+    pub uri: String,
+    pub expires_at: i64,
+    pub addresses: Vec<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct DeviceInfo {
+    pub device_id: String,
+    pub label: Option<String>,
+    pub created_at: f64,
+    pub last_seen_at: Option<f64>,
+}
+
+/// IPv4 de este PC por las que un móvil puede llegar: la LAN y Tailscale (100.64.0.0/10).
+pub fn reachable_addresses(port: u16) -> Vec<SocketAddr> {
+    let mut out: Vec<SocketAddr> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|i| match i.ip() {
+            IpAddr::V4(v4) if !v4.is_loopback() && !v4.is_link_local() && (v4.is_private() || is_tailnet(v4)) => {
+                Some(SocketAddr::new(IpAddr::V4(v4), port))
+            }
+            _ => None,
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn is_tailnet(ip: std::net::Ipv4Addr) -> bool {
+    let [a, b, ..] = ip.octets();
+    a == 100 && (64..128).contains(&b)
+}
+
+impl ServerHandle {
+    pub fn hub(&self) -> Arc<Hub> {
+        self.state.hub.clone()
+    }
+
+    /// Un código nuevo para emparejar (dura 3 minutos) y su enlace para el QR.
+    pub fn arm_pairing(&self) -> Result<PairingOffer, String> {
+        let shown = self.state.pake.arm(PAKE_CODE_TTL, &hex::encode(self.state.pin.as_bytes())).map_err(|e| e.to_string())?;
+        let addresses = reachable_addresses(self.port);
+        let link = PakeLink {
+            code: shown.reveal().to_owned(),
+            host: self.state.pin,
+            expires_at: unix_now() + PAKE_CODE_TTL.as_secs() as i64,
+            addresses: addresses.clone(),
+        };
+        Ok(PairingOffer {
+            code: shown.reveal().to_owned(),
+            uri: link.to_uri(),
+            expires_at: link.expires_at,
+            addresses: addresses.iter().map(ToString::to_string).collect(),
+        })
+    }
+
+    pub fn devices(&self) -> Vec<DeviceInfo> {
+        self.state.devices.reload_if_changed();
+        self.state
+            .devices
+            .list()
+            .into_iter()
+            .filter(|d| !d.revoked)
+            .map(|d| DeviceInfo { device_id: d.device_id, label: d.label, created_at: d.created_at, last_seen_at: d.last_seen_at })
+            .collect()
+    }
+
+    pub fn revoke(&self, device_id: &str) -> Result<bool, String> {
+        self.state.devices.revoke(device_id).map_err(|e| e.to_string())
+    }
+}
+
+fn refuse(status: StatusCode, detail: &str) -> Response {
+    (status, Json(json!({ "detail": detail }))).into_response()
+}
+
+fn tls_gate(state: &AppState, peer: &PeerAddr) -> Result<([u8; 32], [u8; 32]), Response> {
+    let binding = peer.binding.ok_or_else(|| refuse(StatusCode::FORBIDDEN, "pake_requires_tls"))?;
+    Ok((binding, *state.pin.as_bytes()))
+}
+
+#[derive(Deserialize)]
+struct StartBody {
+    device_pubkey: String,
+    message: String,
+    #[serde(default)]
+    label: Option<String>,
+}
+
+async fn pake_start(
+    State(state): State<Arc<AppState>>,
+    Extension(ConnectInfo(peer)): Extension<ConnectInfo<PeerAddr>>,
+    body: Bytes,
+) -> Response {
+    let (binding, spki) = match tls_gate(&state, &peer) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Ok(payload) = serde_json::from_slice::<StartBody>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
+    let (Ok(device_pubkey), Ok(message)) = (STANDARD.decode(&payload.device_pubkey), STANDARD.decode(&payload.message)) else {
+        return refuse(StatusCode::BAD_REQUEST, "invalid_body");
+    };
+    if !p256_public_key_is_valid(&device_pubkey) || message.len() != MESSAGE_LEN {
+        return refuse(StatusCode::BAD_REQUEST, "invalid_body");
+    }
+    let Some((code, host_id)) = state.pake.take() else { return refuse(StatusCode::GONE, "no_live_code") };
+    let Ok((session, own_message)) = Session::start(Role::Host, &code, &host_id, &device_pubkey) else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "pake_internal");
+    };
+    drop(code);
+    let Ok(key) = session.finish(&message) else { return refuse(StatusCode::BAD_REQUEST, "pake_invalid_message") };
+    let Ok(tag) = key.confirm_tag(Role::Host, &binding, &spki) else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "pake_internal");
+    };
+    state.pake.hold_pending(key, device_pubkey, payload.label);
+    Json(json!({ "message": STANDARD.encode(own_message), "tag": STANDARD.encode(tag) })).into_response()
+}
+
+#[derive(Deserialize)]
+struct FinishBody {
+    tag: String,
+}
+
+async fn pake_finish(
+    State(state): State<Arc<AppState>>,
+    Extension(ConnectInfo(peer)): Extension<ConnectInfo<PeerAddr>>,
+    body: Bytes,
+) -> Response {
+    let (binding, spki) = match tls_gate(&state, &peer) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Ok(payload) = serde_json::from_slice::<FinishBody>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
+    let Ok(tag) = STANDARD.decode(&payload.tag) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
+    if tag.len() != TAG_LEN {
+        return refuse(StatusCode::BAD_REQUEST, "invalid_body");
+    }
+    let Some(pending) = state.pake.take_pending() else { return refuse(StatusCode::GONE, "pake_session_gone") };
+    if pending.key.verify_confirm(Role::Device, &binding, &spki, &tag).is_err() {
+        return refuse(StatusCode::FORBIDDEN, "confirmation_failed");
+    }
+    state.devices.reload_if_changed();
+    let Ok(device) = state.devices.add_device(Curve::P256, &STANDARD.encode(&pending.device_pubkey), pending.label, "") else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "store");
+    };
+    // El código lo vio la persona en su propio escritorio: emparejar ya es su visto bueno.
+    for permission in [Permission::ReadState, Permission::Respond, Permission::Approve] {
+        if state.devices.grant(&device.device_id, permission).is_err() {
+            return refuse(StatusCode::INTERNAL_SERVER_ERROR, "store");
+        }
+    }
+    state.hub.publish(json!({ "type": "device_paired", "deviceId": device.device_id }));
+    Json(json!({ "device_id": device.device_id })).into_response()
+}
+
+// ---- peticiones firmadas (de excubia-old/core/crates/api/src/middleware.rs) --------------------------------
+
+struct Headers<'a>(&'a HeaderMap);
+
+impl HeaderSource for Headers<'_> {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.0.get(name).and_then(|v| v.to_str().ok())
+    }
+}
+
+async fn authenticate(State(state): State<Arc<AppState>>, request: Request, next: Next) -> Response {
+    let (mut parts, body) = request.into_parts();
+    let target = parts.uri.path_and_query().map(|p| p.as_str().to_owned()).unwrap_or_else(|| parts.uri.path().to_owned());
+    state.devices.reload_if_changed();
+    if let Err(e) = state.verifier.precheck(&Headers(&parts.headers)) {
+        return refuse(StatusCode::UNAUTHORIZED, e.reason.label());
+    }
+    let Ok(bytes) = tokio::time::timeout(Duration::from_secs(10), to_bytes(body, MAX_BODY)).await.unwrap_or(Err(axum::Error::new("timeout")))
+    else {
+        return refuse(StatusCode::PAYLOAD_TOO_LARGE, "body");
+    };
+    let verified = match state.verifier.verify(&SignedRequest {
+        method: parts.method.as_str(),
+        target: &target,
+        body: &bytes,
+        headers: &Headers(&parts.headers),
+    }) {
+        Ok(v) => v,
+        Err(e) => return refuse(StatusCode::UNAUTHORIZED, e.reason.label()),
+    };
+    let needed = match (parts.method.as_str(), parts.uri.path()) {
+        ("POST", "/v1/messages") => Permission::Respond,
+        ("POST", p) if p.starts_with("/v1/approvals/") => Permission::Approve,
+        _ => Permission::ReadState,
+    };
+    if !verified.has(needed) {
+        return refuse(StatusCode::FORBIDDEN, "forbidden");
+    }
+    let _ = state.devices.touch(&verified.device_id);
+    parts.extensions.insert(verified);
+    next.run(Request::from_parts(parts, Body::from(bytes))).await
+}
+
+fn still_trusted(devices: &DeviceStore, device_id: &str) -> bool {
+    devices.list().iter().any(|d| d.device_id == device_id && !d.revoked)
+}
+
+async fn events(State(state): State<Arc<AppState>>, Extension(device): Extension<VerifiedDevice>) -> impl IntoResponse {
+    let (snapshot, rx) = state.hub.subscribe();
+    let devices = state.devices.clone();
+    let id = device.device_id.clone();
+    let past = tokio_stream::iter(snapshot.into_iter().map(Ok::<Value, ()>));
+    let live = BroadcastStream::new(rx).filter_map(|r| r.ok().map(Ok::<Value, ()>));
+    let stream = past
+        .chain(live)
+        .take_while(move |_| still_trusted(&devices, &id))
+        .map(|r| Ok::<Event, std::convert::Infallible>(Event::default().data(r.map(|v| v.to_string()).unwrap_or_default())));
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(20)))
+}
+
+async fn app_state(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({ "folder": state.hub.folder() }))
+}
+
+#[derive(Deserialize)]
+struct MessageBody {
+    text: String,
+}
+
+async fn message(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    let Ok(m) = serde_json::from_slice::<MessageBody>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
+    if m.text.trim().is_empty() {
+        return refuse(StatusCode::BAD_REQUEST, "empty");
+    }
+    match state.hub.prompt(m.text.trim(), None, "movil") {
+        Ok(()) => StatusCode::ACCEPTED.into_response(),
+        Err(HubError::NoFolder) => refuse(StatusCode::CONFLICT, "no_folder"),
+        Err(e) => refuse(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct ApprovalBody {
+    allow: bool,
+    #[serde(default)]
+    always: bool,
+}
+
+async fn approval(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>, body: Bytes) -> Response {
+    let Ok(a) = serde_json::from_slice::<ApprovalBody>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
+    match state.hub.answer(&id, a.allow, a.always, "movil") {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(HubError::NotPending) => refuse(StatusCode::CONFLICT, "already_answered"),
+        Err(e) => refuse(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+    }
+}

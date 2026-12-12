@@ -1,0 +1,31 @@
+[package]
+name = "excubia-server"
+description = "Servidor del móvil dentro de la app de escritorio: TLS fijado, emparejado PAKE, firmas y eventos en directo."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axum = { version = "0.8", features = ["macros"] }
+base64.workspace = true
+excubia-auth = { path = "../auth" }
+excubia-pake = { path = "../pake" }
+excubia-pin = { path = "../pin" }
+futures-core = "0.3"
+hex.workspace = true
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
+if-addrs = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["std", "logging", "tls12", "ring"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "tls12", "ring"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+
+[dev-dependencies]
+p256.workspace = true
+rand_core.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
