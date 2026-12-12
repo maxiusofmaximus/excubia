@@ -61,6 +61,8 @@ class Session {
     this.problems = const [],
     this.engineError,
     this.check,
+    this.folder,
+    this.grants = const [],
   });
 
   final Status status;
@@ -69,6 +71,10 @@ class Session {
   final List<Problem> problems;
   final EngineError? engineError;
   final Check? check;
+
+  /// Carpeta de la conversación actual y carpetas concedidas en el PC.
+  final String? folder;
+  final List<String> grants;
 
   Session copy({
     Status? status,
@@ -79,6 +85,8 @@ class Session {
     bool clearError = false,
     Check? check,
     bool clearCheck = false,
+    String? folder,
+    List<String>? grants,
   }) =>
       Session(
         status: status ?? this.status,
@@ -87,6 +95,8 @@ class Session {
         problems: problems ?? this.problems,
         engineError: clearError ? null : (engineError ?? this.engineError),
         check: clearCheck ? null : (check ?? this.check),
+        folder: folder ?? this.folder,
+        grants: grants ?? this.grants,
       );
 }
 
@@ -99,6 +109,8 @@ Session reduce(Session s, Map<String, dynamic> e) {
         status: Status.working,
         clearError: true,
         clearCheck: true,
+        problems: const [], // un mensaje nuevo responde a lo que faltaba
+        folder: e['folder'] is String ? e['folder'] as String : null,
         thread: [...s.thread, UserEntry(_s(e, 'text'), fromPhone: e['origin'] == 'movil')],
       );
     case 'text':
@@ -124,6 +136,9 @@ Session reduce(Session s, Map<String, dynamic> e) {
       return s.copy(approvals: left, status: left.isEmpty ? Status.working : Status.blocked);
     case 'problem':
       return s.copy(status: Status.blocked, problems: [...s.problems, Problem(_s(e, 'que'), _s(e, 'porque'))]);
+    case 'grants':
+      final list = (e['grants'] as List?) ?? const [];
+      return s.copy(grants: [for (final g in list) if (g is Map && g['folder'] is String) g['folder'] as String]);
     case 'check':
       return s.copy(check: Check(_s(e, 'command'), e['ok'] == true, _s(e, 'output')));
     case 'engine_error':

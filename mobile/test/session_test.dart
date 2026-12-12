@@ -50,4 +50,26 @@ void main() {
     final s = run([{'type': 'grants', 'grants': []}, {'type': 'device_paired'}, {'type': 'ready'}]);
     expect(s.status, Status.idle);
   });
+
+  test('responder a un aviso lo quita y la conversación termina bien', () {
+    final s = run([
+      {'type': 'user', 'text': 've a otro'},
+      {'type': 'problem', 'que': 'No existe', 'porque': 'dime cuál'},
+      {'type': 'done'},
+      {'type': 'user', 'text': 'entonces créalo'},
+      {'type': 'text', 'text': 'Hecho'},
+      {'type': 'done'},
+    ]);
+    expect(s.problems, isEmpty);
+    expect(s.status, Status.done);
+  });
+
+  test('la carpeta y las concedidas llegan del PC', () {
+    final s = run([
+      {'type': 'grants', 'grants': [{'folder': 'D:\\a', 'rules': []}, {'folder': 'D:\\b', 'rules': []}]},
+      {'type': 'user', 'text': 'hola', 'folder': 'D:\\a'},
+    ]);
+    expect(s.grants, ['D:\\a', 'D:\\b']);
+    expect(s.folder, 'D:\\a');
+  });
 }

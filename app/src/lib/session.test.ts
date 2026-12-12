@@ -56,4 +56,17 @@ describe("reduce: el estado de la sesión sale de los eventos del agente", () =>
     const s = run([{ type: "user", text: "sube", origin: "movil", folder: "D:\\tienda" }]);
     expect(s.folder).toBe("D:\\tienda");
   });
+
+  it("responder a un aviso lo quita; si no, «Te necesita» se queda para siempre", () => {
+    const s = run([
+      { type: "user", text: "ve a otro" },
+      { type: "problem", que: "No existe", porque: "dime cuál" },
+      { type: "done" },
+      { type: "user", text: "entonces créalo" },
+      { type: "text", text: "Hecho" },
+      { type: "done" },
+    ]);
+    expect(s.problems).toHaveLength(0);
+    expect(s.status).toBe("done");
+  });
 });

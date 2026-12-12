@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { AlfredFace } from "@/components/Alfred";
 import { Folders, pickFolder } from "@/components/Folders";
 import { Mobile } from "@/components/Mobile";
+import { ModelSwitch } from "@/components/ModelSwitch";
 import { useAgent } from "@/lib/useAgent";
 import { DEMO_FOLDER } from "@/lib/demo";
 
@@ -63,6 +64,7 @@ export default function App() {
             </div>
             <StatusBadge status={session.status} />
           </div>
+          <ModelSwitch />
           <Button variant="ghost" size="icon" onClick={cyclePalette} aria-label="Cambiar paleta" title="Cambiar paleta">
             <Palette />
           </Button>

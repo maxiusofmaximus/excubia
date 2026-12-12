@@ -108,15 +108,52 @@ class _ChatScreenState extends State<ChatScreen> {
           child: Row(children: [
             AlfredFace(face: _face[s.status]!, size: 40),
             const SizedBox(width: 12),
-            const Expanded(child: Text('ALFRED', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Noche.text))),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('ALFRED', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Noche.text)),
+                Text(_base(c.nextFolder ?? s.folder) ?? 'Carpeta del PC', key: const Key('carpeta'),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Noche.muted)),
+              ]),
+            ),
             Text(_label[s.status]!, key: const Key('estado'), style: TextStyle(color: _color[s.status], fontWeight: FontWeight.w800)),
             PopupMenuButton<String>(
-              onSelected: (_) => widget.onUnpair(),
-              itemBuilder: (_) => const [PopupMenuItem(value: 'olvidar', child: Text('Olvidar este PC'))],
+              onSelected: (v) => v == 'olvidar' ? widget.onUnpair() : _pickFolder(s),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'carpeta', child: Text('Cambiar de carpeta')),
+                PopupMenuItem(value: 'olvidar', child: Text('Olvidar este PC')),
+              ],
             ),
           ]),
         ),
       );
+
+  static String? _base(String? p) => p?.split(RegExp(r'[\\/]')).where((x) => x.isNotEmpty).lastOrNull;
+
+  Future<void> _pickFolder(Session s) async {
+    if (s.grants.isEmpty) {
+      _toast('No hay carpetas concedidas. Concede una en el PC (Excubia → Carpetas).');
+      return;
+    }
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Noche.surface,
+      builder: (_) => SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          const Padding(padding: EdgeInsets.all(16), child: Text('¿EN QUÉ CARPETA TRABAJO?', style: TextStyle(fontWeight: FontWeight.w900))),
+          for (final g in s.grants)
+            ListTile(
+              title: Text(_base(g) ?? g),
+              subtitle: Text(g, style: const TextStyle(fontSize: 11, color: Noche.muted)),
+              onTap: () => Navigator.of(context).pop(g),
+            ),
+        ]),
+      ),
+    );
+    if (picked != null) {
+      c.chooseFolder(picked);
+      _toast('Tu próximo mensaje irá a ${_base(picked)}.');
+    }
+  }
 
   Widget _linkBanner() => Material(
         color: Noche.surface,

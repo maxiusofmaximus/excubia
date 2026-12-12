@@ -38,6 +38,36 @@ function isInside(folder: string, target: string): boolean {
   return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
+/** Git Bash escribe /d/x por D:\x. */
+function nativePath(p: string): string {
+  const m = /^\/([a-zA-Z])(\/.*)?$/.exec(p);
+  return m ? `${m[1].toUpperCase()}:${m[2] ?? "\\"}` : p;
+}
+
+const PATH_TOKEN = /(?:^|[\s"'=(<>])((?:[A-Za-z]:[\\/]|\/[a-zA-Z]\/|\.\.(?:[\\/]|$))[^\s"';|&)<>]*)/g;
+
+/**
+ * Primera ruta fuera de la carpeta que toca un comando, siguiendo los `cd`. Es una comprobación de
+ * texto (no un aislamiento real): pilla los casos normales, como `cd /otra && gh repo create --clone`.
+ */
+export function outsidePath(command: string, folder: string): string | undefined {
+  let cwd = path.resolve(folder);
+  for (const part of command.split(/&&|\|\||;|\n|\|/)) {
+    const cd = /^\s*cd\s+("?)([^"]+?)\1\s*$/.exec(part);
+    if (cd) {
+      cwd = path.resolve(cwd, nativePath(cd[2]));
+      if (!isInside(folder, cwd)) return cd[2];
+      continue;
+    }
+    for (const m of part.matchAll(PATH_TOKEN)) {
+      const token = m[1];
+      if (token === "/dev/null") continue;
+      if (!isInside(folder, path.resolve(cwd, nativePath(token)))) return token;
+    }
+  }
+  return undefined;
+}
+
 function targetPath(input: Record<string, unknown>): string | undefined {
   const p = input.file_path ?? input.notebook_path ?? input.path;
   return typeof p === "string" && p.length > 0 ? p : undefined;
@@ -54,6 +84,8 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
 
   if (toolName === "Bash" || toolName === "PowerShell") {
     const command = String(input.command ?? "");
+    const outside = outsidePath(command, folder);
+    if (outside !== undefined) return { kind: "ask", reason: `El comando trabaja fuera de la carpeta concedida: ${outside}` };
     for (const [id, pattern, reason] of RISKY_COMMANDS) {
       if (pattern.test(command)) return { kind: "ask", reason: `El comando ${reason}.`, rule: `Bash:${id}` };
     }

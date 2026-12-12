@@ -61,9 +61,18 @@ class Conversation extends ChangeNotifier {
     _connect();
   }
 
+  /// Carpeta elegida en el móvil para el próximo mensaje; sin ella, la de la conversación.
+  String? nextFolder;
+
+  void chooseFolder(String folder) {
+    nextFolder = folder;
+    notifyListeners();
+  }
+
   Future<String?> send(String text) async {
     try {
-      await client.sendMessage(text);
+      await client.sendMessage(text, folder: nextFolder);
+      nextFolder = null;
       return null;
     } on Object catch (e) {
       return e.toString();

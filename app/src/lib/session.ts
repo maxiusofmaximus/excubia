@@ -47,7 +47,8 @@ export const initialSession: Session = { status: "idle", thread: [], approvals: 
 export function reduce(s: Session, e: AgentEvent): Session {
   switch (e.type) {
     case "user":
-      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, thread: [...s.thread, { kind: "user", text: e.text }] };
+      // Un mensaje nuevo responde a lo que faltaba: los avisos anteriores ya no bloquean.
+      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], thread: [...s.thread, { kind: "user", text: e.text }] };
     case "session":
       return { ...s, sessionId: e.sessionId };
     case "text":

@@ -130,6 +130,16 @@ async fn pair_watch_and_approve_from_the_phone() {
     let prompt = to_agent.recv().await.unwrap();
     assert_eq!(prompt["folder"], json!("D:\\proyecto"));
 
+    // Cambiar de proyecto desde el móvil: solo a una carpeta concedida.
+    let body = json!({ "text": "otra cosa", "folder": "C:\\Windows" }).to_string();
+    let (status, _) = request(&mut tls, "POST", "/v1/messages", &signed(&key, &device, "POST", "/v1/messages", body.as_bytes()), body.as_bytes()).await;
+    assert_eq!(status, 403);
+    hub.publish(json!({ "type": "grants", "grants": [{ "folder": "D:\\otro", "rules": [] }] }));
+    let body = json!({ "text": "otra cosa", "folder": "D:\\otro" }).to_string();
+    let (status, _) = request(&mut tls, "POST", "/v1/messages", &signed(&key, &device, "POST", "/v1/messages", body.as_bytes()), body.as_bytes()).await;
+    assert_eq!(status, 202);
+    assert_eq!(to_agent.recv().await.unwrap()["folder"], json!("D:\\otro"));
+
     // Llega una tarjeta; el móvil la ve en directo y la aprueba; una segunda respuesta ya no vale.
     let mut sse = connect(&link).await;
     let head = format!(
@@ -144,7 +154,7 @@ async fn pair_watch_and_approve_from_the_phone() {
         let n = tokio::time::timeout(Duration::from_secs(5), sse.read(&mut chunk)).await.expect("sse a tiempo").unwrap();
         seen.push_str(&String::from_utf8_lossy(&chunk[..n]));
     }
-    assert!(seen.contains("sube los cambios"), "el móvil ve también lo anterior");
+    assert!(seen.contains("otra cosa"), "el móvil ve también lo anterior de esta conversación");
 
     let body = json!({ "allow": true }).to_string();
     let path = "/v1/approvals/a1";

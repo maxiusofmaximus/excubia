@@ -58,6 +58,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             agent::agent_send,
             agent::agent_snapshot,
+            agent::agent_model,
             agent::mobile_pair,
             agent::mobile_devices,
             agent::mobile_revoke

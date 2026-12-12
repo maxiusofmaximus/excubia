@@ -17,6 +17,7 @@ pub struct AgentState {
     server: OnceLock<ServerHandle>,
     server_error: OnceLock<String>,
     last_folder: OnceLock<PathBuf>,
+    model_file: OnceLock<PathBuf>,
 }
 
 /// En desarrollo el agente vive en `<repo>/agent/src/main.ts`; `EXCUBIA_AGENT` lo sobrescribe.
@@ -71,6 +72,9 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
         }
     }
     let _ = state.last_folder.set(last_folder);
+    let model_file = data_dir.join("modelo.txt");
+    hub.set_model(std::fs::read_to_string(&model_file).ok().as_deref().map(str::trim));
+    let _ = state.model_file.set(model_file);
 
     // Hub → ventana.
     let (_, mut rx) = hub.subscribe();
@@ -151,6 +155,20 @@ pub fn agent_send(state: State<'_, AgentState>, message: Value) -> Result<(), St
         }
         _ => hub.send_raw(message).map_err(|e| e.to_string()),
     }
+}
+
+/// Modelo de Alfred: `sonnet` (predeterminado, más barato) u `opus` (trabajos grandes). Se guarda.
+#[tauri::command]
+pub fn agent_model(state: State<'_, AgentState>, model: Option<String>) -> Result<String, String> {
+    let hub = hub(&state)?;
+    if let Some(m) = model {
+        let m = if m == "opus" { "opus" } else { "sonnet" };
+        hub.set_model(Some(m));
+        if let Some(path) = state.model_file.get() {
+            let _ = std::fs::write(path, m);
+        }
+    }
+    Ok(hub.model().unwrap_or_else(|| "sonnet".to_owned()))
 }
 
 /// La conversación hasta ahora (al abrir o recargar la ventana).

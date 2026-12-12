@@ -89,8 +89,9 @@ class ExcubiaClient {
     return answer;
   }
 
-  Future<void> sendMessage(String text) async {
-    final a = await _post('/v1/messages', {'text': text});
+  Future<void> sendMessage(String text, {String? folder}) async {
+    final a = await _post('/v1/messages', {'text': text, 'folder': ?folder});
+    if (a.status == 403) throw const ClientException('Esa carpeta no está concedida en el PC.');
     if (a.status == 409) throw const ClientException('Elige primero una carpeta en el escritorio.');
     if (a.status == 401) throw const ClientException('El PC ya no reconoce este móvil: vuelve a emparejar.');
     if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');

@@ -350,6 +350,9 @@ async fn app_state(State(state): State<Arc<AppState>>) -> Json<Value> {
 #[derive(Deserialize)]
 struct MessageBody {
     text: String,
+    /// El móvil puede cambiar de proyecto, pero solo a una carpeta ya concedida en el PC.
+    #[serde(default)]
+    folder: Option<String>,
 }
 
 async fn message(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
@@ -357,7 +360,12 @@ async fn message(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
     if m.text.trim().is_empty() {
         return refuse(StatusCode::BAD_REQUEST, "empty");
     }
-    match state.hub.prompt(m.text.trim(), None, "movil") {
+    if let Some(f) = &m.folder {
+        if !state.hub.is_granted(f) {
+            return refuse(StatusCode::FORBIDDEN, "folder_not_granted");
+        }
+    }
+    match state.hub.prompt(m.text.trim(), m.folder.as_deref(), "movil") {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
         Err(HubError::NoFolder) => refuse(StatusCode::CONFLICT, "no_folder"),
         Err(e) => refuse(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),

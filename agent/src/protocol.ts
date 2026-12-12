@@ -2,7 +2,7 @@
 import type { EngineError } from "./errors.ts";
 
 export type Inbound =
-  | { type: "prompt"; text: string; folder: string; sessionId?: string }
+  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string }
   | { type: "approval"; id: string; allow: boolean; always?: boolean }
   | { type: "stop" }
   | { type: "list_grants" }

@@ -51,6 +51,30 @@ describe("decide: fuera de la carpeta o peligroso, tarjeta", () => {
     expect(decide("Read", { file_path: "C:\\otra\\a.txt" }, folder)).not.toHaveProperty("rule");
   });
 
+  it("un comando que va a otra carpeta pide tarjeta, sin «siempre»", () => {
+    for (const command of [
+      "cd /d/Documentos/Projects/excubia-pruebas && gh repo view",
+      "cd .. && ls",
+      "ls D:\\otra\\carpeta",
+      "cp src/a.js C:/Users/yo/Desktop/",
+    ]) {
+      const d = decide("Bash", { command }, folder);
+      expect(d.kind, command).toBe("ask");
+      expect(d).not.toHaveProperty("rule");
+    }
+  });
+
+  it("rutas absolutas dentro de la carpeta, /dev/null y subcarpetas no preguntan", () => {
+    for (const command of [
+      "cd /d/trabajo/proyecto/src && ls",
+      "cat D:\\trabajo\\proyecto\\README.md",
+      "npm test 2>/dev/null",
+      "cd src && cd .. && ls",
+    ]) {
+      expect(decide("Bash", { command }, folder), command).toEqual({ kind: "allow" });
+    }
+  });
+
   it("leer de GitHub no pregunta", () => {
     expect(decide("Bash", { command: "gh repo view" }, folder)).toEqual({ kind: "allow" });
     expect(decide("Bash", { command: "gh pr list" }, folder)).toEqual({ kind: "allow" });

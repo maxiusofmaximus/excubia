@@ -27,6 +27,7 @@ struct State {
     folder: Option<String>,
     session_id: Option<String>,
     grants: Option<Value>,
+    model: Option<String>,
 }
 
 pub struct Hub {
@@ -83,6 +84,23 @@ impl Hub {
         (snapshot, rx)
     }
 
+    /// Modelo para los próximos mensajes (`sonnet`, `opus`); sin él, el predeterminado.
+    pub fn set_model(&self, model: Option<&str>) {
+        self.lock().model = model.filter(|m| !m.is_empty()).map(str::to_owned);
+    }
+
+    pub fn model(&self) -> Option<String> {
+        self.lock().model.clone()
+    }
+
+    /// Si una carpeta está entre las concedidas (según la última lista que mandó el agente).
+    pub fn is_granted(&self, folder: &str) -> bool {
+        let norm = |p: &str| p.trim_end_matches(['\\', '/']).to_lowercase();
+        self.lock().grants.as_ref().and_then(|g| g.get("grants")).and_then(Value::as_array).is_some_and(|list| {
+            list.iter().filter_map(|g| g.get("folder").and_then(Value::as_str)).any(|f| norm(f) == norm(folder))
+        })
+    }
+
     pub fn folder(&self) -> Option<String> {
         self.lock().folder.clone()
     }
@@ -97,7 +115,7 @@ impl Hub {
 
     /// Pedir algo al agente. Sin carpeta se usa la última conversación (el móvil no elige carpetas).
     pub fn prompt(&self, text: &str, folder: Option<&str>, origin: &str) -> Result<(), HubError> {
-        let (folder, session_id) = {
+        let (folder, session_id, model) = {
             let mut s = self.lock();
             let folder = folder.map(str::to_owned).or_else(|| s.folder.clone()).ok_or(HubError::NoFolder)?;
             if s.folder.as_deref() != Some(folder.as_str()) {
@@ -105,12 +123,15 @@ impl Hub {
                 s.history.clear();
             }
             s.folder = Some(folder.clone());
-            (folder, s.session_id.clone())
+            (folder, s.session_id.clone(), s.model.clone())
         };
         self.publish(json!({ "type": "user", "text": text, "origin": origin, "folder": folder }));
         let mut msg = json!({ "type": "prompt", "text": text, "folder": folder });
         if let Some(id) = session_id {
             msg["sessionId"] = json!(id);
+        }
+        if let Some(m) = model {
+            msg["model"] = json!(m);
         }
         self.inbound.send(msg).map_err(|_| HubError::AgentGone)
     }
@@ -168,6 +189,26 @@ mod tests {
         let second = rx.try_recv().unwrap();
         assert_eq!(second["folder"], json!("D:\\a"));
         assert_eq!(second["sessionId"], json!("s1"));
+    }
+
+    #[test]
+    fn the_chosen_model_goes_with_each_prompt() {
+        let (hub, mut rx) = Hub::new();
+        hub.set_model(Some("opus"));
+        hub.prompt("hola", Some("D:\\a"), "escritorio").unwrap();
+        assert_eq!(rx.try_recv().unwrap()["model"], json!("opus"));
+        hub.set_model(None);
+        hub.prompt("hola", None, "movil").unwrap();
+        assert!(rx.try_recv().unwrap().get("model").is_none());
+    }
+
+    #[test]
+    fn only_granted_folders_count() {
+        let (hub, _rx) = Hub::new();
+        assert!(!hub.is_granted("D:\\a"));
+        hub.publish(json!({ "type": "grants", "grants": [{ "folder": "D:\\A\\", "rules": [] }] }));
+        assert!(hub.is_granted("d:\\a"));
+        assert!(!hub.is_granted("D:\\b"));
     }
 
     #[test]
