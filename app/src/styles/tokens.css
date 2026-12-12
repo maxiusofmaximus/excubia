@@ -1,0 +1,63 @@
+/* Generado por design/build-tokens.mjs desde design/tokens.json. No editar a mano. */
+
+[data-palette="telon"] {
+  color-scheme: dark;
+  --background: #0a0a0c;
+  --foreground: #ffffff;
+  --card: #131316;
+  --card-foreground: #ffffff;
+  --popover: #1c1c21;
+  --popover-foreground: #ffffff;
+  --primary: #e60012;
+  --primary-foreground: #ffffff;
+  --secondary: #1c1c21;
+  --secondary-foreground: #ffffff;
+  --muted: #1c1c21;
+  --muted-foreground: #a9a9b3;
+  --accent: #25252b;
+  --accent-foreground: #ffffff;
+  --destructive: #ff4d5c;
+  --border: #2a2a30;
+  --input: #2a2a30;
+  --ring: #e60012;
+  --accent-text: #ff4d5c;
+  --line-strong: #8a8a96;
+  --hard: rgba(0, 0, 0, 0.55);
+  --dot: rgba(255, 255, 255, 0.10);
+  --band: #3a0a10;
+  --state-blocked: #ff8a7a;
+  --state-working: #8fb7e8;
+  --state-done: #7fd6a3;
+  --state-idle: #a3a3a3;
+}
+
+[data-palette="telon-claro"] {
+  color-scheme: light;
+  --background: #fbfaf7;
+  --foreground: #0a0a0c;
+  --card: #ffffff;
+  --card-foreground: #0a0a0c;
+  --popover: #f1efe9;
+  --popover-foreground: #0a0a0c;
+  --primary: #e60012;
+  --primary-foreground: #ffffff;
+  --secondary: #f1efe9;
+  --secondary-foreground: #0a0a0c;
+  --muted: #f1efe9;
+  --muted-foreground: #55555f;
+  --accent: #e7e4dc;
+  --accent-foreground: #0a0a0c;
+  --destructive: #b3261e;
+  --border: #dcd8cf;
+  --input: #dcd8cf;
+  --ring: #e60012;
+  --accent-text: #c4000f;
+  --line-strong: #6b6b75;
+  --hard: rgba(10, 10, 12, 0.9);
+  --dot: rgba(10, 10, 12, 0.14);
+  --band: #fde3e5;
+  --state-blocked: #b3261e;
+  --state-working: #2f5c9e;
+  --state-done: #276b4e;
+  --state-idle: #6b6b6b;
+}

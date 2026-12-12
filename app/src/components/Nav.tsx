@@ -1,0 +1,39 @@
+import { Bell, FolderLock, MessageSquare, ShieldCheck, Smartphone } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+export type Screen = "chat" | "approvals" | "folders" | "alerts" | "phone";
+
+const ITEMS: Array<{ id: Screen; label: string; icon: typeof Bell }> = [
+  { id: "chat", label: "Conversación", icon: MessageSquare },
+  { id: "approvals", label: "Aprobaciones", icon: ShieldCheck },
+  { id: "folders", label: "Carpetas", icon: FolderLock },
+  { id: "alerts", label: "Avisos", icon: Bell },
+  { id: "phone", label: "Móvil", icon: Smartphone },
+];
+
+export function Nav({ screen, onSelect, counts }: { screen: Screen; onSelect: (s: Screen) => void; counts: Partial<Record<Screen, number>> }) {
+  return (
+    <nav className="flex w-56 shrink-0 flex-col gap-2 border-r bg-card/60 p-4">
+      <div className="comic-slab mb-6 px-4 py-2 text-primary-foreground">
+        <span className="comic-title text-xl">Excubia</span>
+      </div>
+      {ITEMS.map(({ id, label, icon: Icon }) => {
+        const active = id === screen;
+        return (
+          <button
+            key={id}
+            onClick={() => onSelect(id)}
+            className={cn(
+              "relative flex items-center gap-3 px-3 py-2 text-left text-sm font-medium transition-colors",
+              active ? "comic-slab text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="size-4" />
+            <span className="flex-1">{label}</span>
+            {counts[id] ? <span className="rounded-sm bg-state-blocked px-1.5 text-xs font-bold text-background">{counts[id]}</span> : null}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}

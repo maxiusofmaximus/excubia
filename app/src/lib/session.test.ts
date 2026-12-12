@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { initialSession, reduce, type AgentEvent } from "./session";
+
+const run = (events: AgentEvent[]) => events.reduce(reduce, initialSession);
+
+describe("reduce: el estado de la sesión sale de los eventos del agente", () => {
+  it("texto y herramientas se añaden al hilo y el agente pasa a trabajando", () => {
+    const s = run([{ type: "user", text: "hola" }, { type: "text", text: "Miro el repo" }, { type: "tool", name: "Read", summary: "README.md" }]);
+    expect(s.status).toBe("working");
+    expect(s.thread.map((e) => e.kind)).toEqual(["user", "agent", "tool"]);
+  });
+
+  it("una petición de permiso bloquea hasta que se responde", () => {
+    let s = run([{ type: "user", text: "sube" }, { type: "approval_request", id: "a1", tool: "Bash", summary: "git push", reason: "sube" }]);
+    expect(s.status).toBe("blocked");
+    expect(s.approvals).toHaveLength(1);
+    s = reduce(s, { type: "approval_answered", id: "a1" });
+    expect(s.status).toBe("working");
+    expect(s.approvals).toHaveLength(0);
+  });
+
+  it("un error del motor se ve como fallo, nunca como final normal", () => {
+    const s = run([
+      { type: "user", text: "x" },
+      { type: "engine_error", error: { kind: "sin_cuota", titulo: "El motor se quedó sin cuota", queHacer: "Recarga." } },
+      { type: "done", sessionId: "s1" },
+    ]);
+    expect(s.status).toBe("failed");
+    expect(s.engineError?.kind).toBe("sin_cuota");
+  });
+
+  it("al terminar guarda la sesión y el coste", () => {
+    const s = run([{ type: "user", text: "x" }, { type: "session", sessionId: "s1" }, { type: "done", sessionId: "s1", costUsd: 0.12, turns: 3 }]);
+    expect(s).toMatchObject({ status: "done", sessionId: "s1", lastCostUsd: 0.12 });
+  });
+
+  it("un problema avisado queda en avisos y bloquea", () => {
+    const s = run([{ type: "user", text: "x" }, { type: "problem", que: "Falta API_TOKEN", porque: "para llamar al servicio" }]);
+    expect(s.problems).toHaveLength(1);
+    expect(s.status).toBe("blocked");
+  });
+});

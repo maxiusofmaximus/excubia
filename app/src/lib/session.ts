@@ -1,0 +1,78 @@
+// Estado de una conversación con el agente, derivado solo de sus eventos.
+export type EngineErrorKind = "sin_cuota" | "sin_sesion" | "ocupado" | "tope" | "motor";
+export interface EngineError { kind: EngineErrorKind; titulo: string; queHacer: string; detalle?: string }
+export interface Approval { id: string; tool: string; summary: string; reason: string }
+export interface Problem { que: string; porque: string }
+
+export type AgentEvent =
+  | { type: "ready" }
+  | { type: "exited" }
+  | { type: "user"; text: string }
+  | { type: "session"; sessionId: string }
+  | { type: "text"; text: string }
+  | { type: "tool"; name: string; summary: string }
+  | ({ type: "approval_request" } & Approval)
+  | { type: "approval_answered"; id: string }
+  | ({ type: "problem" } & Problem)
+  | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number }
+  | { type: "engine_error"; error: EngineError };
+
+export type ThreadEntry =
+  | { kind: "user"; text: string }
+  | { kind: "agent"; text: string }
+  | { kind: "tool"; name: string; summary: string };
+
+export type Status = "idle" | "working" | "blocked" | "done" | "failed";
+
+export interface Session {
+  status: Status;
+  thread: ThreadEntry[];
+  approvals: Approval[];
+  problems: Problem[];
+  engineError?: EngineError;
+  sessionId?: string;
+  lastCostUsd?: number;
+}
+
+export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [] };
+
+export function reduce(s: Session, e: AgentEvent): Session {
+  switch (e.type) {
+    case "user":
+      return { ...s, status: "working", engineError: undefined, thread: [...s.thread, { kind: "user", text: e.text }] };
+    case "session":
+      return { ...s, sessionId: e.sessionId };
+    case "text":
+      return { ...s, status: s.approvals.length ? "blocked" : "working", thread: [...s.thread, { kind: "agent", text: e.text }] };
+    case "tool":
+      return { ...s, thread: [...s.thread, { kind: "tool", name: e.name, summary: e.summary }] };
+    case "approval_request": {
+      const { type: _t, ...a } = e;
+      return { ...s, status: "blocked", approvals: [...s.approvals, a] };
+    }
+    case "approval_answered": {
+      const approvals = s.approvals.filter((a) => a.id !== e.id);
+      return { ...s, approvals, status: approvals.length ? "blocked" : "working" };
+    }
+    case "problem": {
+      const { type: _t, ...p } = e;
+      return { ...s, status: "blocked", problems: [...s.problems, p] };
+    }
+    case "engine_error":
+      return { ...s, status: "failed", engineError: e.error };
+    case "done":
+      return {
+        ...s,
+        status: s.engineError ? "failed" : s.problems.length ? "blocked" : "done",
+        sessionId: e.sessionId ?? s.sessionId,
+        lastCostUsd: e.costUsd,
+        approvals: [],
+      };
+    case "exited":
+      return s.status === "working" || s.status === "blocked"
+        ? { ...s, status: "failed", engineError: { kind: "motor", titulo: "El proceso del agente se cerró", queHacer: "Pulsa Reintentar; si se repite, revisa la consola." } }
+        : s;
+    default:
+      return s;
+  }
+}

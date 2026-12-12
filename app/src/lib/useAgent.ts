@@ -1,0 +1,36 @@
+import { useCallback, useEffect, useReducer } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { initialSession, reduce, type AgentEvent } from "./session";
+
+const send = (message: unknown) => invoke("agent_send", { message });
+
+export function useAgent() {
+  const [session, dispatch] = useReducer(reduce, initialSession);
+
+  useEffect(() => {
+    const off = listen<AgentEvent>("agent", (e) => dispatch(e.payload));
+    return () => void off.then((f) => f());
+  }, []);
+
+  const prompt = useCallback(
+    async (text: string, folder: string) => {
+      dispatch({ type: "user", text });
+      try {
+        await send({ type: "prompt", text, folder, sessionId: session.sessionId });
+      } catch (err) {
+        dispatch({ type: "engine_error", error: { kind: "motor", titulo: "No se pudo hablar con el agente", queHacer: "Comprueba que Node está instalado y pulsa Reintentar.", detalle: String(err) } });
+      }
+    },
+    [session.sessionId],
+  );
+
+  const answer = useCallback(async (id: string, allow: boolean, always = false) => {
+    await send({ type: "approval", id, allow, always });
+    dispatch({ type: "approval_answered", id });
+  }, []);
+
+  const stop = useCallback(() => send({ type: "stop" }), []);
+
+  return { session, prompt, answer, stop };
+}

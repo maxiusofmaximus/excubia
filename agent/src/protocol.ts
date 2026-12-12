@@ -1,0 +1,26 @@
+// Mensajes entre el núcleo (Tauri) y este proceso: una línea JSON por mensaje, por stdin/stdout.
+import type { EngineError } from "./errors.ts";
+
+export type Inbound =
+  | { type: "prompt"; text: string; folder: string; sessionId?: string }
+  | { type: "approval"; id: string; allow: boolean; always?: boolean }
+  | { type: "stop" };
+
+export type Outbound =
+  | { type: "ready" }
+  | { type: "session"; sessionId: string }
+  | { type: "text"; text: string }
+  | { type: "tool"; name: string; summary: string }
+  | { type: "approval_request"; id: string; tool: string; summary: string; reason: string }
+  | { type: "problem"; que: string; porque: string }
+  | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number }
+  | { type: "engine_error"; error: EngineError };
+
+export function send(msg: Outbound): void {
+  process.stdout.write(`${JSON.stringify(msg)}\n`);
+}
+
+export function summarize(input: Record<string, unknown>): string {
+  const v = input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.url ?? "";
+  return String(v).slice(0, 200);
+}
