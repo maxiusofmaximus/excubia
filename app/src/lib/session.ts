@@ -8,7 +8,7 @@ export interface Problem { que: string; porque: string }
 export type AgentEvent =
   | { type: "ready" }
   | { type: "exited" }
-  | { type: "user"; text: string; origin?: string }
+  | { type: "user"; text: string; origin?: string; folder?: string }
   | { type: "device_paired"; deviceId: string }
   | { type: "approval_answered"; id: string; allow?: boolean; origin?: string }
   | { type: "session"; sessionId: string }
@@ -38,6 +38,8 @@ export interface Session {
   lastCostUsd?: number;
   check?: { command: string; ok: boolean; output: string };
   grants: Grant[];
+  /** Carpeta de la conversación actual (puede venir del móvil o de la última sesión). */
+  folder?: string;
 }
 
 export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [], grants: [] };
@@ -45,7 +47,7 @@ export const initialSession: Session = { status: "idle", thread: [], approvals: 
 export function reduce(s: Session, e: AgentEvent): Session {
   switch (e.type) {
     case "user":
-      return { ...s, status: "working", engineError: undefined, check: undefined, thread: [...s.thread, { kind: "user", text: e.text }] };
+      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, thread: [...s.thread, { kind: "user", text: e.text }] };
     case "session":
       return { ...s, sessionId: e.sessionId };
     case "text":

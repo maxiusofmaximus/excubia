@@ -51,4 +51,9 @@ describe("reduce: el estado de la sesión sale de los eventos del agente", () =>
     expect(s.grants[0].rules).toEqual(["Bash:push"]);
     expect(s.status).toBe("idle");
   });
+
+  it("la carpeta de la conversación llega con cada mensaje, también desde el móvil", () => {
+    const s = run([{ type: "user", text: "sube", origin: "movil", folder: "D:\\tienda" }]);
+    expect(s.folder).toBe("D:\\tienda");
+  });
 });

@@ -16,6 +16,7 @@ pub struct AgentState {
     hub: OnceLock<Arc<Hub>>,
     server: OnceLock<ServerHandle>,
     server_error: OnceLock<String>,
+    last_folder: OnceLock<PathBuf>,
 }
 
 /// En desarrollo el agente vive en `<repo>/agent/src/main.ts`; `EXCUBIA_AGENT` lo sobrescribe.
@@ -63,6 +64,13 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let hub = Arc::new(hub);
     let state = app.state::<AgentState>();
     let _ = state.hub.set(hub.clone());
+    let last_folder = data_dir.join("ultima-carpeta.txt");
+    if let Ok(folder) = std::fs::read_to_string(&last_folder) {
+        if !folder.trim().is_empty() {
+            hub.set_folder(folder.trim());
+        }
+    }
+    let _ = state.last_folder.set(last_folder);
 
     // Hub → ventana.
     let (_, mut rx) = hub.subscribe();
@@ -131,6 +139,9 @@ pub fn agent_send(state: State<'_, AgentState>, message: Value) -> Result<(), St
         Some("prompt") => {
             let text = message["text"].as_str().unwrap_or_default();
             let folder = message["folder"].as_str();
+            if let (Some(f), Some(path)) = (folder, state.last_folder.get()) {
+                let _ = std::fs::write(path, f);
+            }
             hub.prompt(text, folder, "escritorio").map_err(|e| e.to_string())
         }
         Some("approval") => {

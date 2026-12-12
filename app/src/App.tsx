@@ -19,7 +19,9 @@ const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 export default function App() {
   const { session, prompt, answer, stop, grant, revoke } = useAgent();
   const [screen, setScreen] = useState<Screen>("chat");
-  const [folder, setFolder] = useState(import.meta.env.DEV && location.search.includes("demo") ? DEMO_FOLDER : "");
+  const [picked, setFolder] = useState(import.meta.env.DEV && location.search.includes("demo") ? DEMO_FOLDER : "");
+  // La elegida aquí manda; si no, la de la conversación (que puede haber empezado en el móvil).
+  const folder = picked || session.folder || "";
   const [text, setText] = useState("");
 
   const cyclePalette = () => {

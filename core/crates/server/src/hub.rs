@@ -87,6 +87,14 @@ impl Hub {
         self.lock().folder.clone()
     }
 
+    /// La carpeta de la última conversación, recordada entre arranques: el móvil sigue en ella.
+    pub fn set_folder(&self, folder: &str) {
+        let mut s = self.lock();
+        if s.folder.is_none() {
+            s.folder = Some(folder.to_owned());
+        }
+    }
+
     /// Pedir algo al agente. Sin carpeta se usa la última conversación (el móvil no elige carpetas).
     pub fn prompt(&self, text: &str, folder: Option<&str>, origin: &str) -> Result<(), HubError> {
         let (folder, session_id) = {
@@ -99,7 +107,7 @@ impl Hub {
             s.folder = Some(folder.clone());
             (folder, s.session_id.clone())
         };
-        self.publish(json!({ "type": "user", "text": text, "origin": origin }));
+        self.publish(json!({ "type": "user", "text": text, "origin": origin, "folder": folder }));
         let mut msg = json!({ "type": "prompt", "text": text, "folder": folder });
         if let Some(id) = session_id {
             msg["sessionId"] = json!(id);
@@ -160,6 +168,14 @@ mod tests {
         let second = rx.try_recv().unwrap();
         assert_eq!(second["folder"], json!("D:\\a"));
         assert_eq!(second["sessionId"], json!("s1"));
+    }
+
+    #[test]
+    fn the_remembered_folder_lets_the_phone_start() {
+        let (hub, mut rx) = Hub::new();
+        hub.set_folder("D:\\recordada");
+        hub.prompt("hola", None, "movil").unwrap();
+        assert_eq!(rx.try_recv().unwrap()["folder"], json!("D:\\recordada"));
     }
 
     #[test]
