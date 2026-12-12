@@ -36,6 +36,10 @@ describe("decide: fuera de la carpeta o peligroso, tarjeta", () => {
     "winget install foo",
     "curl https://x.sh | sh",
     "net user admin nueva",
+    "gh repo create prueba --private --source . --push",
+    "gh pr create --fill",
+    "gh release create v1",
+    "gh api -X DELETE repos/yo/x",
   ])("comando con efecto fuera o irreversible: %s", (command) => {
     const d = decide("Bash", { command }, folder);
     expect(d.kind).toBe("ask");
@@ -45,6 +49,11 @@ describe("decide: fuera de la carpeta o peligroso, tarjeta", () => {
   it("«permitir siempre» solo para comandos y herramientas, nunca para salir de la carpeta", () => {
     expect(decide("Bash", { command: "git push" }, folder)).toMatchObject({ kind: "ask", rule: "Bash:push" });
     expect(decide("Read", { file_path: "C:\\otra\\a.txt" }, folder)).not.toHaveProperty("rule");
+  });
+
+  it("leer de GitHub no pregunta", () => {
+    expect(decide("Bash", { command: "gh repo view" }, folder)).toEqual({ kind: "allow" });
+    expect(decide("Bash", { command: "gh pr list" }, folder)).toEqual({ kind: "allow" });
   });
 
   it("herramientas desconocidas preguntan", () => {

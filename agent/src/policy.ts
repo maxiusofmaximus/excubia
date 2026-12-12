@@ -18,7 +18,8 @@ const FREE_TOOLS = new Set([
 ]);
 
 const RISKY_COMMANDS: Array<[string, RegExp, string]> = [
-  ["push", /\bgit\s+push\b/i, "sube cambios a un repositorio remoto"],
+  ["push", /\bgit\s+push\b|\s--push\b/i, "sube cambios a un repositorio remoto"],
+  ["github", /\bgh\s+(repo\s+(create|delete|edit|rename|archive|fork)|pr\s+(create|merge|close)|release\s+(create|delete|upload)|issue\s+(create|close|delete)|gist\s+create)\b|\bgh\s+api\b.*\s-X\s*(POST|PUT|PATCH|DELETE)\b/i, "crea o cambia algo en GitHub"],
   ["force", /--force\b|\s-f\s*$/i, "fuerza una operación"],
   ["borrado", /\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r/i, "borra en masa"],
   ["borrado", /\bRemove-Item\b[^|]*-Recurse/i, "borra en masa"],

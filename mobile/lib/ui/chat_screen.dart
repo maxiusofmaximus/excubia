@@ -48,6 +48,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final t = _text.text.trim();
     if (t.isEmpty) return;
     _text.clear();
+    FocusScope.of(context).unfocus(); // que el teclado no tape la respuesta de Alfred
     _toast(await c.send(t));
   }
 

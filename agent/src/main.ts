@@ -103,6 +103,10 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
         abortController: current,
         canUseTool,
         settingSources: settingSources(),
+        // Los commits y PR que haga Alfred van sin firma de IA (regla del Master para sus repos).
+        settings: { attribution: false },
+        // EXCUBIA_MODEL elige el modelo; sin él, el predeterminado de Claude Code.
+        ...(process.env.EXCUBIA_MODEL ? { model: process.env.EXCUBIA_MODEL } : {}),
         mcpServers: { excubia: excubiaTools },
         systemPrompt: { type: "preset", preset: "claude_code", append: SYSTEM_APPEND },
       },
