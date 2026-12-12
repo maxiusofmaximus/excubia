@@ -6,9 +6,29 @@ import { z } from "zod";
 import { decide } from "./policy.ts";
 import { classifyEngineError } from "./errors.ts";
 import { runCheck } from "./check.ts";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+import { GrantStore } from "./grants.ts";
 import { send, summarize, type Inbound } from "./protocol.ts";
 
 const pending = new Map<string, (allow: boolean, always: boolean) => void>();
+const store = new GrantStore(process.env.EXCUBIA_DATA_DIR ?? path.join(homedir(), ".excubia"));
+
+/** Muestra una tarjeta y espera la respuesta de la persona. */
+async function ask(tool: string, summary: string, reason: string, canAlways: boolean): Promise<[boolean, boolean]> {
+  const id = randomUUID();
+  send({ type: "approval_request", id, tool, summary, reason, canAlways });
+  return new Promise((resolve) => pending.set(id, (a, al) => resolve([a, al])));
+}
+
+/** Qué configuración de Claude Code se carga. Por defecto solo la del proyecto: medido 2026-12-12, un 20-25 % más barato que con la del usuario (evals/resultados). */
+function settingSources(): Array<"user" | "project" | "local"> {
+  const raw = process.env.EXCUBIA_SETTING_SOURCES ?? "project";
+  return raw.split(",").filter((s): s is "user" | "project" | "local" => ["user", "project", "local"].includes(s));
+}
+
+const sendGrants = () => send({ type: "grants", grants: store.list() });
 let current: AbortController | undefined;
 
 const SYSTEM_APPEND = `Trabajas para una sola persona dentro de la carpeta que te ha concedido.
@@ -35,20 +55,35 @@ const excubiaTools = createSdkMcpServer({
 
 async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<void> {
   current = new AbortController();
-  const canUseTool = async (
-    toolName: string,
-    input: Record<string, unknown>,
-    { suggestions }: { suggestions?: import("@anthropic-ai/claude-agent-sdk").PermissionUpdate[] },
-  ): Promise<PermissionResult> => {
+  if (!existsSync(msg.folder)) {
+    send({ type: "engine_error", error: { kind: "motor", titulo: "Esa carpeta no existe", queHacer: "Elige una carpeta que exista y vuelve a enviar el mensaje.", detalle: msg.folder } });
+    return;
+  }
+  if (!store.isGranted(msg.folder)) {
+    const [allow] = await ask("Carpeta", msg.folder, "El agente pide trabajar en esta carpeta. Podrá leer, editar y ejecutar comandos dentro de ella.", false);
+    if (!allow) {
+      send({ type: "done", result: "No se concedió la carpeta; no he hecho nada." });
+      return;
+    }
+    try {
+      store.grant(msg.folder);
+    } catch (err) {
+      send({ type: "engine_error", error: { kind: "motor", titulo: "No se pudo conceder la carpeta", queHacer: "Comprueba que la ruta existe y vuelve a intentarlo.", detalle: String(err) } });
+      return;
+    }
+    sendGrants();
+  }
+
+  const canUseTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
     const d = decide(toolName, input, msg.folder);
-    if (d.kind === "allow") return { behavior: "allow", updatedInput: input };
-    const id = randomUUID();
-    send({ type: "approval_request", id, tool: toolName, summary: summarize(input), reason: d.reason });
-    const [allow, always] = await new Promise<[boolean, boolean]>((resolve) =>
-      pending.set(id, (a, al) => resolve([a, al])),
-    );
+    if (d.kind === "allow" || (d.rule && store.isAllowedAlways(msg.folder, d.rule))) return { behavior: "allow", updatedInput: input };
+    const [allow, always] = await ask(toolName, summarize(input), d.reason, d.rule !== undefined);
     if (!allow) return { behavior: "deny", message: "La persona lo rechazó." };
-    return { behavior: "allow", updatedInput: input, updatedPermissions: always ? suggestions : undefined };
+    if (always && d.rule) {
+      store.allowAlways(msg.folder, d.rule);
+      sendGrants();
+    }
+    return { behavior: "allow", updatedInput: input };
   };
 
   try {
@@ -59,7 +94,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
         resume: msg.sessionId,
         abortController: current,
         canUseTool,
-        settingSources: ["user", "project"],
+        settingSources: settingSources(),
         mcpServers: { excubia: excubiaTools },
         systemPrompt: { type: "preset", preset: "claude_code", append: SYSTEM_APPEND },
       },
@@ -108,5 +143,17 @@ rl.on("line", (line) => {
     pending.get(msg.id)?.(msg.allow, msg.always ?? false);
     pending.delete(msg.id);
   } else if (msg.type === "stop") current?.abort();
+  else if (msg.type === "list_grants") sendGrants();
+  else if (msg.type === "grant") {
+    try {
+      store.grant(msg.folder);
+    } catch {
+      /* la ruta no existe: la lista sale igual */
+    }
+    sendGrants();
+  } else if (msg.type === "revoke_grant") {
+    store.revoke(msg.folder);
+    sendGrants();
+  }
 });
 send({ type: "ready" });

@@ -42,6 +42,11 @@ describe("decide: fuera de la carpeta o peligroso, tarjeta", () => {
     if (d.kind === "ask") expect(d.reason.length).toBeGreaterThan(0);
   });
 
+  it("«permitir siempre» solo para comandos y herramientas, nunca para salir de la carpeta", () => {
+    expect(decide("Bash", { command: "git push" }, folder)).toMatchObject({ kind: "ask", rule: "Bash:push" });
+    expect(decide("Read", { file_path: "C:\\otra\\a.txt" }, folder)).not.toHaveProperty("rule");
+  });
+
   it("herramientas desconocidas preguntan", () => {
     expect(decide("mcp__otro__enviar_correo", {}, folder).kind).toBe("ask");
   });

@@ -10,6 +10,7 @@ export function useAgent() {
 
   useEffect(() => {
     const off = listen<AgentEvent>("agent", (e) => dispatch(e.payload));
+    void send({ type: "list_grants" }).catch(() => undefined);
     return () => void off.then((f) => f());
   }, []);
 
@@ -31,6 +32,8 @@ export function useAgent() {
   }, []);
 
   const stop = useCallback(() => send({ type: "stop" }), []);
+  const grant = useCallback((folder: string) => send({ type: "grant", folder }), []);
+  const revoke = useCallback((folder: string) => send({ type: "revoke_grant", folder }), []);
 
-  return { session, prompt, answer, stop };
+  return { session, prompt, answer, stop, grant, revoke };
 }

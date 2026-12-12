@@ -14,7 +14,9 @@ export function ApprovalCard({ approval, onAnswer }: { approval: Approval; onAns
         <pre className="overflow-x-auto rounded-sm bg-muted px-3 py-2 font-mono text-xs">{approval.summary}</pre>
         <div className="flex gap-2 pt-1">
           <Button onClick={() => onAnswer(true)}>Permitir</Button>
-          <Button variant="secondary" onClick={() => onAnswer(true, true)}>Permitir siempre en este proyecto</Button>
+          {approval.canAlways && (
+            <Button variant="secondary" onClick={() => onAnswer(true, true)}>Permitir siempre en este proyecto</Button>
+          )}
           <Button variant="ghost" onClick={() => onAnswer(false)}>Rechazar</Button>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Moon, Sun } from "lucide-react";
+import { FolderOpen, Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Nav, type Screen } from "@/components/Nav";
@@ -7,9 +7,10 @@ import { Thread } from "@/components/Thread";
 import { ApprovalCard } from "@/components/ApprovalCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useAgent } from "@/lib/useAgent";
+import { Folders, pickFolder } from "@/components/Folders";
 
 export default function App() {
-  const { session, prompt, answer, stop } = useAgent();
+  const { session, prompt, answer, stop, grant, revoke } = useAgent();
   const [screen, setScreen] = useState<Screen>("chat");
   const [folder, setFolder] = useState("");
   const [text, setText] = useState("");
@@ -41,6 +42,9 @@ export default function App() {
             placeholder="Carpeta concedida, p. ej. D:\Documentos\Projects\mi-repo"
             className="flex-1 bg-transparent font-mono text-sm outline-none placeholder:text-muted-foreground"
           />
+          <Button variant="ghost" size="icon" aria-label="Elegir carpeta" onClick={async () => { const f = await pickFolder(); if (f) setFolder(f); }}>
+            <FolderOpen />
+          </Button>
           <StatusBadge status={session.status} />
           <Button variant="ghost" size="icon" onClick={togglePalette} aria-label="Cambiar paleta">
             {palette === "telon" ? <Sun /> : <Moon />}
@@ -100,6 +104,8 @@ export default function App() {
               </div>
             </footer>
           </>
+        ) : screen === "folders" ? (
+          <Folders grants={session.grants} onGrant={(f) => void grant(f)} onRevoke={(f) => void revoke(f)} />
         ) : (
           <section className="flex flex-1 items-center justify-center">
             <p className="comic-title text-muted-foreground">Próximamente</p>

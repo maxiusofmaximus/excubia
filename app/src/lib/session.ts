@@ -1,7 +1,8 @@
 // Estado de una conversación con el agente, derivado solo de sus eventos.
 export type EngineErrorKind = "sin_cuota" | "sin_sesion" | "ocupado" | "tope" | "motor";
 export interface EngineError { kind: EngineErrorKind; titulo: string; queHacer: string; detalle?: string }
-export interface Approval { id: string; tool: string; summary: string; reason: string }
+export interface Approval { id: string; tool: string; summary: string; reason: string; canAlways: boolean }
+export interface Grant { folder: string; grantedAt: string; rules: string[] }
 export interface Problem { que: string; porque: string }
 
 export type AgentEvent =
@@ -16,7 +17,8 @@ export type AgentEvent =
   | ({ type: "problem" } & Problem)
   | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number }
   | { type: "engine_error"; error: EngineError }
-  | { type: "check"; command: string; ok: boolean; output: string };
+  | { type: "check"; command: string; ok: boolean; output: string }
+  | { type: "grants"; grants: Grant[] };
 
 export type ThreadEntry =
   | { kind: "user"; text: string }
@@ -34,9 +36,10 @@ export interface Session {
   sessionId?: string;
   lastCostUsd?: number;
   check?: { command: string; ok: boolean; output: string };
+  grants: Grant[];
 }
 
-export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [] };
+export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [], grants: [] };
 
 export function reduce(s: Session, e: AgentEvent): Session {
   switch (e.type) {
@@ -60,6 +63,8 @@ export function reduce(s: Session, e: AgentEvent): Session {
       const { type: _t, ...p } = e;
       return { ...s, status: "blocked", problems: [...s.problems, p] };
     }
+    case "grants":
+      return { ...s, grants: e.grants };
     case "check": {
       const { type: _t, ...check } = e;
       return { ...s, check };

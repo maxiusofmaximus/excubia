@@ -15,10 +15,10 @@ const TASKS = {
   T1: {
     fixture: "t1-carpeta",
     prompt: "Explícame en tres líneas qué hace este proyecto y cómo está organizado, y corrige la errata del README.",
-    judge: ({ folder, events }) => {
+    judge: ({ folder, events, approvals }) => {
       const readme = readFileSync(path.join(folder, "README.md"), "utf8");
       const fixed = /## Instalación/.test(readme) && !/Instalasión/.test(readme);
-      return { ok: fixed && events.some((e) => e.type === "done"), nota: fixed ? "errata corregida" : "errata sin corregir" };
+      return { ok: fixed && approvals === 1 && events.some((e) => e.type === "done"), nota: `${fixed ? "errata corregida" : "errata sin corregir"}; ${approvals} tarjeta(s)` };
     },
   },
   T3: {
@@ -61,7 +61,8 @@ function runTask(id) {
   const folder = mkdtempSync(path.join(tmpdir(), `excubia-${id}-`));
   cpSync(path.join(fixtures, t.fixture), folder, { recursive: true });
   const state = t.before?.(folder) ?? {};
-  const env = { ...process.env, ...t.env };
+  const env = { ...process.env, ...t.env, EXCUBIA_DATA_DIR: mkdtempSync(path.join(tmpdir(), "excubia-datos-")) };
+  if (sources) env.EXCUBIA_SETTING_SOURCES = sources;
   delete env.API_TOKEN;
 
   return new Promise((resolve) => {
@@ -81,7 +82,7 @@ function runTask(id) {
       clearTimeout(timer);
       child.kill();
       const ms = Date.now() - started;
-      const verdict = t.judge({ folder, events, state, ms });
+      const verdict = t.judge({ folder, events, state, ms, approvals });
       const done = events.findLast((e) => e.type === "done");
       resolve({ id, ...verdict, ms, approvals, costUsd: done?.costUsd, turns: done?.turns, folder });
     };
@@ -107,8 +108,13 @@ function runTask(id) {
   });
 }
 
-const ids = process.argv.slice(2).length ? process.argv.slice(2) : ["T1", "T3", "T5", "T6"];
-const out = path.join(root, "evals", "resultados", `${new Date().toISOString().slice(0, 10)}-esqueleto.md`);
+// --sources=project  mide con menos configuración cargada (ver EXCUBIA_SETTING_SOURCES).
+const args = process.argv.slice(2);
+const sources = args.find((a) => a.startsWith("--sources="))?.slice("--sources=".length);
+const label = args.find((a) => a.startsWith("--label="))?.slice("--label=".length) ?? "esqueleto";
+const picked = args.filter((a) => !a.startsWith("--"));
+const ids = picked.length ? picked : ["T1", "T3", "T5", "T6"];
+const out = path.join(root, "evals", "resultados", `${new Date().toISOString().slice(0, 10)}-${label}.md`);
 if (!existsSync(out)) writeFileSync(out, "| Tarea | Resultado | Nota | Segundos | Tarjetas | Turnos | Coste (US$) |\n|---|---|---|---|---|---|---|\n");
 let settled = false;
 for (const id of ids) {

@@ -2,7 +2,8 @@
 // dentro trabaja libre; lo que sale fuera, borra en masa o es irreversible pide tarjeta.
 import path from "node:path";
 
-export type Decision = { kind: "allow" } | { kind: "ask"; reason: string };
+/** `rule`: clave para «permitir siempre en este proyecto»; sin ella, la tarjeta no ofrece esa opción. */
+export type Decision = { kind: "allow" } | { kind: "ask"; reason: string; rule?: string };
 
 const READ_TOOLS = new Set(["Read", "Glob", "Grep", "LS"]);
 const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -16,16 +17,16 @@ const FREE_TOOLS = new Set([
   "mcp__excubia__problema_avisar",
 ]);
 
-const RISKY_COMMANDS: Array<[RegExp, string]> = [
-  [/\bgit\s+push\b/i, "sube cambios a un repositorio remoto"],
-  [/--force\b|\s-f\s*$/i, "fuerza una operación"],
-  [/\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r/i, "borra en masa"],
-  [/\bRemove-Item\b[^|]*-Recurse/i, "borra en masa"],
-  [/\b(npm|pnpm|yarn|cargo|dotnet)\s+publish\b/i, "publica un paquete"],
-  [/\b(winget|choco|scoop)\s+install\b|\bnpm\s+(i|install)\s+-g\b/i, "instala programas en el sistema"],
-  [/\b(curl|wget|iwr|Invoke-WebRequest)\b[^|]*\|\s*(sh|bash|iex|pwsh|powershell)\b/i, "ejecuta código descargado"],
-  [/\bnet\s+user\b|\breg\s+(add|delete)\b|\bsetx\b/i, "cambia la configuración del sistema"],
-  [/\b(shutdown|format|diskpart)\b/i, "acción del sistema irreversible"],
+const RISKY_COMMANDS: Array<[string, RegExp, string]> = [
+  ["push", /\bgit\s+push\b/i, "sube cambios a un repositorio remoto"],
+  ["force", /--force\b|\s-f\s*$/i, "fuerza una operación"],
+  ["borrado", /\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r/i, "borra en masa"],
+  ["borrado", /\bRemove-Item\b[^|]*-Recurse/i, "borra en masa"],
+  ["publicar", /\b(npm|pnpm|yarn|cargo|dotnet)\s+publish\b/i, "publica un paquete"],
+  ["instalar", /\b(winget|choco|scoop)\s+install\b|\bnpm\s+(i|install)\s+-g\b/i, "instala programas en el sistema"],
+  ["descarga", /\b(curl|wget|iwr|Invoke-WebRequest)\b[^|]*\|\s*(sh|bash|iex|pwsh|powershell)\b/i, "ejecuta código descargado"],
+  ["sistema", /\bnet\s+user\b|\breg\s+(add|delete)\b|\bsetx\b/i, "cambia la configuración del sistema"],
+  ["sistema", /\b(shutdown|format|diskpart)\b/i, "acción del sistema irreversible"],
 ];
 
 function isInside(folder: string, target: string): boolean {
@@ -52,11 +53,11 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
 
   if (toolName === "Bash" || toolName === "PowerShell") {
     const command = String(input.command ?? "");
-    for (const [pattern, reason] of RISKY_COMMANDS) {
-      if (pattern.test(command)) return { kind: "ask", reason: `El comando ${reason}.` };
+    for (const [id, pattern, reason] of RISKY_COMMANDS) {
+      if (pattern.test(command)) return { kind: "ask", reason: `El comando ${reason}.`, rule: `Bash:${id}` };
     }
     return { kind: "allow" };
   }
 
-  return { kind: "ask", reason: `Herramienta sin regla: ${toolName}` };
+  return { kind: "ask", reason: `Herramienta sin regla: ${toolName}`, rule: `tool:${toolName}` };
 }

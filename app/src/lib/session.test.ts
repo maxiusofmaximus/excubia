@@ -11,7 +11,7 @@ describe("reduce: el estado de la sesión sale de los eventos del agente", () =>
   });
 
   it("una petición de permiso bloquea hasta que se responde", () => {
-    let s = run([{ type: "user", text: "sube" }, { type: "approval_request", id: "a1", tool: "Bash", summary: "git push", reason: "sube" }]);
+    let s = run([{ type: "user", text: "sube" }, { type: "approval_request", id: "a1", tool: "Bash", summary: "git push", reason: "sube", canAlways: true }]);
     expect(s.status).toBe("blocked");
     expect(s.approvals).toHaveLength(1);
     s = reduce(s, { type: "approval_answered", id: "a1" });
@@ -44,5 +44,11 @@ describe("reduce: el estado de la sesión sale de los eventos del agente", () =>
     const s = run([{ type: "user", text: "x" }, { type: "check", command: "pnpm test", ok: false, output: "1 failed" }, { type: "done" }]);
     expect(s.status).toBe("failed");
     expect(s.check?.ok).toBe(false);
+  });
+
+  it("la lista de carpetas concedidas llega del agente", () => {
+    const s = run([{ type: "grants", grants: [{ folder: "D:\\a", grantedAt: "x", rules: ["Bash:push"] }] }]);
+    expect(s.grants[0].rules).toEqual(["Bash:push"]);
+    expect(s.status).toBe("idle");
   });
 });
