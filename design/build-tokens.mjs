@@ -16,7 +16,7 @@ const toShadcn = (p) => ({
   border: p.line, input: p.line, ring: p.accent,
   // Comic y estados del agente
   "accent-text": p.accentText, "line-strong": p.lineStrong,
-  hard: p.hard, dot: p.dot, band: p.band,
+  hard: p.hard, dot: p.dot, band: p.band, pale: p.pale, "on-pale": p.onPale,
   "state-blocked": p.blocked, "state-working": p.working, "state-done": p.done, "state-idle": p.idle,
 });
 

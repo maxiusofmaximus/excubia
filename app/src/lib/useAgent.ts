@@ -2,13 +2,17 @@ import { useCallback, useEffect, useReducer } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { initialSession, reduce, type AgentEvent } from "./session";
+import { DEMO_EVENTS } from "./demo";
+
+const isDemo = import.meta.env.DEV && new URLSearchParams(location.search).has("demo");
 
 const send = (message: unknown) => invoke("agent_send", { message });
 
 export function useAgent() {
-  const [session, dispatch] = useReducer(reduce, initialSession);
+  const [session, dispatch] = useReducer(reduce, isDemo ? DEMO_EVENTS.reduce(reduce, initialSession) : initialSession);
 
   useEffect(() => {
+    if (isDemo) return;
     const off = listen<AgentEvent>("agent", (e) => dispatch(e.payload));
     void send({ type: "list_grants" }).catch(() => undefined);
     return () => void off.then((f) => f());

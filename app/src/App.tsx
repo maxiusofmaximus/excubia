@@ -1,90 +1,111 @@
 import { useState } from "react";
-import { FolderOpen, Moon, Sun } from "lucide-react";
+import { ArrowUp, FolderOpen, Palette, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { Nav, type Screen } from "@/components/Nav";
 import { Thread } from "@/components/Thread";
 import { ApprovalCard } from "@/components/ApprovalCard";
 import { StatusBadge } from "@/components/StatusBadge";
-import { useAgent } from "@/lib/useAgent";
+import { EmptyState } from "@/components/EmptyState";
+import { AlfredFace } from "@/components/Alfred";
 import { Folders, pickFolder } from "@/components/Folders";
+import { useAgent } from "@/lib/useAgent";
+import { DEMO_FOLDER } from "@/lib/demo";
+
+const PALETTES = ["noche", "telon", "telon-claro"] as const;
+const DARK = new Set(["noche", "telon"]);
+const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 export default function App() {
   const { session, prompt, answer, stop, grant, revoke } = useAgent();
   const [screen, setScreen] = useState<Screen>("chat");
-  const [folder, setFolder] = useState("");
+  const [folder, setFolder] = useState(import.meta.env.DEV && location.search.includes("demo") ? DEMO_FOLDER : "");
   const [text, setText] = useState("");
-  const [palette, setPalette] = useState(document.documentElement.dataset.palette ?? "telon");
 
-  const togglePalette = () => {
-    const next = palette === "telon" ? "telon-claro" : "telon";
-    document.documentElement.dataset.palette = next;
-    document.documentElement.classList.toggle("dark", next === "telon");
-    setPalette(next);
+  const cyclePalette = () => {
+    const root = document.documentElement;
+    const i = PALETTES.indexOf((root.dataset.palette ?? "noche") as (typeof PALETTES)[number]);
+    const next = PALETTES[(i + 1) % PALETTES.length];
+    root.dataset.palette = next;
+    root.classList.toggle("dark", DARK.has(next));
+  };
+
+  const choose = async () => {
+    const f = await pickFolder();
+    if (f) setFolder(f);
   };
 
   const submit = () => {
-    if (!text.trim() || !folder.trim()) return;
-    void prompt(text.trim(), folder.trim());
+    if (!text.trim() || !folder) return;
+    void prompt(text.trim(), folder);
     setText("");
   };
 
   const busy = session.status === "working" || session.status === "blocked";
+  const empty = session.thread.length === 0;
 
   return (
-    <div className="app-backdrop flex h-screen text-foreground">
+    <div className="flex h-screen bg-background text-foreground">
       <Nav screen={screen} onSelect={setScreen} counts={{ approvals: session.approvals.length, alerts: session.problems.length }} />
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-3 border-b px-6 py-3">
-          <input
-            value={folder}
-            onChange={(e) => setFolder(e.target.value)}
-            placeholder="Carpeta concedida, p. ej. D:\Documentos\Projects\mi-repo"
-            className="flex-1 bg-transparent font-mono text-sm outline-none placeholder:text-muted-foreground"
-          />
-          <Button variant="ghost" size="icon" aria-label="Elegir carpeta" onClick={async () => { const f = await pickFolder(); if (f) setFolder(f); }}>
-            <FolderOpen />
-          </Button>
-          <StatusBadge status={session.status} />
-          <Button variant="ghost" size="icon" onClick={togglePalette} aria-label="Cambiar paleta">
-            {palette === "telon" ? <Sun /> : <Moon />}
+        <header className="mx-6 mt-4 flex items-center gap-3">
+          <div className="comic-slab flex flex-1 items-center gap-3 px-6 py-2.5" style={{ "--slab-bg": "var(--secondary)" } as React.CSSProperties}>
+            <AlfredFace status={session.status} size={44} />
+            <div className="min-w-0 flex-1">
+              <p className="comic-title text-base leading-tight">Alfred</p>
+              <button onClick={() => void choose()} title={folder || "Elegir carpeta"}
+                className="flex max-w-full items-center gap-1.5 truncate font-mono text-xs text-muted-foreground hover:text-foreground">
+                <FolderOpen className="size-3.5 shrink-0" />
+                <span className="truncate">{folder ? base(folder) : "Sin carpeta: elige una"}</span>
+              </button>
+            </div>
+            <StatusBadge status={session.status} />
+          </div>
+          <Button variant="ghost" size="icon" onClick={cyclePalette} aria-label="Cambiar paleta" title="Cambiar paleta">
+            <Palette />
           </Button>
         </header>
 
         {screen === "chat" ? (
           <>
-            <section className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-              <Thread entries={session.thread} />
-              {session.approvals.map((a) => (
-                <ApprovalCard key={a.id} approval={a} onAnswer={(allow, always) => void answer(a.id, allow, always)} />
-              ))}
-              {session.problems.map((p, i) => (
-                <div key={i} className="border-l-4 border-state-blocked bg-card px-4 py-3 text-sm">
-                  <p className="font-semibold">Al agente le falta algo: {p.que}</p>
-                  <p className="text-muted-foreground">{p.porque}</p>
-                </div>
-              ))}
-              {session.engineError && (
-                <div className="comic-slab px-5 py-3 text-primary-foreground" style={{ "--slab-bg": "var(--destructive)" } as React.CSSProperties}>
-                  <p className="comic-title text-sm">{session.engineError.titulo}</p>
-                  <p className="text-sm">{session.engineError.queHacer}</p>
-                </div>
-              )}
-              {session.check && (
-                <div className={session.check.ok ? "border-l-4 border-state-done bg-card px-4 py-3" : "border-l-4 border-destructive bg-card px-4 py-3"}>
-                  <p className="text-sm font-semibold">
-                    {session.check.ok ? "Comprobación final: las pruebas pasan" : "Comprobación final: las pruebas fallan"}
-                  </p>
-                  <pre className="mt-1 max-h-40 overflow-auto font-mono text-xs text-muted-foreground">{session.check.command}{"\n"}{session.check.output}</pre>
-                </div>
-              )}
-              {session.status === "done" && session.lastCostUsd !== undefined && (
-                <p className="font-mono text-xs text-muted-foreground">Coste: {session.lastCostUsd.toFixed(3)} US$</p>
-              )}
+            <section className="app-backdrop flex-1 overflow-y-auto px-6 py-6">
+              <div className="mx-auto max-w-3xl space-y-5">
+                {empty ? (
+                  <EmptyState folder={folder} grants={session.grants} onPick={() => void choose()} onUseFolder={setFolder} onSuggest={setText} />
+                ) : (
+                  <Thread entries={session.thread} status={session.status} />
+                )}
+                {session.approvals.map((a) => (
+                  <ApprovalCard key={a.id} approval={a} onAnswer={(allow, always) => void answer(a.id, allow, always)} />
+                ))}
+                {session.problems.map((p, i) => (
+                  <div key={i} className="border-l-4 border-state-blocked bg-card px-4 py-3 text-sm">
+                    <p className="font-semibold">A Alfred le falta algo: {p.que}</p>
+                    <p className="text-muted-foreground">{p.porque}</p>
+                  </div>
+                ))}
+                {session.check && (
+                  <div className={session.check.ok ? "border-l-4 border-state-done bg-card px-4 py-3" : "border-l-4 border-destructive bg-card px-4 py-3"}>
+                    <p className="text-sm font-semibold">
+                      {session.check.ok ? "Comprobación final: las pruebas pasan" : "Comprobación final: las pruebas fallan"}
+                    </p>
+                    <pre className="mt-1 max-h-40 overflow-auto font-mono text-xs text-muted-foreground">{session.check.command}{"\n"}{session.check.output}</pre>
+                  </div>
+                )}
+                {session.engineError && (
+                  <div className="comic-slab px-6 py-3 text-primary-foreground" style={{ "--slab-bg": "var(--destructive)" } as React.CSSProperties}>
+                    <p className="comic-title text-sm">{session.engineError.titulo}</p>
+                    <p className="text-sm">{session.engineError.queHacer}</p>
+                  </div>
+                )}
+                {session.status === "done" && session.lastCostUsd !== undefined && (
+                  <p className="font-mono text-xs text-muted-foreground">Coste: {session.lastCostUsd.toFixed(3)} US$</p>
+                )}
+              </div>
             </section>
-            <footer className="border-t px-6 py-4">
-              <div className="flex gap-3">
-                <Textarea
+            <footer className="bg-background px-6 pt-3 pb-6">
+              <div className="composer mx-auto flex max-w-3xl items-end gap-3 py-2.5 pr-4 pl-7">
+                <textarea
+                  rows={1}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => {
@@ -93,13 +114,20 @@ export default function App() {
                       submit();
                     }
                   }}
-                  placeholder={folder ? "¿Qué hago?" : "Primero escribe la carpeta en la que puedo trabajar"}
-                  className="min-h-12 resize-none"
+                  placeholder={folder ? "Mensaje a Alfred" : "Primero elige la carpeta en la que puede trabajar"}
+                  className="max-h-40 min-h-9 flex-1 py-1.5 text-sm"
                 />
                 {busy ? (
-                  <Button variant="secondary" onClick={() => void stop()}>Parar</Button>
+                  <button onClick={() => void stop()} aria-label="Parar" title="Parar"
+                    className="comic-slab grid size-10 shrink-0 place-items-center text-primary-foreground"
+                    style={{ "--slab-bg": "var(--destructive)" } as React.CSSProperties}>
+                    <Square className="size-4" />
+                  </button>
                 ) : (
-                  <Button onClick={submit} disabled={!text.trim() || !folder.trim()}>Enviar</Button>
+                  <button onClick={submit} disabled={!text.trim() || !folder} aria-label="Enviar" title="Enviar"
+                    className="comic-slab grid size-10 shrink-0 place-items-center text-primary-foreground disabled:opacity-60">
+                    <ArrowUp className="size-5" />
+                  </button>
                 )}
               </div>
             </footer>

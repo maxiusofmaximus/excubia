@@ -13,8 +13,8 @@ const ITEMS: Array<{ id: Screen; label: string; icon: typeof Bell }> = [
 
 export function Nav({ screen, onSelect, counts }: { screen: Screen; onSelect: (s: Screen) => void; counts: Partial<Record<Screen, number>> }) {
   return (
-    <nav className="flex w-56 shrink-0 flex-col gap-2 border-r bg-card/60 p-4">
-      <div className="comic-slab mb-6 px-4 py-2 text-primary-foreground">
+    <nav className="comic-halftone flex w-56 shrink-0 flex-col gap-2 bg-card p-4">
+      <div className="comic-slab mb-6 w-max px-5 py-2 text-on-pale" style={{ "--slab-bg": "var(--pale)" } as React.CSSProperties}>
         <span className="comic-title text-xl">Excubia</span>
       </div>
       {ITEMS.map(({ id, label, icon: Icon }) => {
