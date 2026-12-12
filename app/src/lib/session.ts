@@ -8,12 +8,13 @@ export interface Problem { que: string; porque: string }
 export type AgentEvent =
   | { type: "ready" }
   | { type: "exited" }
-  | { type: "user"; text: string }
+  | { type: "user"; text: string; origin?: string }
+  | { type: "device_paired"; deviceId: string }
+  | { type: "approval_answered"; id: string; allow?: boolean; origin?: string }
   | { type: "session"; sessionId: string }
   | { type: "text"; text: string }
   | { type: "tool"; name: string; summary: string }
   | ({ type: "approval_request" } & Approval)
-  | { type: "approval_answered"; id: string }
   | ({ type: "problem" } & Problem)
   | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number }
   | { type: "engine_error"; error: EngineError }

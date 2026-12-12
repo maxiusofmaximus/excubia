@@ -1,53 +1,43 @@
-//! Puente con el proceso del agente (`agent/`): lo arranca, le pasa mensajes por stdin
-//! y reenvía a la interfaz cada línea JSON que escribe por stdout, como evento `agent`.
+//! Une las tres partes: el proceso del agente (`agent/`), el hub (un solo punto de verdad) y el servidor
+//! del móvil. Lo que escribe el agente va al hub, y el hub lo reparte a la ventana (evento `agent`) y a
+//! los móviles. Lo que piden la ventana o el móvil pasa por el hub y llega al agente por stdin.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
+use excubia_server::{Hub, ServerHandle, DEFAULT_PORT};
+use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Default)]
 pub struct AgentState {
-    child: Mutex<Option<(Child, ChildStdin)>>,
+    hub: OnceLock<Arc<Hub>>,
+    server: OnceLock<ServerHandle>,
+    server_error: OnceLock<String>,
 }
 
 /// En desarrollo el agente vive en `<repo>/agent/src/main.ts`; `EXCUBIA_AGENT` lo sobrescribe.
 pub fn agent_script(manifest_dir: &Path) -> PathBuf {
     std::env::var_os("EXCUBIA_AGENT")
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            manifest_dir
-                .join("..")
-                .join("..")
-                .join("agent")
-                .join("src")
-                .join("main.ts")
-        })
+        .unwrap_or_else(|| manifest_dir.join("..").join("..").join("agent").join("src").join("main.ts"))
 }
 
-/// Una línea del agente se reenvía solo si es JSON válido; lo demás (avisos de Node) se descarta.
-pub fn parse_line(line: &str) -> Option<serde_json::Value> {
-    serde_json::from_str::<serde_json::Value>(line.trim())
-        .ok()
-        .filter(|v| v.get("type").is_some())
+/// Una línea del agente se reenvía solo si es JSON con tipo; lo demás (avisos de Node) se descarta.
+pub fn parse_line(line: &str) -> Option<Value> {
+    serde_json::from_str::<Value>(line.trim()).ok().filter(|v| v.get("type").is_some())
 }
 
-fn spawn(app: &AppHandle) -> Result<(Child, ChildStdin), String> {
+fn spawn_agent(data_dir: &Path, hub: Arc<Hub>) -> Result<(Child, ChildStdin), String> {
     let script = agent_script(Path::new(env!("CARGO_MANIFEST_DIR")));
-    // Datos propios del Excubia nuevo; nunca los del viejo (dev.excubia.desktop).
-    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let mut child = Command::new("node")
-        .env("EXCUBIA_DATA_DIR", &data_dir)
         .arg("--experimental-strip-types")
         .arg(&script)
-        .current_dir(
-            script
-                .parent()
-                .and_then(Path::parent)
-                .unwrap_or(Path::new(".")),
-        )
+        .current_dir(script.parent().and_then(Path::parent).unwrap_or(Path::new(".")))
+        // Datos propios del Excubia nuevo; nunca los del viejo (dev.excubia.desktop).
+        .env("EXCUBIA_DATA_DIR", data_dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -55,35 +45,128 @@ fn spawn(app: &AppHandle) -> Result<(Child, ChildStdin), String> {
         .map_err(|e| format!("No se pudo arrancar el agente ({}): {e}", script.display()))?;
     let stdin = child.stdin.take().ok_or("sin stdin")?;
     let stdout = child.stdout.take().ok_or("sin stdout")?;
-    let app = app.clone();
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Some(v) = parse_line(&line) {
-                let _ = app.emit("agent", v);
+                hub.publish(v);
             }
         }
-        let _ = app.emit("agent", serde_json::json!({ "type": "exited" }));
+        hub.publish(json!({ "type": "exited" }));
     });
     Ok((child, stdin))
 }
 
+/// Arranca hub, servidor y los dos repartidores. Se llama una vez, al iniciar la app.
+pub fn setup(app: &AppHandle) -> Result<(), String> {
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let (hub, mut to_agent) = Hub::new();
+    let hub = Arc::new(hub);
+    let state = app.state::<AgentState>();
+    let _ = state.hub.set(hub.clone());
+
+    // Hub → ventana.
+    let (_, mut rx) = hub.subscribe();
+    let window = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Ok(event) = rx.recv().await {
+            let _ = window.emit("agent", event);
+        }
+    });
+
+    // Hub → agente: lo arranca la primera vez y si se cerró.
+    let agent_hub = hub.clone();
+    let agent_dir = data_dir.clone();
+    std::thread::spawn(move || {
+        let child: Mutex<Option<(Child, ChildStdin)>> = Mutex::new(None);
+        while let Some(message) = to_agent.blocking_recv() {
+            let mut guard = child.lock().expect("agent lock");
+            let alive = guard.as_mut().is_some_and(|(c, _)| c.try_wait().ok().flatten().is_none());
+            if !alive {
+                match spawn_agent(&agent_dir, agent_hub.clone()) {
+                    Ok(c) => *guard = Some(c),
+                    Err(e) => {
+                        agent_hub.publish(json!({ "type": "engine_error", "error": {
+                            "kind": "motor", "titulo": "No se pudo arrancar el agente",
+                            "queHacer": "Comprueba que Node está instalado y vuelve a intentarlo.", "detalle": e } }));
+                        continue;
+                    }
+                }
+            }
+            let (_, stdin) = guard.as_mut().expect("agent running");
+            if writeln!(stdin, "{message}").and_then(|_| stdin.flush()).is_err() {
+                *guard = None;
+            }
+        }
+    });
+
+    // Servidor del móvil en todas las interfaces (LAN y Tailscale). TLS fijado + PAKE + firmas.
+    let server_hub = hub.clone();
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app2.state::<AgentState>();
+        match excubia_server::start(data_dir.join("movil"), ([0, 0, 0, 0], DEFAULT_PORT).into(), server_hub).await {
+            Ok(server) => {
+                let _ = state.server.set(server);
+            }
+            Err(e) => {
+                let _ = state.server_error.set(e.to_string());
+            }
+        }
+    });
+
+    // Al arrancar, que el agente mande la lista de carpetas.
+    let _ = hub.send_raw(json!({ "type": "list_grants" }));
+    Ok(())
+}
+
+fn hub(state: &State<'_, AgentState>) -> Result<Arc<Hub>, String> {
+    state.hub.get().cloned().ok_or_else(|| "el núcleo aún no ha arrancado".to_owned())
+}
+
+/// Lo que pide la ventana: mensajes y respuestas pasan por el hub, como los del móvil.
 #[tauri::command]
-pub fn agent_send(
-    app: AppHandle,
-    state: State<'_, AgentState>,
-    message: serde_json::Value,
-) -> Result<(), String> {
-    let mut guard = state.child.lock().map_err(|e| e.to_string())?;
-    let alive = guard
-        .as_mut()
-        .is_some_and(|(c, _)| c.try_wait().ok().flatten().is_none());
-    if !alive {
-        *guard = Some(spawn(&app)?);
+pub fn agent_send(state: State<'_, AgentState>, message: Value) -> Result<(), String> {
+    let hub = hub(&state)?;
+    match message.get("type").and_then(Value::as_str) {
+        Some("prompt") => {
+            let text = message["text"].as_str().unwrap_or_default();
+            let folder = message["folder"].as_str();
+            hub.prompt(text, folder, "escritorio").map_err(|e| e.to_string())
+        }
+        Some("approval") => {
+            let id = message["id"].as_str().unwrap_or_default();
+            hub.answer(id, message["allow"].as_bool().unwrap_or(false), message["always"].as_bool().unwrap_or(false), "escritorio")
+                .map_err(|e| e.to_string())
+        }
+        _ => hub.send_raw(message).map_err(|e| e.to_string()),
     }
-    let (_, stdin) = guard.as_mut().expect("agent running");
-    writeln!(stdin, "{message}")
-        .and_then(|_| stdin.flush())
-        .map_err(|e| e.to_string())
+}
+
+/// La conversación hasta ahora (al abrir o recargar la ventana).
+#[tauri::command]
+pub fn agent_snapshot(state: State<'_, AgentState>) -> Result<Vec<Value>, String> {
+    Ok(hub(&state)?.subscribe().0)
+}
+
+fn server<'a>(state: &'a State<'_, AgentState>) -> Result<&'a ServerHandle, String> {
+    state.server.get().ok_or_else(|| {
+        state.server_error.get().cloned().unwrap_or_else(|| "el servidor del móvil está arrancando".to_owned())
+    })
+}
+
+#[tauri::command]
+pub fn mobile_pair(state: State<'_, AgentState>) -> Result<excubia_server::PairingOffer, String> {
+    server(&state)?.arm_pairing()
+}
+
+#[tauri::command]
+pub fn mobile_devices(state: State<'_, AgentState>) -> Result<Vec<excubia_server::DeviceInfo>, String> {
+    Ok(server(&state)?.devices())
+}
+
+#[tauri::command]
+pub fn mobile_revoke(state: State<'_, AgentState>, device_id: String) -> Result<bool, String> {
+    server(&state)?.revoke(&device_id)
 }
 
 #[cfg(test)]

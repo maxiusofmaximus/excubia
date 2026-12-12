@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
 import { AlfredFace } from "@/components/Alfred";
 import { Folders, pickFolder } from "@/components/Folders";
+import { Mobile } from "@/components/Mobile";
 import { useAgent } from "@/lib/useAgent";
 import { DEMO_FOLDER } from "@/lib/demo";
 
@@ -132,6 +133,8 @@ export default function App() {
               </div>
             </footer>
           </>
+        ) : screen === "phone" ? (
+          <Mobile />
         ) : screen === "folders" ? (
           <Folders grants={session.grants} onGrant={(f) => void grant(f)} onRevoke={(f) => void revoke(f)} />
         ) : (

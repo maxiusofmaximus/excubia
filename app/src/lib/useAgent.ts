@@ -13,6 +13,8 @@ export function useAgent() {
 
   useEffect(() => {
     if (isDemo) return;
+    // Lo ya ocurrido (al abrir o recargar) y después lo que vaya llegando; todo sale del hub.
+    void invoke<AgentEvent[]>("agent_snapshot").then((past) => past.forEach(dispatch)).catch(() => undefined);
     const off = listen<AgentEvent>("agent", (e) => dispatch(e.payload));
     void send({ type: "list_grants" }).catch(() => undefined);
     return () => void off.then((f) => f());
@@ -20,7 +22,6 @@ export function useAgent() {
 
   const prompt = useCallback(
     async (text: string, folder: string) => {
-      dispatch({ type: "user", text });
       try {
         await send({ type: "prompt", text, folder, sessionId: session.sessionId });
       } catch (err) {
@@ -32,7 +33,6 @@ export function useAgent() {
 
   const answer = useCallback(async (id: string, allow: boolean, always = false) => {
     await send({ type: "approval", id, allow, always });
-    dispatch({ type: "approval_answered", id });
   }, []);
 
   const stop = useCallback(() => send({ type: "stop" }), []);
