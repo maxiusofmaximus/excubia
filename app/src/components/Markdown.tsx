@@ -1,0 +1,41 @@
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+/** Parece una ruta de archivo: tiene carpeta o extensión conocida, sin espacios raros. */
+export function looksLikePath(text: string): boolean {
+  const t = text.trim();
+  if (t.length < 3 || t.length > 260 || /\s{2,}|^https?:/i.test(t)) return false;
+  return /[\\/]/.test(t) ? /\.[a-z0-9]{1,8}$/i.test(t) || /^[a-z]:[\\/]/i.test(t) : /^[\w.-]+\.(md|txt|json|ya?ml|toml|ts|tsx|js|mjs|rs|dart|py|sql|html|css)$/i.test(t);
+}
+
+// Texto de Alfred con formato (negritas, listas, tablas, código). Las rutas de archivo entre `comillas`
+// se pueden pulsar para verlas dentro de Excubia.
+export function Md({ text, onOpenFile, inline = false }: { text: string; onOpenFile?: (path: string) => void; inline?: boolean }) {
+  return (
+    <div className={inline ? "md md-inline" : "md"}>
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          code({ className, children }) {
+            const value = String(children ?? "");
+            const isBlock = Boolean(className) || value.includes("\n");
+            if (!isBlock && onOpenFile && looksLikePath(value)) {
+              return (
+                <button type="button" onClick={() => onOpenFile(value.trim())} title="Abrir en Excubia"
+                  className="rounded-sm bg-muted px-1 font-mono text-[0.9em] text-[var(--accent-text)] underline decoration-dotted underline-offset-2 hover:decoration-solid">
+                  {value}
+                </button>
+              );
+            }
+            return <code className={className}>{children}</code>;
+          },
+          a({ href, children }) {
+            return <a href={href} target="_blank" rel="noreferrer" className="underline">{children}</a>;
+          },
+        }}
+      >
+        {text}
+      </Markdown>
+    </div>
+  );
+}

@@ -68,6 +68,7 @@ pub fn run() {
             agent::project_select,
             agent::decision_answer,
             agent::decision_dismiss,
+            agent::project_file_read,
             agent::claude_status,
             agent::claude_connect,
             agent::claude_disconnect,

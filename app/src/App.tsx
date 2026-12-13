@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUp, FolderOpen, Palette, Square } from "lucide-react";
+import { ArrowUp, FolderOpen, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Nav, type Screen } from "@/components/Nav";
 import { Thread } from "@/components/Thread";
@@ -13,13 +13,13 @@ import { AlfredFace } from "@/components/Alfred";
 import { Folders, pickFolder } from "@/components/Folders";
 import { Mobile } from "@/components/Mobile";
 import { ModelSwitch } from "@/components/ModelSwitch";
-import { PermissionSwitch } from "@/components/PermissionSwitch";
+import { Settings } from "@/components/Settings";
+import { FileViewer } from "@/components/FileViewer";
+import { ModeLabel } from "@/components/PermissionSwitch";
 import { ConnectClaude } from "@/components/ConnectClaude";
 import { useAgent } from "@/lib/useAgent";
 import { DEMO_FOLDER } from "@/lib/demo";
 
-const PALETTES = ["noche", "telon", "telon-claro"] as const;
-const DARK = new Set(["noche", "telon"]);
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 export default function App() {
@@ -32,13 +32,8 @@ export default function App() {
   const folder = picked || session.folder || "";
   const [text, setText] = useState("");
 
-  const cyclePalette = () => {
-    const root = document.documentElement;
-    const i = PALETTES.indexOf((root.dataset.palette ?? "noche") as (typeof PALETTES)[number]);
-    const next = PALETTES[(i + 1) % PALETTES.length];
-    root.dataset.palette = next;
-    root.classList.toggle("dark", DARK.has(next));
-  };
+  /** Archivo abierto en el visor (los que nombran Alfred o sus decisiones). */
+  const [viewing, setViewing] = useState<string | undefined>();
 
   const choose = async () => {
     const f = await pickFolder();
@@ -76,11 +71,7 @@ export default function App() {
             </div>
             <StatusBadge status={session.status} />
           </div>
-          <PermissionSwitch />
-          <ModelSwitch models={session.models} />
-          <Button variant="ghost" size="icon" onClick={cyclePalette} aria-label="Cambiar paleta" title="Cambiar paleta">
-            <Palette />
-          </Button>
+
         </header>
 
         {screen === "chat" ? (
@@ -90,7 +81,7 @@ export default function App() {
                 {empty ? (
                   <EmptyState folder={folder} grants={session.grants} onPick={() => void choose()} onUseFolder={setFolder} onSuggest={setText} />
                 ) : (
-                  <Thread entries={session.thread} status={session.status} />
+                  <Thread entries={session.thread} status={session.status} onOpenFile={setViewing} />
                 )}
                 {session.downloadPercent !== undefined && (
                   <div className="border bg-card px-4 py-3 text-sm">
@@ -107,7 +98,7 @@ export default function App() {
                   const d = queue[0];
                   if (!d) return null;
                   return (
-                    <DecisionCard key={d.id} decision={d} position={1} total={queue.length}
+                    <DecisionCard key={d.id} decision={d} position={1} total={queue.length} onOpenFile={setViewing}
                       onAnswer={(text) => void invoke("decision_answer", { id: d.id, text }).catch((err) => window.alert(String(err)))}
                       onLater={() => setLater((l) => [...l.filter((x) => x !== d.id), d.id])}
                       onDismiss={() => void invoke("decision_dismiss", { id: d.id }).catch((err) => window.alert(String(err)))} />
@@ -147,8 +138,9 @@ export default function App() {
                 )}
               </div>
             </section>
-            <footer className="bg-background px-6 pt-3 pb-6">
-              <div className="composer mx-auto flex max-w-3xl items-end gap-3 py-2.5 pr-4 pl-7">
+            <footer className="bg-background px-6 pt-2 pb-3">
+              <div className="mx-auto max-w-3xl">
+              <div className="composer flex items-end gap-3 py-2.5 pr-4 pl-7">
                 <textarea
                   rows={1}
                   value={text}
@@ -175,8 +167,18 @@ export default function App() {
                   </button>
                 )}
               </div>
+              <div className="flex items-center gap-2 px-2 pt-2">
+                <ModelSwitch models={session.models} />
+                <button onClick={() => setScreen("settings")} title="Permisos de Alfred (Ajustes)"
+                  className="ml-auto font-mono text-xs text-muted-foreground hover:text-foreground">
+                  <ModeLabel />
+                </button>
+              </div>
+              </div>
             </footer>
           </>
+        ) : screen === "settings" ? (
+          <Settings />
         ) : screen === "phone" ? (
           <Mobile />
         ) : screen === "folders" ? (
@@ -187,6 +189,7 @@ export default function App() {
           </section>
         )}
       </main>
+      {viewing && <FileViewer path={viewing} onClose={() => setViewing(undefined)} onOpenFile={setViewing} />}
     </div>
   );
 }

@@ -315,6 +315,43 @@ pub fn decision_dismiss(state: State<'_, AgentState>, id: String) -> Result<(), 
     hub(&state)?.dismiss(&id, "escritorio").map_err(|e| e.to_string())
 }
 
+/// Archivos que nunca se abren en el visor: claves y credenciales.
+fn is_secret(path: &Path) -> bool {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let in_ssh = path.components().any(|c| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(".ssh"));
+    let env = name == ".env" || (name.starts_with(".env.") && !name.ends_with(".example") && !name.ends_with(".sample") && !name.ends_with(".template"));
+    let keys = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx"].iter().any(|ext| name.ends_with(ext));
+    in_ssh || env || keys || name == "keystore.properties" || name.starts_with("id_rsa") || name.starts_with("id_ed25519") || name.contains("credentials")
+}
+
+/// Un archivo de un proyecto para verlo dentro de Excubia (los que nombran Alfred o sus decisiones).
+/// Ruta relativa al proyecto que se mira, o absoluta; solo dentro de carpetas concedidas, nunca claves.
+#[tauri::command]
+pub fn project_file_read(state: State<'_, AgentState>, path: String) -> Result<Value, String> {
+    let hub = hub(&state)?;
+    let wanted = PathBuf::from(path.trim().trim_matches('`'));
+    let full = if wanted.is_absolute() {
+        wanted
+    } else {
+        PathBuf::from(hub.folder().ok_or("No hay ningún proyecto abierto.")?).join(wanted)
+    };
+    let full = std::fs::canonicalize(&full).map_err(|_| format!("No encuentro {}.", full.display()))?;
+    let inside = hub.granted_folders().iter().any(|g| std::fs::canonicalize(g).is_ok_and(|g| full.starts_with(g)));
+    if !inside {
+        return Err("Solo se abren archivos de las carpetas concedidas.".to_owned());
+    }
+    if is_secret(&full) {
+        return Err("Ese archivo guarda claves o credenciales: no se muestra.".to_owned());
+    }
+    let meta = std::fs::metadata(&full).map_err(|e| e.to_string())?;
+    if meta.len() > 1_000_000 {
+        return Err("Es demasiado grande para verlo aquí (más de 1 MB).".to_owned());
+    }
+    let text = String::from_utf8(std::fs::read(&full).map_err(|e| e.to_string())?).map_err(|_| "No es un archivo de texto.".to_owned())?;
+    let shown = full.display().to_string().trim_start_matches(r"\\?\").to_owned();
+    Ok(json!({ "path": shown, "text": text }))
+}
+
 /// La conversación hasta ahora (al abrir o recargar la ventana).
 #[tauri::command]
 pub fn agent_snapshot(state: State<'_, AgentState>) -> Result<Vec<Value>, String> {
@@ -462,5 +499,15 @@ mod tests {
         assert!(parse_line(r#"{"type":"ready"}"#).is_some());
         assert!(parse_line("(node:123) ExperimentalWarning: strip types").is_none());
         assert!(parse_line(r#"{"no":"type"}"#).is_none());
+    }
+
+    #[test]
+    fn the_viewer_never_shows_keys() {
+        for p in [".env", ".env.local", "C:/u/.ssh/config", "keystores/excubia-release.jks", "keystore.properties", "id_ed25519", "cert.pem", "aws-credentials.json"] {
+            assert!(super::is_secret(std::path::Path::new(p)), "{p}");
+        }
+        for p in ["README.md", ".env.example", "docs/plan.md", "src/main.ts"] {
+            assert!(!super::is_secret(std::path::Path::new(p)), "{p}");
+        }
     }
 }

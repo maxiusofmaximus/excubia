@@ -2,10 +2,11 @@ import { useState } from "react";
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import type { Decision } from "@/lib/session";
+import { Md } from "@/components/Markdown";
 
 // Una decisión que Alfred dejó pendiente en este proyecto. Se responde con una opción o con texto libre;
 // la respuesta queda anotada y Alfred sigue con ella.
-export function DecisionCard({ decision, position, total, onAnswer, onLater, onDismiss }: { decision: Decision; position: number; total: number; onAnswer: (text: string) => void; onLater: () => void; onDismiss: () => void }) {
+export function DecisionCard({ decision, position, total, onAnswer, onLater, onDismiss, onOpenFile }: { decision: Decision; position: number; total: number; onAnswer: (text: string) => void; onLater: () => void; onDismiss: () => void; onOpenFile?: (path: string) => void }) {
   const [text, setText] = useState("");
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="border-2 border-foreground bg-card shadow-[var(--comic-shadow)]">
@@ -14,7 +15,7 @@ export function DecisionCard({ decision, position, total, onAnswer, onLater, onD
         {total > 1 && <span className="font-mono text-xs text-muted-foreground">{position} de {total}</span>}
       </div>
       <div className="space-y-3 px-4 py-3">
-        <p className="text-sm font-medium">{decision.pregunta}</p>
+        <div className="text-sm font-medium"><Md text={decision.pregunta} onOpenFile={onOpenFile} inline /></div>
         {decision.opciones.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {decision.opciones.map((o) => <Button key={o} variant="secondary" onClick={() => onAnswer(o)}>{o}</Button>)}

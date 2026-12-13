@@ -1,8 +1,8 @@
-import { Bell, FolderLock, MessageSquare, ShieldCheck, Smartphone } from "lucide-react";
+import { Bell, FolderLock, MessageSquare, Settings as SettingsIcon, ShieldCheck, Smartphone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Projects } from "@/components/Projects";
 
-export type Screen = "chat" | "approvals" | "folders" | "alerts" | "phone";
+export type Screen = "chat" | "approvals" | "folders" | "alerts" | "phone" | "settings";
 
 const ITEMS: Array<{ id: Screen; label: string; icon: typeof Bell }> = [
   { id: "chat", label: "Conversación", icon: MessageSquare },
@@ -10,6 +10,7 @@ const ITEMS: Array<{ id: Screen; label: string; icon: typeof Bell }> = [
   { id: "folders", label: "Carpetas", icon: FolderLock },
   { id: "alerts", label: "Avisos", icon: Bell },
   { id: "phone", label: "Móvil", icon: Smartphone },
+  { id: "settings", label: "Ajustes", icon: SettingsIcon },
 ];
 
 export function Nav({ screen, onSelect, counts, refresh }: { screen: Screen; onSelect: (s: Screen) => void; counts: Partial<Record<Screen, number>>; refresh: number }) {

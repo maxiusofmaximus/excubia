@@ -270,6 +270,17 @@ impl Hub {
         })
     }
 
+    /// Las carpetas concedidas (según la última lista que mandó el agente).
+    pub fn granted_folders(&self) -> Vec<String> {
+        self.lock()
+            .grants
+            .as_ref()
+            .and_then(|g| g.get("grants"))
+            .and_then(Value::as_array)
+            .map(|l| l.iter().filter_map(|g| g.get("folder").and_then(Value::as_str).map(str::to_owned)).collect())
+            .unwrap_or_default()
+    }
+
     pub fn folder(&self) -> Option<String> {
         self.lock().folder.clone()
     }
