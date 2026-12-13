@@ -2,6 +2,7 @@
 export type EngineErrorKind = "sin_cuota" | "sin_sesion" | "ocupado" | "tope" | "motor";
 export interface EngineError { kind: EngineErrorKind; titulo: string; queHacer: string; detalle?: string }
 export interface Approval { id: string; tool: string; summary: string; reason: string; canAlways: boolean; context?: string }
+export interface EngineModels { engine: string; current?: string; options: Array<{ value: string; name: string }> }
 export interface Grant { folder: string; grantedAt: string; rules: string[]; never?: string[] }
 export interface Problem { que: string; porque: string }
 
@@ -22,7 +23,8 @@ export type AgentEvent =
   | { type: "engine_error"; error: EngineError }
   | { type: "check"; command: string; ok: boolean; output: string }
   | { type: "grants"; grants: Grant[] }
-  | { type: "denied"; tool: string; summary: string; reason: string };
+  | { type: "denied"; tool: string; summary: string; reason: string }
+  | ({ type: "models" } & EngineModels);
 
 export type ThreadEntry =
   | { kind: "user"; text: string }
@@ -45,6 +47,8 @@ export interface Session {
   folder?: string;
   /** Descarga del motor la primera vez (0-100), mientras dura. */
   downloadPercent?: number;
+  /** Modelos que ofrece el motor (Opencode los lista al abrir sesión). */
+  models?: EngineModels;
 }
 
 export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [], grants: [] };
@@ -58,6 +62,10 @@ export function reduce(s: Session, e: AgentEvent): Session {
       return { ...s, sessionId: e.sessionId, downloadPercent: undefined };
     case "text":
       return { ...s, status: s.approvals.length ? "blocked" : "working", thread: [...s.thread, { kind: "agent", text: e.text }] };
+    case "models": {
+      const { type: _t, ...models } = e;
+      return { ...s, models };
+    }
     case "denied":
       return { ...s, thread: [...s.thread, { kind: "tool", name: "Bloqueado", summary: `${e.reason} (${e.summary})` }] };
     case "tool":

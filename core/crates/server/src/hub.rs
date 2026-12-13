@@ -32,6 +32,8 @@ struct State {
     model: Option<String>,
     /// Modo de permisos: `importante` (predeterminado) o `libre`.
     mode: Option<String>,
+    /// Motor: `claude` (predeterminado) u `opencode`.
+    engine: Option<String>,
 }
 
 pub struct Hub {
@@ -159,6 +161,15 @@ impl Hub {
         self.lock().mode.clone().unwrap_or_else(|| "importante".to_owned())
     }
 
+    /// Motor para los próximos mensajes: `claude` u `opencode`.
+    pub fn set_engine(&self, engine: Option<&str>) {
+        self.lock().engine = engine.filter(|e| *e == "claude" || *e == "opencode").map(str::to_owned);
+    }
+
+    pub fn engine(&self) -> String {
+        self.lock().engine.clone().unwrap_or_else(|| "claude".to_owned())
+    }
+
     /// Si una carpeta está entre las concedidas (según la última lista que mandó el agente).
     pub fn is_granted(&self, folder: &str) -> bool {
         let norm = |p: &str| p.trim_end_matches(['\\', '/']).to_lowercase();
@@ -181,7 +192,7 @@ impl Hub {
 
     /// Pedir algo al agente. Sin carpeta se usa la última conversación (el móvil no elige carpetas).
     pub fn prompt(&self, text: &str, folder: Option<&str>, origin: &str) -> Result<(), HubError> {
-        let (folder, session_id, model, mode) = {
+        let (folder, session_id, model, mode, engine) = {
             let mut s = self.lock();
             let folder = folder.map(str::to_owned).or_else(|| s.folder.clone()).ok_or(HubError::NoFolder)?;
             if s.folder.as_deref() != Some(folder.as_str()) {
@@ -190,7 +201,7 @@ impl Hub {
                 self.clear_store();
             }
             s.folder = Some(folder.clone());
-            (folder, s.session_id.clone(), s.model.clone(), s.mode.clone())
+            (folder, s.session_id.clone(), s.model.clone(), s.mode.clone(), s.engine.clone())
         };
         self.publish(json!({ "type": "user", "text": text, "origin": origin, "folder": folder }));
         let mut msg = json!({ "type": "prompt", "text": text, "folder": folder });
@@ -202,6 +213,9 @@ impl Hub {
         }
         if let Some(m) = mode {
             msg["mode"] = json!(m);
+        }
+        if let Some(e) = engine {
+            msg["engine"] = json!(e);
         }
         self.inbound.send(msg).map_err(|_| HubError::AgentGone)
     }
@@ -298,6 +312,16 @@ mod tests {
         let second = rx.try_recv().unwrap();
         assert_eq!(second["folder"], json!("D:\\a"));
         assert_eq!(second["sessionId"], json!("s1"));
+    }
+
+    #[test]
+    fn the_engine_goes_with_each_prompt() {
+        let (hub, mut rx) = Hub::new();
+        hub.set_engine(Some("opencode"));
+        hub.prompt("a", Some("D:/p"), "pc").unwrap();
+        assert_eq!(rx.try_recv().unwrap()["engine"], json!("opencode"));
+        hub.set_engine(Some("otro"));
+        assert_eq!(hub.engine(), "claude");
     }
 
     #[test]

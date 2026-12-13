@@ -1,0 +1,228 @@
+// Motores que hablan ACP (Agent Client Protocol, v1): hoy Opencode (`opencode acp`); después Antigravity
+// (`agy acp`). Un proceso por motor, vivo entre mensajes, con una sesión por carpeta. Cada herramienta que
+// el motor quiere usar llega como `session/request_permission` y pasa por la misma política que Claude.
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { Outbound } from "./protocol.ts";
+
+export interface AcpSpec {
+  /** Nombre para la persona: «Opencode». */
+  name: string;
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+}
+
+/** Lo que el motor quiere hacer, traducido a las herramientas que entiende la política. */
+export interface ToolRequest {
+  tool: string;
+  input: Record<string, unknown>;
+}
+
+export type Gate = (req: ToolRequest) => Promise<"allow" | "deny">;
+
+/** Opencode pregunta por todo; así nada se salta la política de Excubia. Sin tocar su configuración global. */
+export const OPENCODE: AcpSpec = {
+  name: "Opencode",
+  command: process.platform === "win32" ? (process.env.ComSpec ?? "cmd.exe") : "opencode",
+  args: process.platform === "win32" ? ["/d", "/c", process.env.EXCUBIA_OPENCODE ?? "opencode", "acp"] : ["acp"],
+  env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permissions: [{ action: "*", resource: "*", effect: "ask" }] }) },
+};
+
+/** Traduce una petición ACP (nombre y rawInput de Opencode) a una herramienta de la política. */
+export function toToolRequest(toolCall: { name?: string; kind?: string; rawInput?: Record<string, unknown>; locations?: Array<{ path: string }> }): ToolRequest {
+  const raw = toolCall.rawInput ?? {};
+  const name = (toolCall.name ?? "").toLowerCase();
+  const firstPath = (raw.path ?? raw.filePath ?? raw.file_path ?? toolCall.locations?.[0]?.path) as string | undefined;
+  if (name === "shell" || name === "bash" || toolCall.kind === "execute") {
+    const cmd = String(raw.command ?? "");
+    const cwd = raw.cwd ? String(raw.cwd) : undefined;
+    return { tool: "Bash", input: { command: cwd ? `cd "${cwd}" && ${cmd}` : cmd } };
+  }
+  if (["write", "edit", "patch", "multiedit"].includes(name) || toolCall.kind === "edit") return { tool: "Write", input: { file_path: firstPath ?? "" } };
+  if (["read", "list", "ls"].includes(name) || toolCall.kind === "read") return { tool: "Read", input: { file_path: firstPath ?? "" } };
+  if (["glob", "grep", "search"].includes(name) || toolCall.kind === "search") return { tool: "Grep", input: { path: firstPath ?? "" } };
+  if (["webfetch", "websearch", "fetch"].includes(name) || toolCall.kind === "fetch") return { tool: "WebFetch", input: raw };
+  if (name === "todowrite" || name === "todoread") return { tool: "TodoWrite", input: raw };
+  return { tool: `${toolCall.name ?? "herramienta"}`, input: raw };
+}
+
+type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
+
+export class AcpEngine {
+  private child?: ChildProcessWithoutNullStreams;
+  private nextId = 0;
+  private pending = new Map<number, Pending>();
+  private sessions = new Map<string, string>();
+  private ready?: Promise<void>;
+  private onUpdate?: (u: Record<string, unknown>) => void;
+  private onPermission?: (p: Record<string, unknown>) => Promise<unknown>;
+
+  private spec: AcpSpec;
+
+  constructor(spec: AcpSpec) {
+    this.spec = spec;
+  }
+
+  private start(): Promise<void> {
+    if (this.ready) return this.ready;
+    const child = spawn(this.spec.command, this.spec.args, { env: { ...process.env, ...this.spec.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    this.child = child;
+    let buf = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => {
+      buf += d;
+      let i: number;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        void this.handle(line);
+      }
+    });
+    child.stderr.resume();
+    const died = (why: string) => {
+      for (const p of this.pending.values()) p.reject(new Error(why));
+      this.pending.clear();
+      this.sessions.clear();
+      this.ready = undefined;
+      this.child = undefined;
+    };
+    child.on("exit", (code) => died(`${this.spec.name} se cerró (código ${code}).`));
+    child.on("error", (err) => died(`No se pudo arrancar ${this.spec.name}: ${err.message}`));
+    this.ready = this.request("initialize", {
+      protocolVersion: 1,
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientInfo: { name: "excubia", title: "Excubia", version: "3.1.0" },
+    }).then(() => undefined);
+    return this.ready;
+  }
+
+  private request(method: string, params: unknown): Promise<any> {
+    const id = ++this.nextId;
+    return new Promise((resolve, reject) => {
+      if (!this.child) return reject(new Error(`${this.spec.name} no está en marcha.`));
+      this.pending.set(id, { resolve, reject });
+      this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+    });
+  }
+
+  private reply(id: unknown, result: unknown): void {
+    this.child?.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
+  }
+
+  private async handle(line: string): Promise<void> {
+    let m: any;
+    try {
+      m = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (m.id !== undefined && !m.method) {
+      const p = this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id);
+      if (m.error) p.reject(new Error(m.error.message ?? "Error del motor"));
+      else p.resolve(m.result);
+      return;
+    }
+    if (m.method === "session/update") this.onUpdate?.(m.params?.update ?? {});
+    else if (m.method === "session/request_permission") this.reply(m.id, await (this.onPermission?.(m.params) ?? { outcome: { outcome: "cancelled" } }));
+    else if (m.id !== undefined) this.reply(m.id, null);
+  }
+
+  /** Corre un mensaje en la sesión de esa carpeta y traduce lo que pasa a eventos de Excubia. */
+  async prompt(opts: { text: string; folder: string; model?: string; preamble?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
+    const { send, gate } = opts;
+    await this.start();
+    let sessionId = this.sessions.get(opts.folder);
+    const fresh = !sessionId;
+    if (!sessionId) {
+      const s = await this.request("session/new", { cwd: opts.folder, mcpServers: [] });
+      sessionId = String(s.sessionId);
+      this.sessions.set(opts.folder, sessionId);
+      this.announceModels(s?.configOptions, opts.send);
+    }
+    if (opts.model) {
+      const r = await this.request("session/set_config_option", { sessionId, configId: "model", value: opts.model }).catch(() => undefined);
+      this.announceModels(r?.configOptions, opts.send);
+    }
+    send({ type: "session", sessionId });
+
+    let text = "";
+    let cost: number | undefined;
+    let denied = 0;
+    const shown = new Set<string>();
+    // Las actualizaciones no repiten el nombre ni el tipo: se guardan del primer aviso de cada herramienta.
+    const calls = new Map<string, Record<string, unknown>>();
+    const flush = () => {
+      if (text.trim()) send({ type: "text", text: text.trim() });
+      text = "";
+    };
+    this.onUpdate = (u) => {
+      switch (u.sessionUpdate) {
+        case "agent_message_chunk":
+          text += (u.content as { text?: string } | undefined)?.text ?? "";
+          break;
+        case "tool_call":
+          calls.set(String(u.toolCallId), { name: u.name, kind: u.kind });
+          break;
+        case "tool_call_update": {
+          const id = String(u.toolCallId);
+          const merged = { ...calls.get(id), ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined)) };
+          if (!shown.has(id) && (u.status === "in_progress" || u.status === "completed")) {
+            shown.add(id);
+            flush();
+            const req = toToolRequest(merged as never);
+            const summary = String(req.input.command ?? req.input.file_path ?? req.input.path ?? u.title ?? "");
+            send({ type: "tool", name: req.tool, summary: summary.slice(0, 200) });
+          }
+          break;
+        }
+        case "usage_update":
+          cost = (u.cost as { amount?: number } | undefined)?.amount ?? cost;
+          break;
+      }
+    };
+    this.onPermission = async (p) => {
+      const params = p as { toolCall: Record<string, unknown>; options: Array<{ optionId: string; kind: string }> };
+      flush(); // lo que dijo antes de pedirlo acompaña a la tarjeta
+      const req = toToolRequest(params.toolCall as never);
+      const verdict = await gate(req);
+      if (verdict === "deny") denied++;
+      const want = verdict === "allow" ? "allow_once" : "reject_once";
+      const opt = params.options.find((o) => o.kind === want);
+      return opt ? { outcome: { outcome: "selected", optionId: opt.optionId } } : { outcome: { outcome: "cancelled" } };
+    };
+    const cancel = () => void this.request("session/cancel", { sessionId }).catch(() => undefined);
+    opts.signal.addEventListener("abort", cancel, { once: true });
+    try {
+      // ACP no tiene «prompt de sistema»: las instrucciones de Alfred van delante del primer mensaje.
+      const body = fresh && opts.preamble ? `<instrucciones>\n${opts.preamble}\n</instrucciones>\n\n${opts.text}` : opts.text;
+      const r = await this.request("session/prompt", { sessionId, prompt: [{ type: "text", text: body }] });
+      flush();
+      if (denied > 0 && r?.stopReason !== "end_turn")
+        send({ type: "text", text: `${this.spec.name} paró el turno al rechazarse un paso. Dime cómo seguir.` });
+      send({ type: "done", sessionId, result: r?.stopReason === "end_turn" ? "ok" : undefined, costUsd: cost });
+    } finally {
+      opts.signal.removeEventListener("abort", cancel);
+      this.onUpdate = undefined;
+      this.onPermission = undefined;
+    }
+  }
+
+  /** Abre una sesión de prueba (en la carpeta temporal) solo para saber qué modelos ofrece el motor. */
+  async listModels(cwd: string, send: (m: Outbound) => void): Promise<void> {
+    await this.start();
+    const s = await this.request("session/new", { cwd, mcpServers: [] });
+    this.announceModels(s?.configOptions, send);
+  }
+
+  /** Los modelos que ofrece el motor, para que la persona elija en la cabecera. */
+  private announceModels(configOptions: unknown, send: (m: Outbound) => void): void {
+    const model = (configOptions as Array<{ id: string; currentValue?: string; options?: Array<{ value: string; name: string }> }> | undefined)?.find((o) => o.id === "model");
+    if (model?.options) send({ type: "models", engine: this.spec.name.toLowerCase(), current: model.currentValue, options: model.options.map((o) => ({ value: o.value, name: o.name })) });
+  }
+
+  stop(): void {
+    this.child?.kill();
+  }
+}

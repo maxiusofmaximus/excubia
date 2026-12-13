@@ -7,11 +7,12 @@ import { decide } from "./policy.ts";
 import { classifyEngineError } from "./errors.ts";
 import { runCheck } from "./check.ts";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { GrantStore } from "./grants.ts";
 import { simulate } from "./simulated.ts";
-import { send, summarize, type Inbound } from "./protocol.ts";
+import { AcpEngine, OPENCODE, type Gate } from "./acp.ts";
+import { send, summarize, type Inbound, type Outbound } from "./protocol.ts";
 
 const pending = new Map<string, (allow: boolean, always: boolean) => void>();
 const store = new GrantStore(process.env.EXCUBIA_DATA_DIR ?? path.join(homedir(), ".excubia"));
@@ -31,6 +32,7 @@ function settingSources(): Array<"user" | "project" | "local"> {
 
 const sendGrants = () => send({ type: "grants", grants: store.list() });
 let current: AbortController | undefined;
+let opencode: AcpEngine | undefined;
 
 const SYSTEM_APPEND = `Te llamas Alfred. Trabajas para una sola persona dentro de la carpeta que te ha concedido.
 Haz el trabajo tú mismo: lee, edita, ejecuta y prueba. Lanza un subagente solo si una parte larga se puede hacer en paralelo.
@@ -109,6 +111,45 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       },
     };
   };
+
+  if (msg.engine === "opencode") {
+    opencode ??= new AcpEngine(OPENCODE);
+    const acpGate: Gate = async ({ tool, input }) => ((await canUseTool(tool, input)).behavior === "allow" ? "allow" : "deny");
+    let done: Extract<Outbound, { type: "done" }> | undefined;
+    try {
+      await opencode.prompt({
+        text: msg.text,
+        folder: msg.folder,
+        // Los modelos de Opencode llevan proveedor («opencode/…», «nvidia/…»); «sonnet»/«opus» son de Claude.
+        model: msg.model?.includes("/") ? msg.model : undefined,
+        // problema_avisar solo existe con Claude: aquí lo que falta se dice en la respuesta.
+        preamble: `${SYSTEM_APPEND.replace(/usa la herramienta problema_avisar y para/, "dilo en tu respuesta y para").replace(/, sin problema_avisar/, "")}\nResponde siempre en español.`,
+        send: (o) => {
+          if (o.type === "done") done = o;
+          else {
+            if (o.type === "text") lastText = o.text;
+            send(o);
+          }
+        },
+        gate: acpGate,
+        signal: current.signal,
+      });
+      const check = await runCheck(msg.folder);
+      if (check) send({ type: "check", ...check });
+      send(done ?? { type: "done" });
+    } catch (err) {
+      if (!current.signal.aborted) {
+        const text = err instanceof Error ? err.message : String(err);
+        send({ type: "engine_error", error: /no se pudo arrancar|ENOENT|not recognized|no se reconoce/i.test(text)
+          ? { kind: "motor", titulo: "Opencode no está instalado", queHacer: "Instala Opencode (opencode.ai) y conéctalo con «opencode auth login»; después pulsa Reintentar.", detalle: text }
+          : classifyEngineError({ text }) });
+      }
+      send({ type: "done" });
+    } finally {
+      current = undefined;
+    }
+    return;
+  }
 
   if (process.env.EXCUBIA_ENGINE === "simulado") {
     const ask = async (tool: string, input: Record<string, unknown>) => (await canUseTool(tool, input)).behavior === "allow";
@@ -197,6 +238,11 @@ rl.on("line", (line) => {
   } else if (msg.type === "revoke_grant") {
     store.revoke(msg.folder);
     sendGrants();
+  } else if (msg.type === "list_models") {
+    opencode ??= new AcpEngine(OPENCODE);
+    opencode.listModels(tmpdir(), send).catch((err) =>
+      send({ type: "engine_error", error: { kind: "motor", titulo: "Opencode no responde", queHacer: "Comprueba que Opencode está instalado («opencode --version») y conectado («opencode auth login»).", detalle: String(err) } }),
+    );
   } else if (msg.type === "add_never") {
     store.addNever(msg.folder, msg.pattern);
     sendGrants();

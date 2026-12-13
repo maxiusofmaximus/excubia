@@ -73,7 +73,7 @@ export default function App() {
             <StatusBadge status={session.status} />
           </div>
           <PermissionSwitch />
-          <ModelSwitch />
+          <ModelSwitch models={session.models} />
           <Button variant="ghost" size="icon" onClick={cyclePalette} aria-label="Cambiar paleta" title="Cambiar paleta">
             <Palette />
           </Button>

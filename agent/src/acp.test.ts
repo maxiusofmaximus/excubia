@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { toToolRequest } from "./acp.ts";
+import { decide } from "./policy.ts";
+
+const folder = "D:\\trabajo\\proyecto";
+
+describe("ACP: lo que pide Opencode pasa por la misma política", () => {
+  it("shell se traduce a Bash con su carpeta de trabajo", () => {
+    const r = toToolRequest({ name: "shell", kind: "execute", rawInput: { command: "git --version", cwd: folder } });
+    expect(r).toEqual({ tool: "Bash", input: { command: `cd "${folder}" && git --version` } });
+    expect(decide(r.tool, r.input, folder)).toEqual({ kind: "allow" });
+  });
+
+  it("escribir fuera de la carpeta pide tarjeta; dentro, no", () => {
+    const fuera = toToolRequest({ name: "write", kind: "edit", rawInput: { path: "C:\\otro\\a.txt", content: "x" } });
+    expect(decide(fuera.tool, fuera.input, folder).kind).toBe("ask");
+    const dentro = toToolRequest({ name: "write", kind: "edit", rawInput: { path: `${folder}\\nota.txt` } });
+    expect(decide(dentro.tool, dentro.input, folder)).toEqual({ kind: "allow" });
+  });
+
+  it("un git push desde Opencode también para", () => {
+    const r = toToolRequest({ name: "shell", rawInput: { command: "git push origin main", cwd: folder } });
+    expect(decide(r.tool, r.input, folder).kind).toBe("ask");
+  });
+
+  it("leer un .env pide tarjeta y una regla «Nunca» bloquea", () => {
+    const env = toToolRequest({ name: "read", kind: "read", locations: [{ path: `${folder}\\.env` }] });
+    expect(decide(env.tool, env.input, folder).kind).toBe("ask");
+    const r = toToolRequest({ name: "read", rawInput: { filePath: "C:\\Users\\yo\\Downloads\\x.sql.gz" } });
+    expect(decide(r.tool, r.input, folder, { never: ["C:\\Users\\yo\\Downloads\\*.sql.gz"] }).kind).toBe("deny");
+  });
+});

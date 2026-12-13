@@ -18,6 +18,7 @@ pub struct AgentState {
     last_folder: OnceLock<PathBuf>,
     model_file: OnceLock<PathBuf>,
     mode_file: OnceLock<PathBuf>,
+    engine_file: OnceLock<PathBuf>,
     movil_dir: OnceLock<PathBuf>,
     starting: tokio::sync::Mutex<()>,
     /// La ventana de inicio de sesión abierta, para cerrarla en cuanto se guarda el token.
@@ -123,6 +124,9 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let mode_file = data_dir.join("permisos.txt");
     hub.set_mode(std::fs::read_to_string(&mode_file).ok().as_deref().map(str::trim));
     let _ = state.mode_file.set(mode_file);
+    let engine_file = data_dir.join("motor-elegido.txt");
+    hub.set_engine(std::fs::read_to_string(&engine_file).ok().as_deref().map(str::trim));
+    let _ = state.engine_file.set(engine_file);
 
     // Hub → ventana.
     let (_, mut rx) = hub.subscribe();
@@ -234,7 +238,9 @@ pub fn agent_send(state: State<'_, AgentState>, message: Value) -> Result<(), St
 pub fn agent_model(state: State<'_, AgentState>, model: Option<String>) -> Result<String, String> {
     let hub = hub(&state)?;
     if let Some(m) = model {
-        let m = if m == "opus" { "opus" } else { "sonnet" };
+        // Claude: `sonnet` u `opus`. Otros motores: «proveedor/modelo», como los lista el propio motor.
+        let valid_other = m.contains('/') && m.len() <= 120 && m.chars().all(|c| c.is_ascii_alphanumeric() || "/._-:".contains(c));
+        let m = if valid_other { m.as_str() } else if m == "opus" { "opus" } else { "sonnet" };
         hub.set_model(Some(m));
         if let Some(path) = state.model_file.get() {
             let _ = std::fs::write(path, m);
@@ -256,6 +262,20 @@ pub fn agent_mode(state: State<'_, AgentState>, mode: Option<String>) -> Result<
         }
     }
     Ok(hub.mode())
+}
+
+/// Motor de Alfred: `claude` (predeterminado) u `opencode`. Se guarda.
+#[tauri::command]
+pub fn agent_engine(state: State<'_, AgentState>, engine: Option<String>) -> Result<String, String> {
+    let hub = hub(&state)?;
+    if let Some(e) = engine {
+        let e = if e == "opencode" { "opencode" } else { "claude" };
+        hub.set_engine(Some(e));
+        if let Some(path) = state.engine_file.get() {
+            let _ = std::fs::write(path, e);
+        }
+    }
+    Ok(hub.engine())
 }
 
 /// La conversación hasta ahora (al abrir o recargar la ventana).
