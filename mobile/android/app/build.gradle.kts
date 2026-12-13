@@ -9,12 +9,14 @@ plugins {
 /**
  * Firma de release: la misma clave que la Excubia móvil anterior (dev.excubia.app), para que sea la
  * misma app en el teléfono y MaxAppsHub pueda actualizarla. La ruta y las contraseñas viven en
- * `keystore.properties` en la raíz del repo (fuera de git); sin él, el APK sale firmado con debug.
+ * `keystore.properties` en la raíz del repo (fuera de git). La contraseña no se guarda en disco: llega en
+ * EXCUBIA_KEYSTORE_PASSWORD (ver tooling/firmar-apk.ps1). Sin clave o sin contraseña, el APK sale firmado con debug.
  */
 val keystoreProperties = Properties().apply {
     rootProject.file("../../keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
-val hasReleaseKey = keystoreProperties.getProperty("storeFile") != null
+val keystorePassword: String? = keystoreProperties.getProperty("storePassword") ?: System.getenv("EXCUBIA_KEYSTORE_PASSWORD")
+val hasReleaseKey = keystoreProperties.getProperty("storeFile") != null && keystorePassword != null
 
 android {
     namespace = "dev.excubia.excubia_movil"
@@ -45,9 +47,9 @@ android {
         if (hasReleaseKey) {
             create("release") {
                 storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
+                storePassword = keystorePassword
                 keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
+                keyPassword = keystoreProperties.getProperty("keyPassword") ?: keystorePassword
             }
         }
     }
