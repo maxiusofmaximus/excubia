@@ -27,6 +27,29 @@ class Conversation extends ChangeNotifier {
 
   List<ConversationInfo> list = const [];
   List<String> folders = const [];
+  List<ProjectInfo> projects = const [];
+
+  /// Carpeta del proyecto que se mira (pantalla del tablero), o null.
+  String? viewingProject;
+
+  static String _k(String f) => f.replaceAll(RegExp(r'[\\/]+$'), '').toLowerCase();
+  ProjectInfo? projectOf(String? folder) => folder == null ? null : projects.where((p) => _k(p.folder) == _k(folder)).firstOrNull;
+
+  void viewProject(String? folder) {
+    viewingProject = folder;
+    notifyListeners();
+  }
+
+  Future<String?> makeProject(String goal) async {
+    final id = openId;
+    if (id == null) return 'Abre la conversación primero.';
+    try {
+      await client.makeProject(id, goal);
+      return null;
+    } on Object catch (e) {
+      return e.toString();
+    }
+  }
 
   bool get inChat => openId != null || newFolder != null;
 
@@ -56,7 +79,7 @@ class Conversation extends ChangeNotifier {
         }
         final cid = event['conversationId'];
         if (cid == null || cid == openId) session = reduce(session, event);
-        if (cid != null || event['type'] == 'conversation') _scheduleRefresh();
+        if (cid != null || event['type'] == 'conversation' || event['type'] == 'project') _scheduleRefresh();
         notifyListeners();
       },
       onError: (Object e) => _lost(e),
@@ -91,6 +114,7 @@ class Conversation extends ChangeNotifier {
       final (l, f) = await client.conversations();
       list = l;
       folders = f;
+      projects = await client.projects();
       notifyListeners();
     } on Object catch (e) {
       lastError = e.toString();
@@ -99,6 +123,7 @@ class Conversation extends ChangeNotifier {
 
   /// Abrir una conversación: su historial y, después, lo que llegue en directo.
   Future<void> open(String id) async {
+    viewingProject = null;
     openId = id;
     newFolder = null;
     session = Session(grants: session.grants);

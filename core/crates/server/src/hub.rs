@@ -27,7 +27,12 @@ pub enum HubError {
     AgentGone,
     #[error("Alfred todavía está trabajando en esta conversación; espera a que termine o páralo")]
     Busy,
+    #[error("esa carpeta no es un proyecto")]
+    NoProject,
 }
+
+/// Estados del tablero, en orden.
+const TASK_STATES: [&str; 4] = ["pendiente", "en curso", "para revisar", "hecho"];
 
 /// Lo que se sabe de una conversación sin leer su historial.
 #[derive(Clone)]
@@ -52,6 +57,8 @@ struct State {
     mode: Option<String>,
     /// Motor: `claude` (predeterminado), `opencode`, `antigravity` o `chatgpt`.
     engine: Option<String>,
+    /// Proyectos por carpeta (clave normalizada): `{folder, goal, created, tasks: [{titulo, estado, conversationId, updated}]}`.
+    projects: HashMap<String, Value>,
 }
 
 pub struct Hub {
@@ -121,6 +128,14 @@ impl Hub {
         let _ = std::fs::create_dir_all(&dir);
         hub.dir = Some(dir.clone());
         hub.migrate(&legacy, &legacy.with_file_name("proyectos"));
+        if let Some(list) = std::fs::read_to_string(hub.projects_file().unwrap_or_default()).ok().and_then(|t| serde_json::from_str::<Vec<Value>>(&t).ok()) {
+            let mut s = hub.lock();
+            for p in list {
+                if let Some(f) = p.get("folder").and_then(Value::as_str) {
+                    s.projects.insert(key(f), p.clone());
+                }
+            }
+        }
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let path = entry.path();
             if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
@@ -211,6 +226,17 @@ impl Hub {
         }
     }
 
+    fn projects_file(&self) -> Option<PathBuf> {
+        self.dir.as_ref().map(|d| d.with_file_name("proyectos.json"))
+    }
+
+    fn save_projects(&self, s: &State) {
+        if let Some(path) = self.projects_file() {
+            let list: Vec<&Value> = s.projects.values().collect();
+            let _ = std::fs::write(path, serde_json::to_string_pretty(&list).unwrap_or_default());
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -250,6 +276,20 @@ impl Hub {
                     }
                 }
                 Some("grants") => s.grants = Some(event.clone()),
+                Some("task") => {
+                    let folder = cid.as_ref().and_then(|c| s.conversations.get(c)).map(|m| key(&m.folder));
+                    let titulo = event.get("titulo").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
+                    let estado = event.get("estado").and_then(Value::as_str).filter(|e| TASK_STATES.contains(e)).unwrap_or("pendiente");
+                    if let Some(p) = folder.and_then(|f| s.projects.get_mut(&f)).filter(|_| !titulo.is_empty()) {
+                        let tasks = p["tasks"].as_array_mut().expect("tasks es una lista");
+                        let entry = json!({ "titulo": titulo, "estado": estado, "conversationId": cid, "updated": now() });
+                        match tasks.iter_mut().find(|t| t["titulo"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(&titulo))) {
+                            Some(t) => *t = entry,
+                            None => tasks.push(entry),
+                        }
+                        self.save_projects(&s);
+                    }
+                }
                 _ => {}
             }
             if matches!(k.as_deref(), Some("done") | Some("exited")) {
@@ -350,10 +390,10 @@ impl Hub {
                 (id, folder)
             }
         };
-        let (session_id, model, mode, engine) = {
+        let (session_id, model, mode, engine, project) = {
             let mut s = self.lock();
             s.running.insert(id.clone());
-            (s.sessions.get(&id).cloned(), s.model.clone(), s.mode.clone(), s.engine.clone())
+            (s.sessions.get(&id).cloned(), s.model.clone(), s.mode.clone(), s.engine.clone(), s.projects.get(&key(&folder)).cloned())
         };
         self.publish(json!({ "type": "user", "text": text, "origin": origin, "folder": folder, "conversationId": id }));
         let mut msg = json!({ "type": "prompt", "text": text, "folder": folder, "conversationId": id });
@@ -368,6 +408,10 @@ impl Hub {
         }
         if let Some(e) = engine {
             msg["engine"] = json!(e);
+        }
+        if let Some(p) = project {
+            // Alfred trabaja sabiendo el objetivo (con las palabras de la persona) y el tablero.
+            msg["project"] = json!({ "goal": p["goal"], "tasks": p["tasks"] });
         }
         self.inbound.send(msg).map_err(|_| HubError::AgentGone)?;
         Ok(id)
@@ -460,6 +504,76 @@ impl Hub {
             })
             .collect();
         out.sort_by(|a, b| b["updated"].as_u64().cmp(&a["updated"].as_u64()).then_with(|| b["id"].as_str().cmp(&a["id"].as_str())));
+        out
+    }
+
+    /// Convertir la conversación en proyecto: su carpeta pasa a tener objetivo (con las palabras de la
+    /// persona; si no da otras, su primer mensaje) y tablero. Alfred propone el tablero en esa conversación.
+    pub fn make_project(&self, conversation: &str, goal: Option<&str>, origin: &str) -> Result<String, HubError> {
+        let folder = self.conversation_folder(conversation).ok_or(HubError::NoConversation)?;
+        let first = self.history(conversation)?.iter().find(|e| kind(e) == Some("user")).and_then(|e| e.get("text")).and_then(Value::as_str).map(str::to_owned);
+        let goal = goal.map(str::trim).filter(|g| !g.is_empty()).map(str::to_owned).or(first).unwrap_or_default();
+        if self.lock().running.contains(conversation) {
+            return Err(HubError::Busy);
+        }
+        {
+            let mut s = self.lock();
+            let p = s.projects.entry(key(&folder)).or_insert_with(|| json!({ "folder": folder, "goal": "", "created": now(), "tasks": [] }));
+            p["goal"] = json!(goal);
+            self.save_projects(&s);
+        }
+        let _ = self.events.send(json!({ "type": "project", "folder": folder, "goal": goal }));
+        self.prompt(
+            &format!("Convertí esto en un proyecto. El objetivo, con mis palabras: «{goal}». Propón el tablero con las tareas para llegar a él (líneas TAREA, todas «pendiente» salvo lo que ya esté hecho) y dime en dos o tres frases cómo lo ves. No empieces a trabajar todavía."),
+            Some(conversation),
+            None,
+            origin,
+        )
+    }
+
+    /// Cambiar el objetivo de un proyecto.
+    pub fn set_goal(&self, folder: &str, goal: &str) -> Result<(), HubError> {
+        let mut s = self.lock();
+        let p = s.projects.get_mut(&key(folder)).ok_or(HubError::NoProject)?;
+        p["goal"] = json!(goal.trim());
+        self.save_projects(&s);
+        drop(s);
+        let _ = self.events.send(json!({ "type": "project", "folder": folder, "goal": goal.trim() }));
+        Ok(())
+    }
+
+    /// Los proyectos con su avance: objetivo, tablero, % hecho, y sus conversaciones (lo que te necesita).
+    pub fn projects(&self) -> Vec<Value> {
+        let projects: Vec<Value> = self.lock().projects.values().cloned().collect();
+        let conversations = self.conversations();
+        let mut out: Vec<Value> = projects
+            .into_iter()
+            .map(|p| {
+                let folder = p["folder"].as_str().unwrap_or_default().to_owned();
+                let convs: Vec<&Value> = conversations.iter().filter(|c| c["folder"].as_str().is_some_and(|f| key(f) == key(&folder))).collect();
+                let tasks = p["tasks"].as_array().cloned().unwrap_or_default();
+                let done = tasks.iter().filter(|t| t["estado"] == "hecho").count();
+                let for_you: Vec<Value> = convs
+                    .iter()
+                    .flat_map(|c| c["decisions"].as_array().cloned().unwrap_or_default().into_iter().map(move |mut d| {
+                        d["conversationId"] = c["id"].clone();
+                        d
+                    }))
+                    .collect();
+                json!({
+                    "folder": folder,
+                    "project": base(&folder),
+                    "goal": p["goal"],
+                    "created": p["created"],
+                    "tasks": tasks,
+                    "progress": if tasks.is_empty() { 0 } else { done * 100 / tasks.len() },
+                    "forYou": for_you,
+                    "running": convs.iter().any(|c| c["running"] == true),
+                    "conversations": convs.iter().map(|c| json!({ "id": c["id"], "title": c["title"], "running": c["running"], "pending": c["pending"] })).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| b["created"].as_u64().cmp(&a["created"].as_u64()));
         out
     }
 
@@ -619,5 +733,37 @@ mod tests {
         hub.publish(json!({ "type": "grants", "grants": [{ "folder": "D:\\A\\", "rules": [] }] }));
         assert!(hub.is_granted("d:\\a"));
         assert!(!hub.is_granted("D:\\b"));
+    }
+
+    #[test]
+    fn a_conversation_becomes_a_project_and_alfred_keeps_its_board() {
+        let dir = temp_store("proyecto");
+        let (hub, mut rx) = Hub::with_store(dir.join("conversacion.jsonl"));
+        let cid = hub.prompt("Quiero una tienda para vender mis cuadros", None, Some("D:\\t"), "escritorio").unwrap();
+        let _ = rx.try_recv();
+        hub.publish(json!({ "type": "done", "conversationId": cid }));
+        // Sin objetivo propio, vale su primer mensaje; Alfred recibe el encargo de proponer el tablero.
+        hub.make_project(&cid, None, "escritorio").unwrap();
+        let sent = rx.try_recv().unwrap();
+        assert!(sent["text"].as_str().unwrap().contains("«Quiero una tienda para vender mis cuadros»"));
+        assert_eq!(sent["project"]["goal"], "Quiero una tienda para vender mis cuadros");
+        hub.publish(json!({ "type": "task", "titulo": "Catálogo", "estado": "pendiente", "conversationId": cid }));
+        hub.publish(json!({ "type": "task", "titulo": "Pagos", "estado": "pendiente", "conversationId": cid }));
+        hub.publish(json!({ "type": "task", "titulo": "catálogo", "estado": "hecho", "conversationId": cid }));
+        hub.publish(json!({ "type": "decision", "id": "d1", "pregunta": "¿Stripe o PayPal?", "opciones": [], "conversationId": cid }));
+        let p = &hub.projects()[0];
+        assert_eq!(p["tasks"].as_array().unwrap().len(), 2);
+        assert_eq!(p["progress"], 50);
+        assert_eq!(p["forYou"][0]["pregunta"], "¿Stripe o PayPal?");
+        assert_eq!(p["forYou"][0]["conversationId"], cid.as_str());
+        // Sobrevive a un reinicio, y una conversación nueva en esa carpeta trabaja con su objetivo.
+        drop(hub);
+        let (hub, mut rx) = Hub::with_store(dir.join("conversacion.jsonl"));
+        assert_eq!(hub.projects()[0]["progress"], 50);
+        hub.prompt("Sigue con los pagos", None, Some("D:\\t\\"), "movil").unwrap();
+        assert_eq!(rx.try_recv().unwrap()["project"]["tasks"].as_array().unwrap().len(), 2);
+        hub.set_goal("D:\\t", "Tienda de cuadros con pagos").unwrap();
+        assert_eq!(hub.projects()[0]["goal"], "Tienda de cuadros con pagos");
+        assert_eq!(hub.set_goal("D:\\otra", "x"), Err(HubError::NoProject));
     }
 }

@@ -57,6 +57,33 @@ Future<Pairing> pair({
   };
 }
 
+/// Un proyecto: objetivo con las palabras de la persona, tablero y avance.
+class ProjectInfo {
+  const ProjectInfo({required this.folder, required this.name, required this.goal, required this.progress, required this.tasks, required this.forYou, required this.running});
+  factory ProjectInfo.fromJson(Map<String, dynamic> j) => ProjectInfo(
+        folder: j['folder'] as String? ?? '',
+        name: j['project'] as String? ?? '',
+        goal: j['goal'] as String? ?? '',
+        progress: (j['progress'] as num?)?.toInt() ?? 0,
+        tasks: [
+          for (final t in (j['tasks'] as List? ?? const []).whereType<Map<String, dynamic>>())
+            (titulo: t['titulo'] as String? ?? '', estado: t['estado'] as String? ?? 'pendiente', conversationId: t['conversationId'] as String?),
+        ],
+        forYou: [
+          for (final d in (j['forYou'] as List? ?? const []).whereType<Map<String, dynamic>>())
+            (pregunta: d['pregunta'] as String? ?? '', conversationId: d['conversationId'] as String? ?? ''),
+        ],
+        running: j['running'] == true,
+      );
+  final String folder;
+  final String name;
+  final String goal;
+  final int progress;
+  final List<({String titulo, String estado, String? conversationId})> tasks;
+  final List<({String pregunta, String conversationId})> forYou;
+  final bool running;
+}
+
 /// Una conversación del PC en la lista (como los chats), con su proyecto (carpeta).
 class ConversationInfo {
   const ConversationInfo({required this.id, required this.title, required this.folder, required this.project, required this.pending, required this.running, this.last});
@@ -142,6 +169,21 @@ class ExcubiaClient {
     final list = decoded is Map && decoded['conversations'] is List ? decoded['conversations'] as List : const [];
     final folders = decoded is Map && decoded['folders'] is List ? (decoded['folders'] as List).whereType<String>().toList() : <String>[];
     return ([for (final c in list.whereType<Map<String, dynamic>>()) ConversationInfo.fromJson(c)], folders);
+  }
+
+  Future<List<ProjectInfo>> projects() async {
+    final a = await _get('/v1/projects');
+    if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
+    final decoded = jsonDecode(a.body);
+    final list = decoded is Map && decoded['projects'] is List ? decoded['projects'] as List : const [];
+    return [for (final p in list.whereType<Map<String, dynamic>>()) ProjectInfo.fromJson(p)];
+  }
+
+  /// Convertir una conversación en proyecto, con el objetivo en palabras de la persona.
+  Future<void> makeProject(String conversationId, String goal) async {
+    final a = await _post('/v1/conversations/${Uri.encodeComponent(conversationId)}/project', {'goal': goal});
+    if (a.status == 409) throw const ClientException('Alfred todavía está trabajando en esta conversación.');
+    if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
   }
 
   /// Lo ocurrido en una conversación.

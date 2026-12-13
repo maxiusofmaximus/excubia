@@ -13,4 +13,22 @@ describe("decisiones en el texto de Alfred", () => {
   it("un texto sin decisiones queda igual", () => {
     expect(extractDecisions("Hola").decisions).toEqual([]);
   });
+
+  it("saca las líneas TAREA con su estado (pendiente si no lo dice)", () => {
+    const r = extractDecisions("Empiezo.\nTAREA: Migrar cuentas || en curso\n- **TAREA:** Revisar RLS\nTAREA: Copia de seguridad || Hecho");
+    expect(r.text).toBe("Empiezo.");
+    expect(r.tasks).toEqual([
+      { titulo: "Migrar cuentas", estado: "en curso" },
+      { titulo: "Revisar RLS", estado: "pendiente" },
+      { titulo: "Copia de seguridad", estado: "hecho" },
+    ]);
+  });
+
+  it("acepta el estado delante del título, que es como lo escriben a veces", () => {
+    const r = extractDecisions("TAREA: hecho || Función de descuento\nTAREA: [en curso] || Carrito");
+    expect(r.tasks).toEqual([
+      { titulo: "Función de descuento", estado: "hecho" },
+      { titulo: "Carrito", estado: "en curso" },
+    ]);
+  });
 });

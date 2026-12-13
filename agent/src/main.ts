@@ -18,12 +18,13 @@ import { extractDecisions } from "./decisions.ts";
 /** Manda texto de Alfred; las líneas DECISIÓN salen como decisiones pendientes del proyecto. */
 type Emit = (o: Outbound) => void;
 function sendText(text: string, emit: Emit): string {
-  const { text: rest, decisions } = extractDecisions(text);
+  const { text: rest, decisions, tasks } = extractDecisions(text);
   if (rest) emit({ type: "text", text: rest });
   for (const d of decisions) emit({ type: "decision", ...d });
+  for (const t of tasks) emit({ type: "task", ...t });
   return rest || text;
 }
-import { send, summarize, type Inbound, type Outbound } from "./protocol.ts";
+import { send, summarize, withProject, type Inbound, type Outbound } from "./protocol.ts";
 
 const pending = new Map<string, (allow: boolean, always: boolean) => void>();
 const store = new GrantStore(process.env.EXCUBIA_DATA_DIR ?? path.join(homedir(), ".excubia"));
@@ -72,7 +73,9 @@ Antes de decir que has terminado, ejecuta las pruebas del proyecto si existen y 
 Trabajas sin pedir permiso dentro de la carpeta y en la carpeta temporal, y puedes leer en cualquier sitio. Solo saldrá una tarjeta para escribir fuera, leer claves o credenciales, o hacer algo que sale de este PC (push, publicar, desplegar, escribir en un servicio remoto). Antes de esos pasos, explica en una frase qué vas a hacer y por qué: la persona lo verá junto a la tarjeta.
 Si encuentras credenciales o claves, no las uses sin preguntar y no las muestres. Si algo está prohibido por una regla de la carpeta, no lo intentes por otro camino: dilo.
 Al terminar, para los procesos que arrancaste (servidores, contenedores) salvo que la persona los necesite, y di qué queda en marcha.
-Si necesitas que la persona decida algo, escribe cada decisión en una línea aparte así: «DECISIÓN: <pregunta corta> || <opción> || <opción>» (las opciones son opcionales; sin ellas, responde libre). Excubia las guarda en el proyecto hasta que conteste y se las enseña de una en una; no repitas la pregunta en el resto del texto. Pide solo lo que bloquea tu siguiente paso, la más importante primero, y como mucho dos o tres a la vez. No preguntes lo que ya está decidido (míralo en las notas del proyecto) ni lo que prohíbe una regla.`;
+Si necesitas que la persona decida algo, escribe cada decisión en una línea aparte así: «DECISIÓN: <pregunta corta> || <opción> || <opción>» (las opciones son opcionales; sin ellas, responde libre). Excubia las guarda en el proyecto hasta que conteste y se las enseña de una en una; no repitas la pregunta en el resto del texto. Pide solo lo que bloquea tu siguiente paso, la más importante primero, y como mucho dos o tres a la vez. No preguntes lo que ya está decidido (míralo en las notas del proyecto) ni lo que prohíbe una regla.
+
+Si Excubia te dice que este trabajo es un proyecto con tablero, lleva el tablero con líneas aparte así: «TAREA: <título corto> || <pendiente | en curso | para revisar | hecho>». Repite el mismo título exacto para cambiar su estado. Pon «para revisar» lo que la persona debe comprobar y «hecho» solo lo terminado y comprobado. No repitas las tareas en el resto del texto.`;
 
 const makeTools = (emit: Emit) => createSdkMcpServer({
   name: "excubia",
@@ -159,7 +162,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     try {
       await engine.prompt({
         key: cid,
-        text: msg.text,
+        text: withProject(msg.text, msg.project),
         folder: msg.folder,
         // «sonnet»/«opus» son de Claude; el resto es un modelo que el propio motor listó.
         model: msg.model && msg.model !== "sonnet" && msg.model !== "opus" ? msg.model : undefined,
@@ -201,7 +204,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
 
   try {
     for await (const m of query({
-      prompt: msg.text,
+      prompt: withProject(msg.text, msg.project),
       options: {
         cwd: msg.folder,
         resume: msg.sessionId,

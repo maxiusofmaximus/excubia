@@ -7,7 +7,7 @@ export interface ConversationInfo { id: string; title: string; folder: string; p
 
 // Las conversaciones, agrupadas por proyecto (carpeta), como los chats de ChatGPT. Cada ventana abre la
 // suya: elegir aquí no cambia lo que ve el móvil. `version` sube cuando la lista pudo cambiar.
-export function Conversations({ version, current, onOpen, onNew }: { version: number; current?: string; onOpen: (id: string) => void; onNew: () => void }) {
+export function Conversations({ version, current, onOpen, onNew, onProject, projectOf }: { version: number; current?: string; onOpen: (id: string) => void; onNew: () => void; onProject: (folder: string) => void; projectOf: (folder?: string) => { progress: number } | undefined }) {
   const [list, setList] = useState<ConversationInfo[]>([]);
   useEffect(() => {
     invoke<ConversationInfo[]>("conversations_list").then(setList).catch(() => undefined);
@@ -22,9 +22,17 @@ export function Conversations({ version, current, onOpen, onNew }: { version: nu
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
         {[...groups.entries()].map(([folder, convs]) => (
           <div key={folder}>
-            <p className="flex items-center gap-1.5 px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground" title={folder}>
-              <FolderGit2 className="size-3.5" /> <span className="truncate">{convs[0].project}</span>
-            </p>
+            {projectOf(folder) ? (
+              <button onClick={() => onProject(folder)} title={`Proyecto: objetivo y tablero (${folder})`}
+                className="flex w-full items-center gap-1.5 px-3 pb-1 text-left text-xs font-semibold uppercase tracking-wide text-foreground hover:underline">
+                <FolderGit2 className="size-3.5" /> <span className="flex-1 truncate">{convs[0].project}</span>
+                <span className="font-mono normal-case text-muted-foreground">{projectOf(folder)!.progress}%</span>
+              </button>
+            ) : (
+              <p className="flex items-center gap-1.5 px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground" title={folder}>
+                <FolderGit2 className="size-3.5" /> <span className="truncate">{convs[0].project}</span>
+              </p>
+            )}
             {convs.map((c) => (
               <button key={c.id} onClick={() => onOpen(c.id)} title={c.title}
                 className={cn("flex w-full items-start gap-2 px-3 py-1.5 text-left text-sm", c.id === current ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}>

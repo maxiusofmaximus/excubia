@@ -305,6 +305,24 @@ pub fn last_folder(state: State<'_, AgentState>) -> Option<String> {
     state.last_folder.get().and_then(|p| std::fs::read_to_string(p).ok()).map(|f| f.trim().to_owned()).filter(|f| !f.is_empty())
 }
 
+/// Los proyectos con su objetivo, tablero y avance.
+#[tauri::command]
+pub fn projects_list(state: State<'_, AgentState>) -> Result<Vec<Value>, String> {
+    Ok(hub(&state)?.projects())
+}
+
+/// Convertir una conversación en proyecto, con el objetivo en palabras de la persona.
+#[tauri::command]
+pub fn project_create(state: State<'_, AgentState>, conversation_id: String, goal: Option<String>) -> Result<(), String> {
+    hub(&state)?.make_project(&conversation_id, goal.as_deref(), "escritorio").map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Cambiar el objetivo de un proyecto.
+#[tauri::command]
+pub fn project_goal(state: State<'_, AgentState>, folder: String, goal: String) -> Result<(), String> {
+    hub(&state)?.set_goal(&folder, &goal).map_err(|e| e.to_string())
+}
+
 /// Responder una decisión pendiente de una conversación.
 #[tauri::command]
 pub fn decision_answer(state: State<'_, AgentState>, conversation_id: String, id: String, text: String) -> Result<(), String> {

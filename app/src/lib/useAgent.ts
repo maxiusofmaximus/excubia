@@ -30,8 +30,8 @@ export function useAgent() {
       const ev = e.payload;
       const cid = ev.conversationId;
       if (cid === undefined || cid === current.current) dispatch(ev);
-      if (cid !== undefined && ["user", "done", "exited", "decision", "decision_answered", "approval_request", "conversation"].includes(ev.type)) setListVersion((v) => v + 1);
-      if ((ev.type as string) === "conversation") setListVersion((v) => v + 1);
+      if (cid !== undefined && ["user", "done", "exited", "decision", "decision_answered", "approval_request", "conversation", "task"].includes(ev.type)) setListVersion((v) => v + 1);
+      if (["conversation", "project"].includes(ev.type as string)) setListVersion((v) => v + 1);
     });
     void send({ type: "list_grants" }).catch(() => undefined);
     return () => void off.then((f) => f());

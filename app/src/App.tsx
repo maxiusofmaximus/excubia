@@ -18,6 +18,8 @@ import { FileViewer } from "@/components/FileViewer";
 import { ModeLabel } from "@/components/PermissionSwitch";
 import { ConnectClaude } from "@/components/ConnectClaude";
 import { useAgent } from "@/lib/useAgent";
+import { useProjects } from "@/lib/useProjects";
+import { MakeProject, ProjectBoard } from "@/components/ProjectBoard";
 import { DEMO_FOLDER } from "@/lib/demo";
 
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -25,6 +27,11 @@ const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 export default function App() {
   const { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, grant, revoke, addNever, removeNever } = useAgent();
   const [screen, setScreen] = useState<Screen>("chat");
+  const [bump, setBump] = useState(0);
+  const { of: projectOf } = useProjects(listVersion + bump);
+  /** Carpeta del proyecto que se está mirando (pantalla «project»). */
+  const [projectFolder, setProjectFolder] = useState<string | undefined>();
+  const [converting, setConverting] = useState(false);
   /** Decisiones que la persona dejó para después (van al final de la cola). */
   const [later, setLater] = useState<string[]>([]);
   const [picked, setFolder] = useState(import.meta.env.DEV && location.search.includes("demo") ? DEMO_FOLDER : "");
@@ -60,28 +67,57 @@ export default function App() {
     if (lastText && folder) void prompt(lastText, folder);
   };
   const empty = session.thread.length === 0;
+  const project = projectOf(folder);
+  const viewed = projectOf(projectFolder);
+  const openConversation = (id: string) => {
+    void open(id);
+    setConverting(false);
+    setScreen("chat");
+  };
+  const firstMessage = session.thread.find((e) => e.kind === "user")?.text ?? "";
 
   return (
     <div className="flex h-screen bg-background text-foreground">
-      <Nav screen={screen} onSelect={setScreen} counts={{ approvals: session.approvals.length, alerts: session.problems.length }} version={listVersion} current={conversationId} onOpen={(id) => void open(id)} onNew={startNew} />
+      <Nav screen={screen} onSelect={setScreen} counts={{ approvals: session.approvals.length, alerts: session.problems.length }} version={listVersion} current={conversationId} onOpen={(id) => { void open(id); setConverting(false); }} onNew={() => { startNew(); setConverting(false); }}
+        onProject={(f) => { setProjectFolder(f); setScreen("project"); }} projectOf={projectOf} />
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="mx-6 mt-4 flex items-center gap-3">
           <div className="comic-slab flex flex-1 items-center gap-3 px-6 py-2.5" style={{ "--slab-bg": "var(--secondary)" } as React.CSSProperties}>
             <AlfredFace status={session.status} size={44} />
             <div className="min-w-0 flex-1">
               <p className="comic-title text-base leading-tight">Alfred</p>
-              <button onClick={() => void choose()} title={folder || "Elegir carpeta"}
-                className="flex max-w-full items-center gap-1.5 truncate font-mono text-xs text-muted-foreground hover:text-foreground">
-                <FolderOpen className="size-3.5 shrink-0" />
-                <span className="truncate">{folder ? base(folder) : "Sin carpeta: elige una"}</span>
-              </button>
+              {screen === "project" && viewed ? (
+                <p title={viewed.folder} className="flex items-center gap-1.5 truncate font-mono text-xs text-muted-foreground">
+                  <FolderOpen className="size-3.5 shrink-0" /> Proyecto · {base(viewed.folder)}
+                </p>
+              ) : (
+                <button onClick={() => void choose()} title={folder || "Elegir carpeta"}
+                  className="flex max-w-full items-center gap-1.5 truncate font-mono text-xs text-muted-foreground hover:text-foreground">
+                  <FolderOpen className="size-3.5 shrink-0" />
+                  <span className="truncate">{folder ? base(folder) : "Sin carpeta: elige una"}</span>
+                </button>
+              )}
             </div>
-            <StatusBadge status={session.status} />
+            {screen === "chat" && conversationId && (project ? (
+              <button onClick={() => { setProjectFolder(project.folder); setScreen("project"); }} title="Ver el proyecto: objetivo y tablero"
+                className="border px-3 py-1 text-xs font-semibold hover:bg-muted">Proyecto · {project.progress}%</button>
+            ) : (
+              <button onClick={() => setConverting(true)} disabled={busy} title="Darle objetivo y tablero a este trabajo"
+                className="border px-3 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-50">Convertir en proyecto</button>
+            ))}
+            {screen !== "project" && <StatusBadge status={session.status} />}
           </div>
 
         </header>
+        {screen === "chat" && converting && conversationId && (
+          <MakeProject conversationId={conversationId} firstMessage={firstMessage} onCancel={() => setConverting(false)}
+            onDone={() => { setConverting(false); setBump((b) => b + 1); }} />
+        )}
 
-        {screen === "chat" ? (
+        {screen === "project" && viewed ? (
+          <ProjectBoard key={viewed.folder} project={viewed} onOpen={openConversation} onChanged={() => setBump((b) => b + 1)}
+            onNew={() => { startNew(); setFolder(viewed.folder); setScreen("chat"); }} />
+        ) : screen === "chat" ? (
           <>
             <section className="app-backdrop flex-1 overflow-y-auto px-6 py-6">
               <div className="mx-auto max-w-3xl space-y-5">
@@ -175,6 +211,14 @@ export default function App() {
                 )}
               </div>
               <div className="flex items-center gap-2 px-2 pt-2">
+                {conversationId ? (
+                  <span title={folder} className="flex items-center gap-1 font-mono text-xs text-muted-foreground"><FolderOpen className="size-3.5" />{folder ? base(folder) : ""}</span>
+                ) : (
+                  <button onClick={() => void choose()} title={folder ? `Alfred trabajará en ${folder}. Pulsa para cambiarla.` : "Elegir carpeta"}
+                    className="flex items-center gap-1 border border-dashed px-2 py-0.5 font-mono text-xs hover:bg-muted">
+                    <FolderOpen className="size-3.5" />{folder ? `En ${base(folder)}` : "Elige carpeta"}
+                  </button>
+                )}
                 <ModelSwitch models={session.models} />
                 <button onClick={() => setScreen("settings")} title="Permisos de Alfred (Ajustes)"
                   className="ml-auto font-mono text-xs text-muted-foreground hover:text-foreground">

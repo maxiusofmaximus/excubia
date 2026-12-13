@@ -39,6 +39,34 @@ class HomeScreen extends StatelessWidget {
         child: Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1, color: Noche.muted)),
       );
 
+  /// Cabecera de un grupo: si la carpeta es un proyecto, su objetivo y avance (abre el tablero).
+  Widget _projectHeader(String name, String folder) {
+    final p = c.projectOf(folder);
+    if (p == null) return _section(name.toUpperCase());
+    return Padding(
+      padding: const EdgeInsets.only(top: 18, bottom: 8),
+      child: InkWell(
+        key: Key('proyecto-$name'),
+        onTap: () => c.viewProject(folder),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          color: Noche.surface,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text(name.toUpperCase(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1, color: Noche.text))),
+              Text('${p.progress}%', style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w800)),
+              const Icon(Icons.chevron_right, size: 18, color: Noche.muted),
+            ]),
+            const SizedBox(height: 4),
+            Text('«${p.goal}»', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Noche.muted)),
+            const SizedBox(height: 6),
+            LinearProgressIndicator(value: p.progress / 100, minHeight: 4, color: Noche.accent, backgroundColor: Noche.raised),
+          ]),
+        ),
+      ),
+    );
+  }
+
   Widget _tile(ConversationInfo x, {bool needsYou = false}) => Container(
         margin: const EdgeInsets.only(bottom: 8),
         decoration: BoxDecoration(color: Noche.raised, border: needsYou ? const Border(left: BorderSide(color: Noche.blocked, width: 3)) : null),
@@ -104,7 +132,10 @@ class HomeScreen extends StatelessWidget {
                   ]),
                   if (needsYou.isNotEmpty) ...[_section('TE NECESITA'), for (final x in needsYou) _tile(x, needsYou: true)],
                   if (running.isNotEmpty) ...[_section('EN MARCHA'), for (final x in running) _tile(x)],
-                  for (final e in byProject.entries) ...[_section(e.key.toUpperCase()), for (final x in e.value) _tile(x)],
+                  for (final e in byProject.entries) ...[
+                    _projectHeader(e.key, e.value.first.folder),
+                    for (final x in e.value) _tile(x),
+                  ],
                   if (c.list.isEmpty && c.link == Link.live)
                     const Padding(
                       padding: EdgeInsets.only(top: 48),

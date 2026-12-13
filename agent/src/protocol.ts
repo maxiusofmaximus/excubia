@@ -1,8 +1,21 @@
 // Mensajes entre el núcleo (Tauri) y este proceso: una línea JSON por mensaje, por stdin/stdout.
 import type { EngineError } from "./errors.ts";
 
+/** El proyecto de la carpeta: objetivo con las palabras de la persona y su tablero. */
+export interface ProjectContext {
+  goal: string;
+  tasks: { titulo: string; estado: string }[];
+}
+
+/** Lo que Alfred lee antes del mensaje cuando la carpeta es un proyecto. */
+export function withProject(text: string, p?: ProjectContext): string {
+  if (!p) return text;
+  const board = p.tasks.length ? p.tasks.map((t) => `- [${t.estado}] ${t.titulo}`).join("\n") : "(todavía sin tareas)";
+  return `[Excubia] Este trabajo es un proyecto con tablero. Objetivo, con las palabras de la persona: «${p.goal}».\nTablero actual:\n${board}\nMantén el tablero con líneas TAREA cuando cambie algo.\n\n${text}`;
+}
+
 export type Inbound =
-  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string }
+  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext }
   | { type: "approval"; id: string; allow: boolean; always?: boolean }
   | { type: "stop"; conversationId?: string }
   | { type: "list_grants" }
@@ -20,6 +33,7 @@ export type Outbound =
   | { type: "approval_request"; id: string; tool: string; summary: string; reason: string; canAlways: boolean; context?: string }
   | { type: "denied"; tool: string; summary: string; reason: string }
   | { type: "decision"; id: string; pregunta: string; opciones: string[] }
+  | { type: "task"; titulo: string; estado: "pendiente" | "en curso" | "para revisar" | "hecho" }
   | { type: "models"; engine: string; current?: string; options: Array<{ value: string; name: string }> }
   | { type: "grants"; grants: Array<{ folder: string; grantedAt: string; rules: string[]; never: string[] }> }
   | { type: "problem"; que: string; porque: string }

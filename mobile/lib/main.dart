@@ -6,6 +6,7 @@ import 'core/store.dart';
 import 'src/rust/frb_generated.dart';
 import 'ui/chat_screen.dart';
 import 'ui/home_screen.dart';
+import 'ui/project_screen.dart';
 import 'ui/pair_screen.dart';
 import 'ui/theme.dart';
 
@@ -55,9 +56,12 @@ class _ExcubiaAppState extends State<ExcubiaApp> {
             : ListenableBuilder(
                 listenable: _conversation!,
                 // La lista es el inicio; una conversación abierta (o una nueva) se ve encima.
-                builder: (_, _) => _conversation!.inChat
-                    ? ChatScreen(conversation: _conversation!, onUnpair: _forget)
-                    : HomeScreen(conversation: _conversation!, onUnpair: _forget),
+                // El tablero, encima de todo; si no, la conversación abierta; si no, la lista.
+                builder: (_, _) => _conversation!.viewingProject != null
+                    ? ProjectScreen(conversation: _conversation!)
+                    : _conversation!.inChat
+                        ? ChatScreen(conversation: _conversation!, onUnpair: _forget)
+                        : HomeScreen(conversation: _conversation!, onUnpair: _forget),
               ),
       );
 

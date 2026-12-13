@@ -112,6 +112,8 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/v1/conversations", get(conversations))
         .route("/v1/conversations/{id}", get(conversation))
         .route("/v1/conversations/{id}/stop", post(stop))
+        .route("/v1/conversations/{id}/project", post(make_project))
+        .route("/v1/projects", get(projects))
         .route("/v1/conversations/{id}/decisions/{decision}", post(decision))
         .route("/v1/conversations/{id}/decisions/{decision}/dismiss", post(dismiss_decision))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
@@ -371,6 +373,7 @@ fn hub_error(e: &HubError) -> Response {
         HubError::NotPending => refuse(StatusCode::CONFLICT, "already_answered"),
         HubError::Busy => refuse(StatusCode::CONFLICT, "busy"),
         HubError::AgentGone => refuse(StatusCode::SERVICE_UNAVAILABLE, "agent_gone"),
+        HubError::NoProject => refuse(StatusCode::NOT_FOUND, "no_project"),
     }
 }
 
@@ -408,6 +411,29 @@ async fn conversation(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<S
 async fn stop(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> Response {
     match state.hub.stop(Some(&id)) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => hub_error(&e),
+    }
+}
+
+/// Los proyectos con su objetivo, tablero y avance.
+async fn projects(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({ "projects": state.hub.projects() }))
+}
+
+#[derive(Deserialize, Default)]
+struct ProjectBody {
+    #[serde(default)]
+    goal: Option<String>,
+}
+
+/// Convertir una conversación en proyecto (objetivo opcional: si no, su primer mensaje).
+async fn make_project(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>, body: Bytes) -> Response {
+    let p = if body.is_empty() { ProjectBody::default() } else {
+        let Ok(p) = serde_json::from_slice::<ProjectBody>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
+        p
+    };
+    match state.hub.make_project(&id, p.goal.as_deref(), "movil") {
+        Ok(_) => StatusCode::ACCEPTED.into_response(),
         Err(e) => hub_error(&e),
     }
 }

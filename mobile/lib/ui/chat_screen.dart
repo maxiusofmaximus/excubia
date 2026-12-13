@@ -124,6 +124,10 @@ class _ChatScreenState extends State<ChatScreen> {
               ]),
             ),
             Text(_label[s.status]!, key: const Key('estado'), style: TextStyle(color: _color[s.status], fontWeight: FontWeight.w800)),
+            if (c.openId != null && c.projectOf(s.folder) != null)
+              IconButton(key: const Key('ver-proyecto'), onPressed: () => c.viewProject(c.projectOf(s.folder)!.folder), icon: const Icon(Icons.view_kanban_outlined), tooltip: 'Ver el proyecto')
+            else if (c.openId != null && s.status != Status.working && s.status != Status.blocked)
+              IconButton(key: const Key('convertir'), onPressed: () => _convert(s), icon: const Icon(Icons.rocket_launch_outlined), tooltip: 'Convertir en proyecto'),
             if (s.status == Status.working || s.status == Status.blocked)
               IconButton(
                 key: const Key('parar'),
@@ -134,6 +138,29 @@ class _ChatScreenState extends State<ChatScreen> {
           ]),
         ),
       );
+
+  /// Convertir en proyecto: el objetivo con tus palabras (de entrada, tu primer mensaje).
+  Future<void> _convert(Session s) async {
+    final first = s.thread.whereType<UserEntry>().firstOrNull?.text ?? '';
+    final ctl = TextEditingController(text: first);
+    final goal = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Noche.surface,
+        title: const Text('Convertir en proyecto'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('¿Qué quieres conseguir? Con tus palabras: Alfred lo usará como brújula y propondrá el tablero.', style: TextStyle(color: Noche.muted)),
+          const SizedBox(height: 12),
+          TextField(key: const Key('objetivo'), controller: ctl, maxLines: 4, minLines: 2),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(ctl.text.trim()), child: const Text('Crear proyecto')),
+        ],
+      ),
+    );
+    if (goal != null && goal.isNotEmpty) _toast(await c.makeProject(goal));
+  }
 
   static String? _base(String? p) => p?.split(RegExp(r'[\\/]')).where((x) => x.isNotEmpty).lastOrNull;
 
