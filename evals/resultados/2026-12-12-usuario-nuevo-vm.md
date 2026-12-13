@@ -16,3 +16,17 @@
 - **MEDIO:** la ventana (1200×780) era más alta que una pantalla de 768 y el cuadro de escribir quedaba cortado. **Arreglado:** 1100×700, con mínimo de 860×560.
 - **MEDIO:** el instalador tarda en aparecer; un usuario puede abrirlo varias veces, y dos copias a la vez chocan («Error abriendo archivo para escritura»). **Pendiente:** reducir el tamaño o avisar.
 - **Del entorno, no del producto:** la imagen de la VM a veces no se refresca, y PowerShell Direct solo funciona tras reiniciar la VM.
+
+## Segunda ronda (instalador de 45 MB, commits 93026e7 y 743079d)
+| Paso | Resultado |
+|---|---|
+| Abrir el instalador | 6,1 s la primera vez en el PC (antes 22,8 s): era la revisión de Windows Defender del archivo de 156 MB. |
+| Instalar con las opciones por defecto | Bien, en unos 6 minutos en la VM. |
+| Abrir Excubia | Se abre **sin el aviso de red de Windows**: el servidor del móvil ya no arranca si no hay móvil. |
+| Motor | Se descarga solo al abrir, con barra («Preparando el motor de Claude (solo la primera vez)… 71 %»), y se comprueba con su SHA-512. |
+| Elegir carpeta y enviar | Tarjeta de la carpeta (la primera vez tarda ~2 min en esta VM: primera ejecución del agente y del motor) → «FALLÓ», «El motor no tiene sesión iniciada. Pulsa "Conectar con Claude"…» y el panel con los dos pasos. |
+| «Iniciar sesión con mi cuenta de Claude» | 1.ª versión: fallaba (buscaba el motor en el instalador). Arreglado: se abre la consola del motor (`setup-token`) y el navegador. No se inició sesión: haría falta la cuenta del Master. |
+| Actualizar encima (instalador nuevo, `/S`) | Bien; se conserva la conversación. |
+
+**Arreglado en esta ronda:** el estado se quedaba en «Trabajando…» con el botón Parar tras descargar el motor; el botón de inicio de sesión.
+**Pendiente:** el primer arranque del agente y del motor tarda en una máquina lenta (Defender revisa 112 + 295 MB). Convendría decir «Preparando Alfred…» en vez de no mostrar nada.
