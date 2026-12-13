@@ -48,7 +48,8 @@ struct State {
     /// Conversaciones con un turno abierto.
     running: HashSet<String>,
     /// Tarjetas pendientes (sus ids son únicos en todo Excubia).
-    pending: HashSet<String>,
+    /// Tarjetas de permiso sin responder, con la conversación de cada una.
+    pending: HashMap<String, Option<String>>,
     /// Sesión del motor por conversación, para continuarla.
     sessions: HashMap<String, String>,
     grants: Option<Value>,
@@ -262,12 +263,13 @@ impl Hub {
     pub fn publish(&self, event: Value) {
         let k = kind(&event).map(str::to_owned);
         let cid = event.get("conversationId").and_then(Value::as_str).map(str::to_owned);
+        let mut expired = Vec::new();
         {
             let mut s = self.lock();
             match k.as_deref() {
                 Some("approval_request") => {
                     if let Some(id) = event.get("id").and_then(Value::as_str) {
-                        s.pending.insert(id.to_owned());
+                        s.pending.insert(id.to_owned(), cid.clone());
                     }
                 }
                 Some("session") => {
@@ -295,6 +297,11 @@ impl Hub {
             if matches!(k.as_deref(), Some("done") | Some("exited")) {
                 if let Some(c) = &cid {
                     s.running.remove(c);
+                    // El turno acabó: una tarjeta que nadie respondió ya no detiene nada (el motor siguió sin ella).
+                    expired = s.pending.iter().filter(|(_, owner)| owner.as_deref() == Some(c.as_str())).map(|(id, _)| id.clone()).collect();
+                    for id in &expired {
+                        s.pending.remove(id);
+                    }
                 } else {
                     // El agente se cerró: ningún turno sigue abierto ni ninguna tarjeta vale.
                     s.running.clear();
@@ -308,6 +315,9 @@ impl Hub {
             }
         }
         let _ = self.events.send(event);
+        for id in expired {
+            self.publish(json!({ "type": "approval_answered", "id": id, "allow": false, "origin": "caducada", "conversationId": cid }));
+        }
     }
 
     /// Lo que todo dispositivo necesita al conectarse (las carpetas concedidas) y el canal en directo. Cada
@@ -428,7 +438,7 @@ impl Hub {
 
     /// Responder una tarjeta. Solo vale la primera respuesta.
     pub fn answer(&self, id: &str, allow: bool, always: bool, origin: &str) -> Result<(), HubError> {
-        if !self.lock().pending.remove(id) {
+        if self.lock().pending.remove(id).is_none() {
             return Err(HubError::NotPending);
         }
         self.inbound
@@ -484,7 +494,7 @@ impl Hub {
                 let history = self.history(&id).unwrap_or_default();
                 let decisions = pending_decisions(&history);
                 // Tarjetas de permiso que esperan en esta conversación (Alfred está parado hasta que respondas).
-                let approvals = history.iter().filter(|e| kind(e) == Some("approval_request") && e.get("id").and_then(Value::as_str).is_some_and(|id| cards.contains(id))).count();
+                let approvals = history.iter().filter(|e| kind(e) == Some("approval_request") && e.get("id").and_then(Value::as_str).is_some_and(|id| cards.contains_key(id))).count();
                 let last = history.iter().rev().find(|e| kind(e) == Some("text")).and_then(|e| e.get("text")).and_then(Value::as_str).map(|t| t.chars().take(140).collect::<String>());
                 let updated = self
                     .file(&id)
@@ -757,6 +767,11 @@ mod tests {
         assert_eq!(hub.conversations()[0]["approvals"], 0);
         hub.publish(json!({ "type": "approval_request", "id": "a9", "tool": "Bash", "conversationId": cid }));
         assert_eq!(hub.conversations()[0]["approvals"], 1);
+        // Si el turno acaba sin respuesta, la tarjeta caduca en todos los dispositivos.
+        hub.publish(json!({ "type": "done", "conversationId": cid }));
+        assert_eq!(hub.conversations()[0]["approvals"], 0);
+        assert_eq!(hub.history(&cid).unwrap().last().unwrap()["origin"], "caducada");
+        assert!(matches!(hub.answer("a9", true, false, "escritorio"), Err(HubError::NotPending)));
         let p = &hub.projects()[0];
         assert_eq!(p["tasks"].as_array().unwrap().len(), 2);
         assert_eq!(p["progress"], 50);

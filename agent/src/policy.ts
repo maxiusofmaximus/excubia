@@ -20,7 +20,8 @@ export interface PolicyOptions {
 
 const READ_TOOLS = new Set(["Read", "Glob", "Grep", "LS"]);
 const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
-const FREE_TOOLS = new Set(["TodoWrite", "Skill", "Task", "Agent", "WebFetch", "WebSearch", "mcp__excubia__problema_avisar"]);
+// ToolSearch solo carga la descripción de otra herramienta (problema_avisar llega así); usar esa ya pasa por las reglas.
+const FREE_TOOLS = new Set(["TodoWrite", "ToolSearch", "Skill", "Task", "Agent", "WebFetch", "WebSearch", "mcp__excubia__problema_avisar"]);
 
 type Rule = [id: string, pattern: RegExp, reason: string];
 

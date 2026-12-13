@@ -104,6 +104,7 @@ describe("«Solo lo importante» además pregunta por cambios del PC", () => {
     expect(decide("Bash", { command: "cp a.js C:/Users/yo/Desktop/" }, folder, free)).toEqual({ kind: "allow" });
     expect(decide("mcp__otro__enviar_correo", {}, folder, free)).toEqual({ kind: "allow" });
     expect(decide("mcp__otro__enviar_correo", {}, folder, careful).kind).toBe("ask");
+    expect(decide("ToolSearch", { query: "select:mcp__excubia__problema_avisar" }, folder, careful)).toEqual({ kind: "allow" });
   });
 });
 

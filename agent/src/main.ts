@@ -210,7 +210,8 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
         resume: msg.sessionId,
         abortController: ctl,
         canUseTool,
-        hooks: { PreToolUse: [{ hooks: [gate] }] },
+        // Sin timeout el motor da el gancho por caído a los 60 s y sigue sin la herramienta, aunque la tarjeta espere a la persona.
+        hooks: { PreToolUse: [{ hooks: [gate], timeout: 24 * 60 * 60 }] },
         settingSources: settingSources(),
         // Los commits y PR que haga Alfred van sin firma de IA (regla del Master para sus repos).
         settings: { attribution: false },
