@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/client.dart';
 import '../core/controller.dart';
+import 'decision_card.dart';
 import 'theme.dart';
 
 /// Inicio del móvil: lo que te necesita primero, lo que está en marcha y las conversaciones por proyecto.
@@ -75,7 +76,7 @@ class HomeScreen extends StatelessWidget {
           onTap: () => c.open(x.id),
           title: Text(x.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(
-            needsYou ? '${x.project} · ${x.pending} ${x.pending == 1 ? 'decisión' : 'decisiones'}' : (x.last ?? x.project),
+            needsYou ? '${x.project} · Alfred espera tu permiso' : (x.last ?? x.project),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12, color: Noche.muted),
@@ -96,8 +97,11 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: c,
         builder: (context, _) {
-          final needsYou = c.list.where((x) => x.pending > 0).toList();
-          final running = c.list.where((x) => x.running && x.pending == 0).toList();
+          // Te necesita: los permisos que esperan y, de una en una, las decisiones de todas las conversaciones.
+          final waiting = c.list.where((x) => x.approvals > 0).toList();
+          final all = [for (final x in c.list) for (final d in x.decisions) (d: d, conv: x)];
+          final queue = [...all.where((e) => !c.later.contains(e.d.id)), ...all.where((e) => c.later.contains(e.d.id))];
+          final running = c.list.where((x) => x.running && x.approvals == 0).toList();
           final byProject = <String, List<ConversationInfo>>{};
           for (final x in c.list) {
             byProject.putIfAbsent(x.project, () => []).add(x);
@@ -130,7 +134,22 @@ class HomeScreen extends StatelessWidget {
                       ],
                     ),
                   ]),
-                  if (needsYou.isNotEmpty) ...[_section('TE NECESITA'), for (final x in needsYou) _tile(x, needsYou: true)],
+                  if (waiting.isNotEmpty || queue.isNotEmpty) ...[
+                    _section('TE NECESITA · ${waiting.length + queue.length}'),
+                    for (final x in waiting) _tile(x, needsYou: true),
+                    if (queue.isNotEmpty)
+                      DecisionCard(
+                        key: Key('cola-${queue.first.d.id}'),
+                        decision: queue.first.d,
+                        total: queue.length,
+                        where: '${queue.first.conv.project} · ${queue.first.conv.title}',
+                        onOpen: () => c.open(queue.first.conv.id),
+                        onAnswer: (t) => c.decide(queue.first.d.id, t, conversationId: queue.first.conv.id),
+                        onDismiss: () => c.dismiss(queue.first.d.id, conversationId: queue.first.conv.id),
+                        onLater: () => c.postpone(queue.first.d.id),
+                        onError: (m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m))),
+                      ),
+                  ],
                   if (running.isNotEmpty) ...[_section('EN MARCHA'), for (final x in running) _tile(x)],
                   for (final e in byProject.entries) ...[
                     _projectHeader(e.key, e.value.first.folder),

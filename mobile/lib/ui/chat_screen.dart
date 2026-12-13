@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/controller.dart';
 import '../core/session.dart';
+import 'decision_card.dart';
 import 'theme.dart';
 
 const _face = {
@@ -170,59 +171,18 @@ class _ChatScreenState extends State<ChatScreen> {
     if (queue.isNotEmpty) yield _decision(queue.first, queue.length);
   }
 
-  /// Una decisión pendiente del proyecto: opciones o respuesta libre.
-  Widget _decision(Decision d, int total) {
-    final text = TextEditingController();
-    Future<void> send(String v) async {
-      if (v.trim().isEmpty) return;
-      FocusScope.of(context).unfocus();
-      final err = await c.decide(d.id, v.trim());
-      if (err != null) _toast(err);
-    }
-
-    return Padding(
-      key: Key('decision-${d.id}'),
-      padding: const EdgeInsets.only(top: 14),
-      child: Container(
-        decoration: BoxDecoration(color: Noche.surface, border: Border.all(color: Noche.text, width: 2)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Noche.text, width: 2))),
-            child: Row(children: [
-              const Expanded(child: Text('TU DECISIÓN', style: TextStyle(fontWeight: FontWeight.w900))),
-              if (total > 1) Text('1 de $total', key: const Key('decision-cuenta'), style: const TextStyle(fontFamily: 'monospace', fontSize: 12, color: Noche.muted)),
-            ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(d.pregunta, style: const TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 10),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final o in d.opciones) OutlinedButton(onPressed: () => send(o), child: Text(o)),
-              ]),
-              TextField(
-                controller: text,
-                decoration: InputDecoration(hintText: d.opciones.isEmpty ? 'Tu respuesta' : '…o responde con tus palabras'),
-                onSubmitted: send,
-              ),
-              Row(children: [
-                if (total > 1) TextButton(onPressed: () => c.postpone(d.id), child: const Text('Después')),
-                TextButton(
-                  onPressed: () async {
-                    final err = await c.dismiss(d.id);
-                    if (err != null) _toast(err);
-                  },
-                  child: const Text('Descartar'),
-                ),
-              ]),
-            ]),
-          ),
-        ]),
-      ),
-    );
-  }
+  Widget _decision(Decision d, int total) => Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: DecisionCard(
+          key: Key('tarjeta-${d.id}'),
+          decision: d,
+          total: total,
+          onAnswer: (t) => c.decide(d.id, t),
+          onDismiss: () => c.dismiss(d.id),
+          onLater: () => c.postpone(d.id),
+          onError: _toast,
+        ),
+      );
 
   Widget _linkBanner() => Material(
         color: Noche.surface,

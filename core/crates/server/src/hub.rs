@@ -474,15 +474,17 @@ impl Hub {
 
     /// Todas las conversaciones, la más reciente primero, con lo que espera a la persona.
     pub fn conversations(&self) -> Vec<Value> {
-        let (metas, running) = {
+        let (metas, running, cards) = {
             let s = self.lock();
-            (s.conversations.clone(), s.running.clone())
+            (s.conversations.clone(), s.running.clone(), s.pending.clone())
         };
         let mut out: Vec<Value> = metas
             .into_iter()
             .map(|(id, m)| {
                 let history = self.history(&id).unwrap_or_default();
                 let decisions = pending_decisions(&history);
+                // Tarjetas de permiso que esperan en esta conversación (Alfred está parado hasta que respondas).
+                let approvals = history.iter().filter(|e| kind(e) == Some("approval_request") && e.get("id").and_then(Value::as_str).is_some_and(|id| cards.contains(id))).count();
                 let last = history.iter().rev().find(|e| kind(e) == Some("text")).and_then(|e| e.get("text")).and_then(Value::as_str).map(|t| t.chars().take(140).collect::<String>());
                 let updated = self
                     .file(&id)
@@ -497,6 +499,7 @@ impl Hub {
                     "project": base(&m.folder),
                     "running": running.contains(&id),
                     "pending": decisions.len(),
+                    "approvals": approvals,
                     "decisions": decisions,
                     "last": last,
                     "updated": updated,
@@ -751,6 +754,9 @@ mod tests {
         hub.publish(json!({ "type": "task", "titulo": "Pagos", "estado": "pendiente", "conversationId": cid }));
         hub.publish(json!({ "type": "task", "titulo": "catálogo", "estado": "hecho", "conversationId": cid }));
         hub.publish(json!({ "type": "decision", "id": "d1", "pregunta": "¿Stripe o PayPal?", "opciones": [], "conversationId": cid }));
+        assert_eq!(hub.conversations()[0]["approvals"], 0);
+        hub.publish(json!({ "type": "approval_request", "id": "a9", "tool": "Bash", "conversationId": cid }));
+        assert_eq!(hub.conversations()[0]["approvals"], 1);
         let p = &hub.projects()[0];
         assert_eq!(p["tasks"].as_array().unwrap().len(), 2);
         assert_eq!(p["progress"], 50);

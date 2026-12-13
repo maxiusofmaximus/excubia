@@ -180,22 +180,24 @@ class Conversation extends ChangeNotifier {
     }
   }
 
-  Future<String?> decide(String id, String text) async {
-    final cid = openId;
+  Future<String?> decide(String id, String text, {String? conversationId}) async {
+    final cid = conversationId ?? openId;
     if (cid == null) return 'Abre la conversación primero.';
     try {
       final ok = await client.decide(cid, id, text);
+      unawaited(refreshList());
       return ok ? null : 'Esa decisión ya estaba respondida.';
     } on Object catch (e) {
       return e.toString();
     }
   }
 
-  Future<String?> dismiss(String id) async {
-    final cid = openId;
+  Future<String?> dismiss(String id, {String? conversationId}) async {
+    final cid = conversationId ?? openId;
     if (cid == null) return 'Abre la conversación primero.';
     try {
       final ok = await client.dismiss(cid, id);
+      unawaited(refreshList());
       return ok ? null : 'Esa decisión ya no estaba pendiente.';
     } on Object catch (e) {
       return e.toString();

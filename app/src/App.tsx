@@ -19,6 +19,8 @@ import { ModeLabel } from "@/components/PermissionSwitch";
 import { ConnectClaude } from "@/components/ConnectClaude";
 import { useAgent } from "@/lib/useAgent";
 import { useProjects } from "@/lib/useProjects";
+import { useConversations } from "@/lib/useConversations";
+import { Home } from "@/components/Home";
 import { MakeProject, ProjectBoard } from "@/components/ProjectBoard";
 import { DEMO_FOLDER } from "@/lib/demo";
 
@@ -26,9 +28,11 @@ const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 export default function App() {
   const { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, grant, revoke, addNever, removeNever } = useAgent();
-  const [screen, setScreen] = useState<Screen>("chat");
+  // Se abre en el inicio: lo que te necesita y cómo van los proyectos.
+  const [screen, setScreen] = useState<Screen>("home");
   const [bump, setBump] = useState(0);
-  const { of: projectOf } = useProjects(listVersion + bump);
+  const { projects, of: projectOf } = useProjects(listVersion + bump);
+  const { list: conversations, needsYou } = useConversations(listVersion + bump);
   /** Carpeta del proyecto que se está mirando (pantalla «project»). */
   const [projectFolder, setProjectFolder] = useState<string | undefined>();
   const [converting, setConverting] = useState(false);
@@ -78,7 +82,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen bg-background text-foreground">
-      <Nav screen={screen} onSelect={setScreen} counts={{ approvals: session.approvals.length, alerts: session.problems.length }} version={listVersion} current={conversationId} onOpen={(id) => { void open(id); setConverting(false); }} onNew={() => { startNew(); setConverting(false); }}
+      <Nav screen={screen} onSelect={setScreen} counts={{ home: needsYou }} version={listVersion} current={conversationId} onOpen={(id) => { void open(id); setConverting(false); }} onNew={() => { startNew(); setConverting(false); }}
         onProject={(f) => { setProjectFolder(f); setScreen("project"); }} projectOf={projectOf} />
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="mx-6 mt-4 flex items-center gap-3">
@@ -86,7 +90,9 @@ export default function App() {
             <AlfredFace status={session.status} size={44} />
             <div className="min-w-0 flex-1">
               <p className="comic-title text-base leading-tight">Alfred</p>
-              {screen === "project" && viewed ? (
+              {screen === "home" ? (
+                <p className="font-mono text-xs text-muted-foreground">{needsYou > 0 ? `Inicio · ${needsYou} ${needsYou === 1 ? "cosa te necesita" : "cosas te necesitan"}` : "Inicio · nada pendiente"}</p>
+              ) : screen === "project" && viewed ? (
                 <p title={viewed.folder} className="flex items-center gap-1.5 truncate font-mono text-xs text-muted-foreground">
                   <FolderOpen className="size-3.5 shrink-0" /> Proyecto · {base(viewed.folder)}
                 </p>
@@ -105,7 +111,7 @@ export default function App() {
               <button onClick={() => setConverting(true)} disabled={busy} title="Darle objetivo y tablero a este trabajo"
                 className="border px-3 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-50">Convertir en proyecto</button>
             ))}
-            {screen !== "project" && <StatusBadge status={session.status} />}
+            {screen === "chat" && <StatusBadge status={session.status} />}
           </div>
 
         </header>
@@ -114,7 +120,11 @@ export default function App() {
             onDone={() => { setConverting(false); setBump((b) => b + 1); }} />
         )}
 
-        {screen === "project" && viewed ? (
+        {screen === "home" ? (
+          <Home conversations={conversations} projects={projects} onOpen={openConversation} onOpenFile={setViewing}
+            onProject={(f) => { setProjectFolder(f); setScreen("project"); }}
+            onNew={() => { startNew(); setScreen("chat"); }} onChanged={() => setBump((b) => b + 1)} />
+        ) : screen === "project" && viewed ? (
           <ProjectBoard key={viewed.folder} project={viewed} onOpen={openConversation} onChanged={() => setBump((b) => b + 1)}
             onNew={() => { startNew(); setFolder(viewed.folder); setScreen("chat"); }} />
         ) : screen === "chat" ? (

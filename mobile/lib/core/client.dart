@@ -7,6 +7,7 @@ import 'package:excubia_movil/src/rust/api/stream.dart' as stream;
 
 import 'pake_pairing.dart';
 import 'pinned_client.dart';
+import 'session.dart';
 import 'store.dart';
 
 class ClientException implements Exception {
@@ -86,7 +87,7 @@ class ProjectInfo {
 
 /// Una conversación del PC en la lista (como los chats), con su proyecto (carpeta).
 class ConversationInfo {
-  const ConversationInfo({required this.id, required this.title, required this.folder, required this.project, required this.pending, required this.running, this.last});
+  const ConversationInfo({required this.id, required this.title, required this.folder, required this.project, required this.pending, required this.running, this.last, this.approvals = 0, this.decisions = const []});
   factory ConversationInfo.fromJson(Map<String, dynamic> j) => ConversationInfo(
         id: j['id'] as String? ?? '',
         title: j['title'] as String? ?? '',
@@ -95,6 +96,11 @@ class ConversationInfo {
         pending: (j['pending'] as num?)?.toInt() ?? 0,
         running: j['running'] == true,
         last: j['last'] as String?,
+        approvals: (j['approvals'] as num?)?.toInt() ?? 0,
+        decisions: [
+          for (final d in (j['decisions'] as List? ?? const []).whereType<Map<String, dynamic>>())
+            Decision(d['id'] as String? ?? '', d['pregunta'] as String? ?? '', (d['opciones'] as List? ?? const []).whereType<String>().toList()),
+        ],
       );
   final String id;
   final String title;
@@ -103,6 +109,10 @@ class ConversationInfo {
   final int pending;
   final bool running;
   final String? last;
+
+  /// Tarjetas de permiso que esperan en esta conversación.
+  final int approvals;
+  final List<Decision> decisions;
 }
 
 /// Peticiones firmadas al PC emparejado.
