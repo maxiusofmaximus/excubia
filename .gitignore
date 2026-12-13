@@ -3,3 +3,8 @@ dist/
 target/
 *.log
 .env*
+
+# Firma del APK (nunca en git)
+keystore.properties
+keystores/
+*.jks

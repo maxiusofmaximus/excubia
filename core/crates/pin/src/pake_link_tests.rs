@@ -167,7 +167,7 @@ fn a_link_expires_at_its_expiry_and_parsing_does_not_check() {
 #[test]
 fn a_v3_link_carries_the_host_addresses() {
     let mut link = sample();
-    link.addresses = vec!["192.168.1.20:8443".parse().expect("lan"), "100.86.64.51:8443".parse().expect("tailnet")];
+    link.addresses = vec!["192.168.1.20:8443".parse().expect("lan"), "100.64.0.10:8443".parse().expect("tailnet")];
     let uri = link.to_uri();
     assert!(uri.starts_with("excubia://pair?v=3&"), "{uri}");
     assert_eq!(PakeLink::parse(&uri).expect("parse"), link);

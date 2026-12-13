@@ -52,9 +52,9 @@ fn an_address_in_a_v2_link_or_a_backup_pin_is_refused_without_echoing_the_code()
 
 #[test]
 fn a_v3_link_gives_the_addresses_to_dart() {
-    let v3 = uri().replace("v=2", "v=3") + "&a=192.168.1.20:8543&a=100.86.64.51:8543";
+    let v3 = uri().replace("v=2", "v=3") + "&a=192.168.1.20:8543&a=100.64.0.10:8543";
     let link = parse_pake_link(v3).link.expect("v3");
-    assert_eq!(link.addresses, ["192.168.1.20:8543", "100.86.64.51:8543"]);
+    assert_eq!(link.addresses, ["192.168.1.20:8543", "100.64.0.10:8543"]);
 }
 
 #[test]
