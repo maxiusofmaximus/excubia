@@ -3,6 +3,8 @@
 //! piden la ventana o el móvil. La primera respuesta a una tarjeta es la que vale.
 
 use std::collections::HashSet;
+use std::io::Write as _;
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{json, Value};
@@ -34,6 +36,13 @@ pub struct Hub {
     events: broadcast::Sender<Value>,
     inbound: mpsc::UnboundedSender<Value>,
     state: Mutex<State>,
+    /// Dónde se guarda la conversación (una línea JSON por evento) para no perderla al reiniciar.
+    store: Option<PathBuf>,
+}
+
+/// Eventos que no forman parte de la conversación: ni se guardan ni se repiten a quien llega tarde.
+fn is_noise(kind: Option<&str>) -> bool {
+    matches!(kind, Some("ready") | Some("grants") | Some("device_paired") | Some("context"))
 }
 
 impl Hub {
@@ -41,7 +50,49 @@ impl Hub {
     pub fn new() -> (Self, mpsc::UnboundedReceiver<Value>) {
         let (events, _) = broadcast::channel(256);
         let (inbound, rx) = mpsc::unbounded_channel();
-        (Self { events, inbound, state: Mutex::default() }, rx)
+        (Self { events, inbound, state: Mutex::default(), store: None }, rx)
+    }
+
+    /// Como `new`, pero guarda la conversación en `path` y la recupera al arrancar.
+    pub fn with_store(path: PathBuf) -> (Self, mpsc::UnboundedReceiver<Value>) {
+        let (mut hub, rx) = Self::new();
+        {
+            let mut s = hub.lock();
+            for line in std::fs::read_to_string(&path).unwrap_or_default().lines() {
+                let Ok(event) = serde_json::from_str::<Value>(line) else { continue };
+                match event.get("type").and_then(Value::as_str) {
+                    Some("user") => {
+                        if let Some(f) = event.get("folder").and_then(Value::as_str) {
+                            s.folder = Some(f.to_owned());
+                        }
+                    }
+                    Some("session") => s.session_id = event.get("sessionId").and_then(Value::as_str).map(str::to_owned),
+                    _ => {}
+                }
+                s.history.push(event);
+            }
+            // Si Excubia se cerró a medias, las tarjetas de entonces ya no valen: se cierra ese turno.
+            let last = s.history.last().and_then(|e| e.get("type")).and_then(Value::as_str);
+            if !matches!(last, None | Some("done") | Some("exited") | Some("engine_error")) {
+                s.history.push(json!({ "type": "exited" }));
+            }
+        }
+        hub.store = Some(path);
+        (hub, rx)
+    }
+
+    fn save(&self, event: &Value) {
+        if let Some(path) = &self.store {
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(f, "{event}");
+            }
+        }
+    }
+
+    fn clear_store(&self) {
+        if let Some(path) = &self.store {
+            let _ = std::fs::write(path, "");
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -62,12 +113,14 @@ impl Hub {
                 Some("done") | Some("exited") => s.pending.clear(),
                 _ => {}
             }
-            if event.get("type").and_then(Value::as_str) == Some("grants") {
+            let kind = event.get("type").and_then(Value::as_str);
+            if kind == Some("grants") {
                 s.grants = Some(event.clone());
-            } else {
+            } else if !is_noise(kind) {
                 s.history.push(event.clone());
                 let over = s.history.len().saturating_sub(HISTORY_LIMIT);
                 s.history.drain(..over);
+                self.save(&event);
             }
         }
         let _ = self.events.send(event);
@@ -123,6 +176,7 @@ impl Hub {
             if s.folder.as_deref() != Some(folder.as_str()) {
                 s.session_id = None;
                 s.history.clear();
+                self.clear_store();
             }
             s.folder = Some(folder.clone());
             (folder, s.session_id.clone(), s.model.clone())
@@ -159,6 +213,45 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp_store(name: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("excubia-hub-{name}-{}.jsonl", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        p
+    }
+
+    #[test]
+    fn the_conversation_survives_a_restart() {
+        let path = temp_store("restart");
+        {
+            let (hub, _rx) = Hub::with_store(path.clone());
+            hub.prompt("hola", Some("D:\\a"), "movil").unwrap();
+            hub.publish(json!({ "type": "session", "sessionId": "s1" }));
+            hub.publish(json!({ "type": "text", "text": "Voy" }));
+            hub.publish(json!({ "type": "done" }));
+        }
+        let (hub, mut rx) = Hub::with_store(path.clone());
+        let kinds: Vec<String> = hub.subscribe().0.iter().map(|e| e["type"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(kinds, ["context", "user", "session", "text", "done"]);
+        hub.prompt("sigue", None, "movil").unwrap();
+        let msg = rx.try_recv().unwrap();
+        assert_eq!((msg["folder"].as_str(), msg["sessionId"].as_str()), (Some("D:\\a"), Some("s1")));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_turn_cut_by_closing_excubia_is_closed_on_restart() {
+        let path = temp_store("cut");
+        {
+            let (hub, _rx) = Hub::with_store(path.clone());
+            hub.prompt("sube", Some("D:\\a"), "movil").unwrap();
+            hub.publish(json!({ "type": "approval_request", "id": "a1" }));
+        }
+        let (hub, _rx) = Hub::with_store(path.clone());
+        assert_eq!(hub.subscribe().0.last().unwrap()["type"], json!("exited"));
+        assert_eq!(hub.answer("a1", true, false, "movil"), Err(HubError::NotPending));
+        let _ = std::fs::remove_file(path);
+    }
 
     #[test]
     fn the_first_answer_wins() {

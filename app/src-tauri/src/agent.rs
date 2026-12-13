@@ -61,7 +61,8 @@ fn spawn_agent(data_dir: &Path, hub: Arc<Hub>) -> Result<(Child, ChildStdin), St
 /// Arranca hub, servidor y los dos repartidores. Se llama una vez, al iniciar la app.
 pub fn setup(app: &AppHandle) -> Result<(), String> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let (hub, mut to_agent) = Hub::new();
+    std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    let (hub, mut to_agent) = Hub::with_store(data_dir.join("conversacion.jsonl"));
     let hub = Arc::new(hub);
     let state = app.state::<AgentState>();
     let _ = state.hub.set(hub.clone());
