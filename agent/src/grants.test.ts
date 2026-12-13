@@ -51,3 +51,20 @@ describe("GrantStore: carpetas concedidas y reglas «permitir siempre»", () => 
     expect(s.isGranted(work.toUpperCase())).toBe(process.platform === "win32");
   });
 });
+
+describe("GrantStore: reglas «Nunca»", () => {
+  it("se guardan por carpeta, se recuerdan y se quitan", () => {
+    const data = tmp();
+    const work = tmp();
+    const sub = path.join(work, "src");
+    mkdirSync(sub);
+    const s = new GrantStore(data);
+    s.grant(work);
+    s.addNever(work, "C:\\Users\\yo\\Downloads\\*.sql.gz");
+    s.addNever(work, "C:\\Users\\yo\\Downloads\\*.sql.gz");
+    expect(new GrantStore(data).never(sub)).toEqual(["C:\\Users\\yo\\Downloads\\*.sql.gz"]);
+    expect(s.list()[0].never).toHaveLength(1);
+    s.removeNever(work, "C:\\Users\\yo\\Downloads\\*.sql.gz");
+    expect(new GrantStore(data).never(work)).toEqual([]);
+  });
+});

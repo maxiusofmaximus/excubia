@@ -10,6 +10,7 @@ export function ApprovalCard({ approval, onAnswer }: { approval: Approval; onAns
         <span className="font-mono text-xs text-muted-foreground">{approval.tool}</span>
       </div>
       <div className="space-y-2 px-4 py-3">
+        {approval.context && <p className="border-l-2 border-[var(--accent)] pl-3 text-sm italic text-muted-foreground">Alfred: {approval.context}</p>}
         <p className="text-sm">{approval.reason}</p>
         <pre className="overflow-x-auto rounded-sm bg-muted px-3 py-2 font-mono text-xs">{approval.summary}</pre>
         <div className="flex gap-2 pt-1">

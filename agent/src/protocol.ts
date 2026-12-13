@@ -2,20 +2,23 @@
 import type { EngineError } from "./errors.ts";
 
 export type Inbound =
-  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string }
+  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre" }
   | { type: "approval"; id: string; allow: boolean; always?: boolean }
   | { type: "stop" }
   | { type: "list_grants" }
   | { type: "grant"; folder: string }
-  | { type: "revoke_grant"; folder: string };
+  | { type: "revoke_grant"; folder: string }
+  | { type: "add_never"; folder: string; pattern: string }
+  | { type: "remove_never"; folder: string; pattern: string };
 
 export type Outbound =
   | { type: "ready" }
   | { type: "session"; sessionId: string }
   | { type: "text"; text: string }
   | { type: "tool"; name: string; summary: string }
-  | { type: "approval_request"; id: string; tool: string; summary: string; reason: string; canAlways: boolean }
-  | { type: "grants"; grants: Array<{ folder: string; grantedAt: string; rules: string[] }> }
+  | { type: "approval_request"; id: string; tool: string; summary: string; reason: string; canAlways: boolean; context?: string }
+  | { type: "denied"; tool: string; summary: string; reason: string }
+  | { type: "grants"; grants: Array<{ folder: string; grantedAt: string; rules: string[]; never: string[] }> }
   | { type: "problem"; que: string; porque: string }
   | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number }
   | { type: "engine_error"; error: EngineError }

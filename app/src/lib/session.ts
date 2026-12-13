@@ -1,8 +1,8 @@
 // Estado de una conversación con el agente, derivado solo de sus eventos.
 export type EngineErrorKind = "sin_cuota" | "sin_sesion" | "ocupado" | "tope" | "motor";
 export interface EngineError { kind: EngineErrorKind; titulo: string; queHacer: string; detalle?: string }
-export interface Approval { id: string; tool: string; summary: string; reason: string; canAlways: boolean }
-export interface Grant { folder: string; grantedAt: string; rules: string[] }
+export interface Approval { id: string; tool: string; summary: string; reason: string; canAlways: boolean; context?: string }
+export interface Grant { folder: string; grantedAt: string; rules: string[]; never?: string[] }
 export interface Problem { que: string; porque: string }
 
 export type AgentEvent =
@@ -21,7 +21,8 @@ export type AgentEvent =
   | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number }
   | { type: "engine_error"; error: EngineError }
   | { type: "check"; command: string; ok: boolean; output: string }
-  | { type: "grants"; grants: Grant[] };
+  | { type: "grants"; grants: Grant[] }
+  | { type: "denied"; tool: string; summary: string; reason: string };
 
 export type ThreadEntry =
   | { kind: "user"; text: string }
@@ -57,6 +58,8 @@ export function reduce(s: Session, e: AgentEvent): Session {
       return { ...s, sessionId: e.sessionId, downloadPercent: undefined };
     case "text":
       return { ...s, status: s.approvals.length ? "blocked" : "working", thread: [...s.thread, { kind: "agent", text: e.text }] };
+    case "denied":
+      return { ...s, thread: [...s.thread, { kind: "tool", name: "Bloqueado", summary: `${e.reason} (${e.summary})` }] };
     case "tool":
       return { ...s, thread: [...s.thread, { kind: "tool", name: e.name, summary: e.summary }] };
     case "approval_request": {

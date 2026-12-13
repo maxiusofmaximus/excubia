@@ -38,6 +38,8 @@ export function useAgent() {
   const stop = useCallback(() => send({ type: "stop" }), []);
   const grant = useCallback((folder: string) => send({ type: "grant", folder }), []);
   const revoke = useCallback((folder: string) => send({ type: "revoke_grant", folder }), []);
+  const addNever = useCallback((folder: string, pattern: string) => send({ type: "add_never", folder, pattern }), []);
+  const removeNever = useCallback((folder: string, pattern: string) => send({ type: "remove_never", folder, pattern }), []);
 
-  return { session, prompt, answer, stop, grant, revoke };
+  return { session, prompt, answer, stop, grant, revoke, addNever, removeNever };
 }

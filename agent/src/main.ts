@@ -1,7 +1,7 @@
 // Proceso del agente: un solo agente principal sobre el Claude Agent SDK.
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
-import { createSdkMcpServer, query, tool, type PermissionResult } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResult, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { decide } from "./policy.ts";
 import { classifyEngineError } from "./errors.ts";
@@ -17,9 +17,9 @@ const pending = new Map<string, (allow: boolean, always: boolean) => void>();
 const store = new GrantStore(process.env.EXCUBIA_DATA_DIR ?? path.join(homedir(), ".excubia"));
 
 /** Muestra una tarjeta y espera la respuesta de la persona. */
-async function ask(tool: string, summary: string, reason: string, canAlways: boolean): Promise<[boolean, boolean]> {
+async function ask(tool: string, summary: string, reason: string, canAlways: boolean, context?: string): Promise<[boolean, boolean]> {
   const id = randomUUID();
-  send({ type: "approval_request", id, tool, summary, reason, canAlways });
+  send({ type: "approval_request", id, tool, summary, reason, canAlways, ...(context ? { context } : {}) });
   return new Promise((resolve) => pending.set(id, (a, al) => resolve([a, al])));
 }
 
@@ -37,7 +37,10 @@ Haz el trabajo tú mismo: lee, edita, ejecuta y prueba. Lanza un subagente solo 
 Si te falta un acceso, una credencial o un archivo para seguir, usa la herramienta problema_avisar y para; no inventes valores. Si solo necesitas una aclaración (por ejemplo, a qué proyecto se refiere), pregúntalo en tu respuesta, sin problema_avisar.
 Trabaja solo dentro de la carpeta concedida: no crees ni clones proyectos fuera de ella. Si te piden otro proyecto, dilo y pide que lo elijan como carpeta.
 Si un paso exige que la persona esté delante del PC (por ejemplo, confirmar algo en su navegador), dilo antes de empezar.
-Antes de decir que has terminado, ejecuta las pruebas del proyecto si existen y di el resultado tal cual.`;
+Antes de decir que has terminado, ejecuta las pruebas del proyecto si existen y di el resultado tal cual.
+Trabajas sin pedir permiso dentro de la carpeta y en la carpeta temporal, y puedes leer en cualquier sitio. Solo saldrá una tarjeta para escribir fuera, leer claves o credenciales, o hacer algo que sale de este PC (push, publicar, desplegar, escribir en un servicio remoto). Antes de esos pasos, explica en una frase qué vas a hacer y por qué: la persona lo verá junto a la tarjeta.
+Si encuentras credenciales o claves, no las uses sin preguntar y no las muestres. Si algo está prohibido por una regla de la carpeta, no lo intentes por otro camino: dilo.
+Al terminar, para los procesos que arrancaste (servidores, contenedores) salvo que la persona los necesite, y di qué queda en marcha.`;
 
 const excubiaTools = createSdkMcpServer({
   name: "excubia",
@@ -76,16 +79,35 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     sendGrants();
   }
 
+  let lastText: string | undefined;
   const canUseTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
-    const d = decide(toolName, input, msg.folder);
+    const d = decide(toolName, input, msg.folder, { mode: msg.mode, never: store.never(msg.folder) });
+    if (d.kind === "deny") {
+      send({ type: "denied", tool: toolName, summary: summarize(input), reason: d.reason });
+      return { behavior: "deny", message: `${d.reason} No lo intentes por otro camino; dilo en tu respuesta.` };
+    }
     if (d.kind === "allow" || (d.rule && store.isAllowedAlways(msg.folder, d.rule))) return { behavior: "allow", updatedInput: input };
-    const [allow, always] = await ask(toolName, summarize(input), d.reason, d.rule !== undefined);
+    const [allow, always] = await ask(toolName, summarize(input), d.reason, d.rule !== undefined, lastText);
     if (!allow) return { behavior: "deny", message: "La persona lo rechazó." };
     if (always && d.rule) {
       store.allowAlways(msg.folder, d.rule);
       sendGrants();
     }
     return { behavior: "allow", updatedInput: input };
+  };
+
+  // El motor aprueba por su cuenta algunas herramientas (leer dentro de la carpeta) sin llamar a
+  // canUseTool; este gancho corre antes de TODAS, así que las reglas «Nunca» y los secretos no se saltan.
+  const gate: HookCallback = async (input) => {
+    const pre = input as PreToolUseHookInput;
+    const r = await canUseTool(pre.tool_name, (pre.tool_input ?? {}) as Record<string, unknown>);
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse" as const,
+        permissionDecision: r.behavior === "deny" ? ("deny" as const) : ("allow" as const),
+        permissionDecisionReason: r.behavior === "deny" ? r.message : "Permitido por Excubia",
+      },
+    };
   };
 
   if (process.env.EXCUBIA_ENGINE === "simulado") {
@@ -103,6 +125,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
         resume: msg.sessionId,
         abortController: current,
         canUseTool,
+        hooks: { PreToolUse: [{ hooks: [gate] }] },
         settingSources: settingSources(),
         // Los commits y PR que haga Alfred van sin firma de IA (regla del Master para sus repos).
         settings: { attribution: false },
@@ -120,7 +143,10 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       else if (m.type === "assistant") {
         if (m.error) send({ type: "engine_error", error: classifyEngineError({ assistantError: m.error }) });
         for (const block of m.message.content) {
-          if (block.type === "text") send({ type: "text", text: block.text });
+          if (block.type === "text") {
+            lastText = block.text;
+            send({ type: "text", text: block.text });
+          }
           else if (block.type === "tool_use")
             send({ type: "tool", name: block.name, summary: summarize(block.input as Record<string, unknown>) });
         }
@@ -170,6 +196,12 @@ rl.on("line", (line) => {
     sendGrants();
   } else if (msg.type === "revoke_grant") {
     store.revoke(msg.folder);
+    sendGrants();
+  } else if (msg.type === "add_never") {
+    store.addNever(msg.folder, msg.pattern);
+    sendGrants();
+  } else if (msg.type === "remove_never") {
+    store.removeNever(msg.folder, msg.pattern);
     sendGrants();
   }
 });

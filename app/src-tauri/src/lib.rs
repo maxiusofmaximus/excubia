@@ -62,6 +62,7 @@ pub fn run() {
             agent::agent_send,
             agent::agent_snapshot,
             agent::agent_model,
+            agent::agent_mode,
             agent::claude_status,
             agent::claude_connect,
             agent::claude_disconnect,

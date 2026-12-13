@@ -1,70 +1,111 @@
-// Qué puede hacer el agente sin preguntar. El límite es la carpeta concedida:
-// dentro trabaja libre; lo que sale fuera, borra en masa o es irreversible pide tarjeta.
+// Qué puede hacer Alfred sin preguntar. Como Duet: una frontera amplia donde trabaja libre y tarjetas
+// solo para ampliarla (escribir fuera, leer secretos) o para lo que sale fuera o no tiene vuelta atrás.
+// Es una comprobación de texto, no un aislamiento real: pilla los casos normales sin estorbar.
+import os from "node:os";
 import path from "node:path";
 
+/** `importante`: pregunta solo lo importante (por defecto). `libre`: no pregunta salvo la lista que siempre para. */
+export type Mode = "importante" | "libre";
+
 /** `rule`: clave para «permitir siempre en este proyecto»; sin ella, la tarjeta no ofrece esa opción. */
-export type Decision = { kind: "allow" } | { kind: "ask"; reason: string; rule?: string };
+export type Decision = { kind: "allow" } | { kind: "ask"; reason: string; rule?: string } | { kind: "deny"; reason: string };
+
+export interface PolicyOptions {
+  mode?: Mode;
+  /** Reglas «Nunca» de la carpeta: rutas o patrones (`*`, `**`) que se rechazan sin preguntar. */
+  never?: string[];
+  /** Carpetas temporales donde se puede escribir libre (por defecto, las del sistema). */
+  tempDirs?: string[];
+}
 
 const READ_TOOLS = new Set(["Read", "Glob", "Grep", "LS"]);
 const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
-const FREE_TOOLS = new Set([
-  "TodoWrite",
-  "Skill",
-  "Task",
-  "Agent",
-  "WebFetch",
-  "WebSearch",
-  "mcp__excubia__problema_avisar",
-]);
+const FREE_TOOLS = new Set(["TodoWrite", "Skill", "Task", "Agent", "WebFetch", "WebSearch", "mcp__excubia__problema_avisar"]);
 
-const RISKY_COMMANDS: Array<[string, RegExp, string]> = [
+type Rule = [id: string, pattern: RegExp, reason: string];
+
+/** Paran siempre, también en «Sin preguntar»: salen fuera de este PC o no tienen vuelta atrás. */
+const ALWAYS_ASK: Rule[] = [
   ["push", /\bgit\s+push\b|\s--push\b/i, "sube cambios a un repositorio remoto"],
-  ["github", /\bgh\s+(repo\s+(create|delete|edit|rename|archive|fork)|pr\s+(create|merge|close)|release\s+(create|delete|upload)|issue\s+(create|close|delete)|gist\s+create)\b|\bgh\s+api\b.*\s-X\s*(POST|PUT|PATCH|DELETE)\b/i, "crea o cambia algo en GitHub"],
-  ["force", /--force\b|\s-f\s*$/i, "fuerza una operación"],
-  ["borrado", /\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r/i, "borra en masa"],
-  ["borrado", /\bRemove-Item\b[^|]*-Recurse/i, "borra en masa"],
-  ["publicar", /\b(npm|pnpm|yarn|cargo|dotnet)\s+publish\b/i, "publica un paquete"],
-  ["instalar", /\b(winget|choco|scoop)\s+install\b|\bnpm\s+(i|install)\s+-g\b/i, "instala programas en el sistema"],
-  ["descarga", /\b(curl|wget|iwr|Invoke-WebRequest)\b[^|]*\|\s*(sh|bash|iex|pwsh|powershell)\b/i, "ejecuta código descargado"],
-  ["sistema", /\bnet\s+user\b|\breg\s+(add|delete)\b|\bsetx\b/i, "cambia la configuración del sistema"],
-  ["sistema", /\b(shutdown|format|diskpart)\b/i, "acción del sistema irreversible"],
-  ["programa", /\bStart-Process\b|\bcmd(\.exe)?\s+\/c\s+start\b|\b(vmconnect|mmc|regedit|control|explorer|taskmgr|services\.msc|gpedit\.msc)(\.exe)?\b/i, "abre un programa en el PC"],
+  ["github", /\bgh\s+(repo\s+(create|delete|edit|rename|archive|fork)|pr\s+(create|merge|close)|release\s+(create|delete|upload|edit)|issue\s+(create|close|delete)|gist\s+create|secret\s+set|workflow\s+run)\b|\bgh\s+api\b.*\s-X\s*(POST|PUT|PATCH|DELETE)\b/i, "crea o cambia algo en GitHub"],
+  ["publicar", /\b(npm|pnpm|yarn|cargo|dotnet|twine|flutter)\s+(publish|pub\s+publish)\b/i, "publica un paquete"],
+  ["desplegar", /\bvercel\b(?![^|;&]*\b(ls|list|logs|inspect|whoami|env\s+ls)\b)|\b(netlify|firebase|fly|flyctl|wrangler)\s+(deploy|publish)\b|\bterraform\s+(apply|destroy)\b|\bkubectl\s+(apply|delete|create)\b|\bamplify(gen\d*)?\s+(deploy|publish|push)\b/i, "despliega en un servidor"],
+  ["remoto", /\bsupabase\b[^|;&]*(\bdb\s+push\b|\bfunctions\s+deploy\b|\bsecrets\s+set\b|--linked\b|--db-url\b|\blink\b)|\baws\s+\S+\s+(create|delete|put|update|deploy|run|start|terminate)\S*/i, "escribe en un servicio remoto"],
+  ["descarga", /\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^|]*\|\s*(sh|bash|iex|pwsh|powershell|python)\b/i, "ejecuta código descargado de internet"],
+  ["irreversible", /\b(format|diskpart|bcdedit)\b|\bshutdown\b|\brm\s+-[a-z]*r[a-z]*\s+(\/|~|\$HOME|C:[\\/]?)(\s|$)/i, "hace algo en el sistema que no tiene vuelta atrás"],
 ];
 
-function isInside(folder: string, target: string): boolean {
-  const base = path.resolve(folder);
-  const full = path.resolve(base, target);
-  const rel = path.relative(base, full);
-  // path.relative ya compara sin mayúsculas en Windows.
-  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
+/** Solo en «Solo lo importante»: cambian el PC o deshacen trabajo. */
+const ASK_WHEN_CAREFUL: Rule[] = [
+  ["instalar", /\b(winget|choco|scoop)\s+install\b|\b(npm|pnpm)\s+(i|install|add)\s+(-g|--global)\b|\bcargo\s+install\b|\bpip\s+install\b(?![^|;&]*\s(-e|--user|-r)\b)/i, "instala programas en el sistema"],
+  ["sistema", /\bnet\s+(user|localgroup)\b|\breg\s+(add|delete|import)\b|\bsetx\b|\bSet-ExecutionPolicy\b|\bsc(\.exe)?\s+(config|delete|create)\b|\b(regedit|gpedit\.msc|secpol\.msc|services\.msc|mmc)(\.exe)?\b|\bnetsh\b/i, "cambia la configuración del sistema"],
+  ["deshacer", /\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--\s+\.|branch\s+-D|stash\s+(drop|clear))\b/i, "descarta trabajo de git sin vuelta atrás"],
+];
 
-/** Git Bash escribe /d/x por D:\x. */
+/** Comandos que solo miran: una ruta fuera de la carpeta en ellos no necesita permiso. */
+const READ_ONLY = new Set(
+  "ls dir cat type head tail less more grep rg egrep fgrep find fd wc stat file du df tree which where whereis echo printf pwd test realpath readlink basename dirname sort uniq cut awk diff cmp sha256sum md5sum certutil node python python3 git docker supabase get-childitem get-content select-string test-path get-item get-itemproperty resolve-path measure-object".split(
+    " ",
+  ),
+);
+/** Subcomandos de git que escriben; el resto de git cuenta como lectura. */
+const GIT_WRITES = /^(clone|init|worktree|add|commit|mv|rm|apply|am|merge|rebase|cherry-pick|revert|tag|checkout|switch|restore|reset|clean|stash|pull|fetch|config)$/i;
+
+/** Archivos que guardan claves o credenciales. Leerlos pide tarjeta incluso dentro de la carpeta. */
+const SECRET =
+  /(^|\/)\.(ssh|aws|gnupg|azure|kube)(\/|$)|(^|\/)\.config\/(gh|gcloud)(\/|$)|(^|\/)\.docker\/config\.json$|(^|\/)\.(npmrc|pypirc|netrc|git-credentials)$|(^|\/)\.env(\.(?!example$|sample$|template$|defaults$)[^/]*)?$|(^|\/)id_(rsa|ed25519|ecdsa|dsa)$|\.(pem|p12|pfx|jks|keystore|kdbx)$|(^|\/)keystore\.properties$|(^|\/)secretos(\/|$)|(^|\/)credentials?(\.json)?$|(^|\/)\.claude\/\.credentials\.json$|(^|\/)dev\.excubia\.app(\/|$)/i;
+
+const slash = (p: string) => p.replace(/\\/g, "/").toLowerCase();
+
 function nativePath(p: string): string {
   const m = /^\/([a-zA-Z])(\/.*)?$/.exec(p);
   return m ? `${m[1].toUpperCase()}:${m[2] ?? "\\"}` : p;
 }
 
-const PATH_TOKEN = /(?:^|[\s"'=(<>])((?:[A-Za-z]:[\\/]|\/[a-zA-Z]\/|\.\.(?:[\\/]|$))[^\s"';|&)<>]*)/g;
+function isInside(base: string, target: string): boolean {
+  const rel = path.relative(path.resolve(base), path.resolve(base, target));
+  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
 
-/**
- * Primera ruta fuera de la carpeta que toca un comando, siguiendo los `cd`. Es una comprobación de
- * texto (no un aislamiento real): pilla los casos normales, como `cd /otra && gh repo create --clone`.
- */
-export function outsidePath(command: string, folder: string): string | undefined {
-  let cwd = path.resolve(folder);
-  for (const part of command.split(/&&|\|\||;|\n|\|/)) {
-    const cd = /^\s*cd\s+("?)([^"]+?)\1\s*$/.exec(part);
-    if (cd) {
-      cwd = path.resolve(cwd, nativePath(cd[2]));
-      if (!isInside(folder, cwd)) return cd[2];
-      continue;
-    }
-    for (const m of part.matchAll(PATH_TOKEN)) {
-      const token = m[1];
-      if (token === "/dev/null") continue;
-      if (!isInside(folder, path.resolve(cwd, nativePath(token)))) return token;
-    }
+function defaultTempDirs(): string[] {
+  return [os.tmpdir(), process.env.TEMP, process.env.TMP, "/tmp"].filter((d): d is string => !!d);
+}
+
+const TEMP_VAR = /^(\$TEMP|\$TMP|\$TMPDIR|\$\{TEMP\}|%TEMP%|%TMP%|\$env:TEMP|\$env:TMP)(?=[\\/]|$)/i;
+
+/** Parte un trozo de comando en palabras, respetando comillas (las rutas con espacios quedan enteras). */
+function words(part: string): string[] {
+  const out: string[] = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  for (const m of part.matchAll(re)) out.push(m[1] ?? m[2] ?? m[3]);
+  return out;
+}
+
+/** Si una palabra es una ruta, la ruta absoluta (o `temp:` para la carpeta temporal); si no, nada. */
+function pathOf(word: string, cwd: string): string | undefined {
+  let w = word.replace(/^(\d?>>?|<|--?[a-z-]+=)/i, "");
+  if (!w || w === "/dev/null" || w.startsWith("$(") || w.startsWith("http")) return undefined;
+  if (TEMP_VAR.test(w)) return "temp:";
+  if (w.startsWith("~")) w = path.join(os.homedir(), w.slice(1));
+  else if (/^\$HOME\b|^%USERPROFILE%/i.test(w)) w = path.join(os.homedir(), w.replace(/^\$HOME|^%USERPROFILE%/i, ""));
+  if (/^[A-Za-z]:[\\/]|^\/[a-zA-Z](\/|$)|^\.\.([\\/]|$)/.test(w) || w.startsWith(os.homedir()) || w === "/tmp" || w.startsWith("/tmp/"))
+    return path.resolve(cwd, nativePath(w));
+  // Relativa: se resuelve desde donde esté el comando (para «Nunca» y secretos), y nunca sale de la carpeta.
+  if (/[\\/.]/.test(w) && !w.startsWith("-") && !w.includes("$") && !w.includes("%")) return path.resolve(cwd, w);
+  return undefined;
+}
+
+function globToRegex(glob: string): RegExp {
+  const g = slash(path.resolve(nativePath(glob)));
+  const esc = g.replace(/[.+^${}()|[\]]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\u0000/g, ".*").replace(/\?/g, ".");
+  return new RegExp(`^${esc}(/.*)?$`);
+}
+
+function neverHit(paths: string[], never: string[] | undefined): string | undefined {
+  if (!never?.length) return undefined;
+  for (const rule of never) {
+    const re = globToRegex(rule);
+    if (paths.some((p) => p !== "temp:" && re.test(slash(p)))) return rule;
   }
   return undefined;
 }
@@ -74,24 +115,81 @@ function targetPath(input: Record<string, unknown>): string | undefined {
   return typeof p === "string" && p.length > 0 ? p : undefined;
 }
 
-export function decide(toolName: string, input: Record<string, unknown>, folder: string): Decision {
+interface CommandPaths {
+  /** Todas las rutas que nombra el comando. */
+  all: string[];
+  /** Las que escribe o ejecuta (no solo lee) y quedan fuera de la carpeta y de la temporal. */
+  writesOutside: string[];
+}
+
+/** Rutas de un comando, siguiendo los `cd`, separando las que solo se leen de las que se escriben. */
+export function commandPaths(command: string, folder: string, tempDirs: string[] = defaultTempDirs()): CommandPaths {
+  let cwd = path.resolve(folder);
+  const all: string[] = [];
+  const writesOutside: string[] = [];
+  const inTemp = (p: string) => p === "temp:" || tempDirs.some((t) => isInside(t, p));
+  // Las subórdenes `$(...)` y `` `...` `` se tratan como comandos aparte.
+  for (const part of command.replace(/\$\(|`/g, ";").split(/&&|\|\||;|\n|\|/)) {
+    const ws = words(part.trim());
+    if (ws.length === 0) continue;
+    const verb = path.basename(ws[0]).toLowerCase().replace(/\.exe$/, "");
+    if (verb === "cd" || verb === "set-location" || verb === "pushd") {
+      const p = ws[1] ? pathOf(ws[1], cwd) ?? path.resolve(cwd, ws[1]) : undefined;
+      if (p && p !== "temp:") cwd = p;
+      if (p) all.push(p);
+      continue;
+    }
+    const readOnly = READ_ONLY.has(verb) && !(verb === "git" && GIT_WRITES.test(ws[1] ?? "")) && !/(^|\s)\d?>>?\s*\S/.test(part);
+    // Tras un `cd` fuera, un comando que no solo lee escribe ahí aunque no nombre ninguna ruta (git clone, npm init…).
+    if (!readOnly && !isInside(folder, cwd) && !inTemp(cwd)) writesOutside.push(cwd);
+    for (let i = 1; i < ws.length; i++) {
+      const p = pathOf(ws[i], cwd);
+      if (!p) continue;
+      all.push(p);
+      const isRedirect = /^\d?>>?/.test(ws[i]) || /^\d?>>?$/.test(ws[i - 1] ?? "");
+      if ((readOnly && !isRedirect) || inTemp(p) || isInside(folder, p)) continue;
+      writesOutside.push(p);
+    }
+  }
+  return { all, writesOutside };
+}
+
+export function decide(toolName: string, input: Record<string, unknown>, folder: string, opts: PolicyOptions = {}): Decision {
+  const mode = opts.mode ?? "importante";
+  const tempDirs = opts.tempDirs ?? defaultTempDirs();
   if (FREE_TOOLS.has(toolName)) return { kind: "allow" };
 
   if (READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName)) {
     const p = targetPath(input);
-    if (p === undefined || isInside(folder, p)) return { kind: "allow" };
-    return { kind: "ask", reason: `Archivo fuera de la carpeta concedida: ${p}` };
+    if (p === undefined) return { kind: "allow" };
+    const abs = path.resolve(folder, p);
+    const never = neverHit([abs], opts.never);
+    if (never) return { kind: "deny", reason: `Regla de esta carpeta: nunca tocar ${never}.` };
+    if (SECRET.test(slash(abs)))
+      return { kind: "ask", reason: `Quiere ${READ_TOOLS.has(toolName) ? "leer" : "cambiar"} un archivo con claves o credenciales: ${p}` };
+    if (READ_TOOLS.has(toolName) || mode === "libre" || isInside(folder, abs) || tempDirs.some((t) => isInside(t, abs))) return { kind: "allow" };
+    return { kind: "ask", reason: `Quiere escribir fuera de la carpeta concedida: ${p}` };
   }
 
   if (toolName === "Bash" || toolName === "PowerShell") {
     const command = String(input.command ?? "");
-    const outside = outsidePath(command, folder);
-    if (outside !== undefined) return { kind: "ask", reason: `El comando trabaja fuera de la carpeta concedida: ${outside}` };
-    for (const [id, pattern, reason] of RISKY_COMMANDS) {
+    const paths = commandPaths(command, folder, tempDirs);
+    const never = neverHit(paths.all, opts.never);
+    if (never) return { kind: "deny", reason: `Regla de esta carpeta: nunca tocar ${never}.` };
+    const secret = paths.all.find((p) => p !== "temp:" && SECRET.test(slash(p)));
+    if (secret) return { kind: "ask", reason: `El comando usa un archivo con claves o credenciales: ${secret}` };
+    for (const [id, pattern, reason] of ALWAYS_ASK) {
       if (pattern.test(command)) return { kind: "ask", reason: `El comando ${reason}.`, rule: `Bash:${id}` };
     }
+    if (mode === "libre") return { kind: "allow" };
+    for (const [id, pattern, reason] of ASK_WHEN_CAREFUL) {
+      if (pattern.test(command)) return { kind: "ask", reason: `El comando ${reason}.`, rule: `Bash:${id}` };
+    }
+    if (paths.writesOutside.length > 0)
+      return { kind: "ask", reason: `El comando escribe fuera de la carpeta concedida: ${paths.writesOutside[0]}` };
     return { kind: "allow" };
   }
 
+  if (mode === "libre") return { kind: "allow" };
   return { kind: "ask", reason: `Herramienta sin regla: ${toolName}`, rule: `tool:${toolName}` };
 }

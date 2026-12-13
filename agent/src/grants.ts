@@ -1,8 +1,8 @@
-// Carpetas concedidas y reglas «permitir siempre en este proyecto», guardadas en disco.
+// Carpetas concedidas, sus reglas «permitir siempre» y sus reglas «Nunca», guardadas en disco.
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-interface Grant { folder: string; grantedAt: string; rules: string[] }
+interface Grant { folder: string; grantedAt: string; rules: string[]; never?: string[] }
 interface Data { version: 1; grants: Grant[] }
 
 const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
@@ -44,8 +44,31 @@ export class GrantStore {
     return this.data.grants.find((g) => inside(g.folder, t));
   }
 
-  list(): Array<{ folder: string; grantedAt: string; rules: string[] }> {
-    return this.data.grants.map((g) => ({ ...g, rules: [...g.rules] }));
+  list(): Array<{ folder: string; grantedAt: string; rules: string[]; never: string[] }> {
+    return this.data.grants.map((g) => ({ ...g, rules: [...g.rules], never: [...(g.never ?? [])] }));
+  }
+
+  /** Reglas «Nunca» de la carpeta que cubre esta ruta. */
+  never(target: string): string[] {
+    return [...(this.find(target)?.never ?? [])];
+  }
+
+  addNever(folder: string, pattern: string): void {
+    const g = this.find(folder);
+    const p = pattern.trim();
+    if (!g || !p) return;
+    g.never ??= [];
+    if (!g.never.includes(p)) {
+      g.never.push(p);
+      this.save();
+    }
+  }
+
+  removeNever(folder: string, pattern: string): void {
+    const g = this.find(folder);
+    if (!g?.never) return;
+    g.never = g.never.filter((n) => n !== pattern);
+    this.save();
   }
 
   isGranted(target: string): boolean {

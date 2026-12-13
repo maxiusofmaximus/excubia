@@ -11,6 +11,7 @@ import { AlfredFace } from "@/components/Alfred";
 import { Folders, pickFolder } from "@/components/Folders";
 import { Mobile } from "@/components/Mobile";
 import { ModelSwitch } from "@/components/ModelSwitch";
+import { PermissionSwitch } from "@/components/PermissionSwitch";
 import { ConnectClaude } from "@/components/ConnectClaude";
 import { useAgent } from "@/lib/useAgent";
 import { DEMO_FOLDER } from "@/lib/demo";
@@ -20,7 +21,7 @@ const DARK = new Set(["noche", "telon"]);
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 export default function App() {
-  const { session, prompt, answer, stop, grant, revoke } = useAgent();
+  const { session, prompt, answer, stop, grant, revoke, addNever, removeNever } = useAgent();
   const [screen, setScreen] = useState<Screen>("chat");
   const [picked, setFolder] = useState(import.meta.env.DEV && location.search.includes("demo") ? DEMO_FOLDER : "");
   // La elegida aquí manda; si no, la de la conversación (que puede haber empezado en el móvil).
@@ -71,6 +72,7 @@ export default function App() {
             </div>
             <StatusBadge status={session.status} />
           </div>
+          <PermissionSwitch />
           <ModelSwitch />
           <Button variant="ghost" size="icon" onClick={cyclePalette} aria-label="Cambiar paleta" title="Cambiar paleta">
             <Palette />
@@ -160,7 +162,7 @@ export default function App() {
         ) : screen === "phone" ? (
           <Mobile />
         ) : screen === "folders" ? (
-          <Folders grants={session.grants} onGrant={(f) => void grant(f)} onRevoke={(f) => void revoke(f)} />
+          <Folders grants={session.grants} onGrant={(f) => void grant(f)} onRevoke={(f) => void revoke(f)} onAddNever={(f, p) => void addNever(f, p)} onRemoveNever={(f, p) => void removeNever(f, p)} />
         ) : (
           <section className="flex flex-1 items-center justify-center">
             <p className="comic-title text-muted-foreground">Próximamente</p>

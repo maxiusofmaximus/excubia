@@ -30,6 +30,8 @@ struct State {
     session_id: Option<String>,
     grants: Option<Value>,
     model: Option<String>,
+    /// Modo de permisos: `importante` (predeterminado) o `libre`.
+    mode: Option<String>,
 }
 
 pub struct Hub {
@@ -148,6 +150,15 @@ impl Hub {
         self.lock().model.clone()
     }
 
+    /// Modo de permisos para los próximos mensajes: `importante` (pregunta solo lo importante) o `libre`.
+    pub fn set_mode(&self, mode: Option<&str>) {
+        self.lock().mode = mode.filter(|m| *m == "libre" || *m == "importante").map(str::to_owned);
+    }
+
+    pub fn mode(&self) -> String {
+        self.lock().mode.clone().unwrap_or_else(|| "importante".to_owned())
+    }
+
     /// Si una carpeta está entre las concedidas (según la última lista que mandó el agente).
     pub fn is_granted(&self, folder: &str) -> bool {
         let norm = |p: &str| p.trim_end_matches(['\\', '/']).to_lowercase();
@@ -170,7 +181,7 @@ impl Hub {
 
     /// Pedir algo al agente. Sin carpeta se usa la última conversación (el móvil no elige carpetas).
     pub fn prompt(&self, text: &str, folder: Option<&str>, origin: &str) -> Result<(), HubError> {
-        let (folder, session_id, model) = {
+        let (folder, session_id, model, mode) = {
             let mut s = self.lock();
             let folder = folder.map(str::to_owned).or_else(|| s.folder.clone()).ok_or(HubError::NoFolder)?;
             if s.folder.as_deref() != Some(folder.as_str()) {
@@ -179,7 +190,7 @@ impl Hub {
                 self.clear_store();
             }
             s.folder = Some(folder.clone());
-            (folder, s.session_id.clone(), s.model.clone())
+            (folder, s.session_id.clone(), s.model.clone(), s.mode.clone())
         };
         self.publish(json!({ "type": "user", "text": text, "origin": origin, "folder": folder }));
         let mut msg = json!({ "type": "prompt", "text": text, "folder": folder });
@@ -188,6 +199,9 @@ impl Hub {
         }
         if let Some(m) = model {
             msg["model"] = json!(m);
+        }
+        if let Some(m) = mode {
+            msg["mode"] = json!(m);
         }
         self.inbound.send(msg).map_err(|_| HubError::AgentGone)
     }
@@ -284,6 +298,18 @@ mod tests {
         let second = rx.try_recv().unwrap();
         assert_eq!(second["folder"], json!("D:\\a"));
         assert_eq!(second["sessionId"], json!("s1"));
+    }
+
+    #[test]
+    fn the_permission_mode_goes_with_each_prompt() {
+        let (hub, mut rx) = Hub::new();
+        hub.prompt("a", Some("D:/p"), "pc").unwrap();
+        assert!(rx.try_recv().unwrap().get("mode").is_none());
+        hub.set_mode(Some("libre"));
+        hub.prompt("b", Some("D:/p"), "pc").unwrap();
+        assert_eq!(rx.try_recv().unwrap()["mode"], json!("libre"));
+        hub.set_mode(Some("otra cosa"));
+        assert_eq!(hub.mode(), "importante");
     }
 
     #[test]

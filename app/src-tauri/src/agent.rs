@@ -17,6 +17,7 @@ pub struct AgentState {
     server: OnceLock<ServerHandle>,
     last_folder: OnceLock<PathBuf>,
     model_file: OnceLock<PathBuf>,
+    mode_file: OnceLock<PathBuf>,
     movil_dir: OnceLock<PathBuf>,
     starting: tokio::sync::Mutex<()>,
     /// La ventana de inicio de sesión abierta, para cerrarla en cuanto se guarda el token.
@@ -119,6 +120,9 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let model_file = data_dir.join("modelo.txt");
     hub.set_model(std::fs::read_to_string(&model_file).ok().as_deref().map(str::trim));
     let _ = state.model_file.set(model_file);
+    let mode_file = data_dir.join("permisos.txt");
+    hub.set_mode(std::fs::read_to_string(&mode_file).ok().as_deref().map(str::trim));
+    let _ = state.mode_file.set(mode_file);
 
     // Hub → ventana.
     let (_, mut rx) = hub.subscribe();
@@ -237,6 +241,21 @@ pub fn agent_model(state: State<'_, AgentState>, model: Option<String>) -> Resul
         }
     }
     Ok(hub.model().unwrap_or_else(|| "sonnet".to_owned()))
+}
+
+/// Modo de permisos de Alfred: `importante` (pregunta solo lo importante, predeterminado) o `libre`
+/// (no pregunta salvo push, publicar, desplegar, escribir en remoto y leer secretos). Se guarda.
+#[tauri::command]
+pub fn agent_mode(state: State<'_, AgentState>, mode: Option<String>) -> Result<String, String> {
+    let hub = hub(&state)?;
+    if let Some(m) = mode {
+        let m = if m == "libre" { "libre" } else { "importante" };
+        hub.set_mode(Some(m));
+        if let Some(path) = state.mode_file.get() {
+            let _ = std::fs::write(path, m);
+        }
+    }
+    Ok(hub.mode())
 }
 
 /// La conversación hasta ahora (al abrir o recargar la ventana).
