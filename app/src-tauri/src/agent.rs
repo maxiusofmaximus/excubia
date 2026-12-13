@@ -15,9 +15,10 @@ use tauri::{AppHandle, Emitter, Manager, State};
 pub struct AgentState {
     hub: OnceLock<Arc<Hub>>,
     server: OnceLock<ServerHandle>,
-    server_error: OnceLock<String>,
     last_folder: OnceLock<PathBuf>,
     model_file: OnceLock<PathBuf>,
+    movil_dir: OnceLock<PathBuf>,
+    starting: tokio::sync::Mutex<()>,
 }
 
 /// En desarrollo el agente vive en `<repo>/agent/src/main.ts`; `EXCUBIA_AGENT` lo sobrescribe.
@@ -150,20 +151,17 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
         }
     });
 
-    // Servidor del móvil en todas las interfaces (LAN y Tailscale). TLS fijado + PAKE + firmas.
-    let server_hub = hub.clone();
-    let app2 = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let state = app2.state::<AgentState>();
-        match excubia_server::start(data_dir.join("movil"), ([0, 0, 0, 0], DEFAULT_PORT).into(), server_hub).await {
-            Ok(server) => {
-                let _ = state.server.set(server);
-            }
-            Err(e) => {
-                let _ = state.server_error.set(e.to_string());
-            }
-        }
-    });
+    // El servidor del móvil solo arranca si ya hay un móvil emparejado o al ir a emparejar uno: así
+    // Windows no pregunta por la red (ni para redes públicas) a quien no usa el móvil.
+    let movil_dir = data_dir.join("movil");
+    let has_devices = std::fs::read_to_string(movil_dir.join("dispositivos.json")).is_ok_and(|t| t.contains("device_id"));
+    let _ = state.movil_dir.set(movil_dir);
+    if has_devices {
+        let app2 = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = ensure_server(&app2.state::<AgentState>()).await;
+        });
+    }
 
     // Al arrancar, que el agente mande la lista de carpetas.
     let _ = hub.send_raw(json!({ "type": "list_grants" }));
@@ -216,25 +214,36 @@ pub fn agent_snapshot(state: State<'_, AgentState>) -> Result<Vec<Value>, String
     Ok(hub(&state)?.subscribe().0)
 }
 
-fn server<'a>(state: &'a State<'_, AgentState>) -> Result<&'a ServerHandle, String> {
-    state.server.get().ok_or_else(|| {
-        state.server_error.get().cloned().unwrap_or_else(|| "el servidor del móvil está arrancando".to_owned())
-    })
+/// Arranca el servidor del móvil la primera vez que hace falta (en todas las interfaces: LAN y Tailscale).
+async fn ensure_server(state: &AgentState) -> Result<ServerHandle, String> {
+    let _guard = state.starting.lock().await;
+    if let Some(s) = state.server.get() {
+        return Ok(s.clone());
+    }
+    let hub = state.hub.get().cloned().ok_or("el núcleo aún no ha arrancado")?;
+    let dir = state.movil_dir.get().cloned().ok_or("sin carpeta de datos")?;
+    match excubia_server::start(dir, ([0, 0, 0, 0], DEFAULT_PORT).into(), hub).await {
+        Ok(server) => {
+            let _ = state.server.set(server.clone());
+            Ok(server)
+        }
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 #[tauri::command]
-pub fn mobile_pair(state: State<'_, AgentState>) -> Result<excubia_server::PairingOffer, String> {
-    server(&state)?.arm_pairing()
+pub async fn mobile_pair(state: State<'_, AgentState>) -> Result<excubia_server::PairingOffer, String> {
+    ensure_server(&state).await?.arm_pairing()
 }
 
 #[tauri::command]
 pub fn mobile_devices(state: State<'_, AgentState>) -> Result<Vec<excubia_server::DeviceInfo>, String> {
-    Ok(server(&state)?.devices())
+    Ok(state.server.get().map(ServerHandle::devices).unwrap_or_default())
 }
 
 #[tauri::command]
 pub fn mobile_revoke(state: State<'_, AgentState>, device_id: String) -> Result<bool, String> {
-    server(&state)?.revoke(&device_id)
+    state.server.get().ok_or("el servidor del móvil no está activo")?.revoke(&device_id)
 }
 
 #[cfg(test)]

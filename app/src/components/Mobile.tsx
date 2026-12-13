@@ -59,7 +59,7 @@ export function Mobile() {
       <div className="mx-auto max-w-3xl space-y-5">
         <div className="flex items-center justify-between">
           <h2 className="comic-title text-lg">Móvil</h2>
-          <Button onClick={() => void pair()}>
+          <Button onClick={() => void pair()} disabled={!firewall} title={firewall ? undefined : "Primero permite la conexión del móvil"}>
             <Smartphone /> Emparejar un móvil
           </Button>
         </div>
