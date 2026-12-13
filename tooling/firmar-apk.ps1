@@ -21,8 +21,16 @@ for ($i = 1; $i -le 3; $i++) {
 if (-not $plain) { throw 'No se pudo abrir la clave tras 3 intentos. No se compilo nada.' }
 
 try {
+    # El mismo entorno que env.sh, sin bash: en Windows «bash» puede abrir WSL en vez de Git Bash.
+    $env:JAVA_HOME = "$tc\jdk\jdk-17.0.21.1+2"
+    $env:ANDROID_HOME = "$tc\android-sdk"
+    $env:ANDROID_SDK_ROOT = "$tc\android-sdk"
+    $env:PUB_CACHE = "$tc\pub-cache"
+    $env:GRADLE_USER_HOME = "$tc\gradle-home"
+    $env:FLUTTER_SUPPRESS_ANALYTICS = 'true'
+    $env:PATH = "$tc\flutter\bin;$env:JAVA_HOME\bin;$tc\android-sdk\cmdline-tools\latest\bin;$env:PATH"
     Push-Location (Join-Path $repo 'mobile')
-    & bash -lc "source /d/Herramientas/movil/env.sh && flutter build apk --release --target-platform android-arm64,android-x64"
+    & "$tc\flutter\bin\flutter.bat" build apk --release --target-platform android-arm64,android-x64
     if ($LASTEXITCODE -ne 0) { throw "La compilacion fallo ($LASTEXITCODE)" }
 } finally {
     Pop-Location -ErrorAction SilentlyContinue
