@@ -74,7 +74,8 @@ export function reduce(s: Session, e: AgentEvent): Session {
     case "grants":
       return { ...s, grants: e.grants };
     case "engine_download":
-      return { ...s, status: "working", downloadPercent: e.percent < 100 ? e.percent : undefined };
+      // Solo la barra: la descarga no cambia el estado (se puede escribir mientras tanto).
+      return { ...s, downloadPercent: e.percent < 100 ? e.percent : undefined };
     case "context":
       return { ...s, folder: e.folder ?? s.folder };
     case "check": {

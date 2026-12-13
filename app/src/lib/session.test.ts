@@ -69,4 +69,11 @@ describe("reduce: el estado de la sesión sale de los eventos del agente", () =>
     expect(s.problems).toHaveLength(0);
     expect(s.status).toBe("done");
   });
+
+  it("descargar el motor muestra la barra pero no bloquea", () => {
+    let s = run([{ type: "engine_download", percent: 40 }]);
+    expect(s).toMatchObject({ status: "idle", downloadPercent: 40 });
+    s = reduce(s, { type: "engine_download", percent: 100 });
+    expect(s).toMatchObject({ status: "idle", downloadPercent: undefined });
+  });
 });

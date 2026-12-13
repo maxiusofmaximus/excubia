@@ -282,13 +282,27 @@ pub fn claude_disconnect(state: State<'_, AgentState>) -> Result<(), String> {
 /** Abre una consola con el inicio de sesión del motor (`claude setup-token`): al final muestra el token. */
 #[tauri::command]
 pub fn claude_login(app: AppHandle) -> Result<(), String> {
-    let installed = app.path().resource_dir().ok().map(|d| d.join("motor").join("claude.exe")).filter(|p| p.exists());
-    let claude = installed.map(|p| p.display().to_string()).unwrap_or_else(|| "claude".to_owned());
-    Command::new("cmd")
-        .args(["/c", "start", "Conectar Excubia con Claude", "cmd", "/k", &format!("\"{claude}\" setup-token")])
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("No se pudo abrir el inicio de sesión: {e}"))
+    // El motor descargado (app instalada) o, en desarrollo, el `claude` del PATH.
+    let spec = app.path().resource_dir().ok().and_then(|d| crate::engine::EngineSpec::load(&d.join("motor.json")));
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let program = match spec {
+        Some(spec) => {
+            let exe = spec.exe_in(&data_dir);
+            if !exe.exists() {
+                return Err("El motor de Claude aún se está preparando; espera a que termine la descarga.".to_owned());
+            }
+            exe
+        }
+        None => PathBuf::from("claude"),
+    };
+    let mut command = Command::new(program);
+    command.arg("setup-token");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE: su propia ventana, visible
+    }
+    command.spawn().map(|_| ()).map_err(|e| format!("No se pudo abrir el inicio de sesión: {e}"))
 }
 
 #[tauri::command]
