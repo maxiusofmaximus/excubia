@@ -4,7 +4,7 @@
 # entorno de este proceso: no se escribe en ningun archivo ni se muestra.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$tc = 'D:\Documentos\Projects\excubia-old-wt\mobile-toolchain'
+$tc = 'D:\Herramientas\movil'
 $jks = Join-Path $repo 'keystores\excubia-release.jks'
 $keytool = "$tc\jdk\jdk-17.0.21.1+2\bin\keytool.exe"
 
@@ -22,7 +22,7 @@ if (-not $plain) { throw 'No se pudo abrir la clave tras 3 intentos. No se compi
 
 try {
     Push-Location (Join-Path $repo 'mobile')
-    & bash -lc "source ../../excubia-old-wt/mobile-toolchain/env.sh && flutter build apk --release --target-platform android-arm64,android-x64"
+    & bash -lc "source /d/Herramientas/movil/env.sh && flutter build apk --release --target-platform android-arm64,android-x64"
     if ($LASTEXITCODE -ne 0) { throw "La compilacion fallo ($LASTEXITCODE)" }
 } finally {
     Pop-Location -ErrorAction SilentlyContinue
