@@ -78,20 +78,16 @@ describe("reduce: el estado de la sesión sale de los eventos del agente", () =>
   });
 });
 
-describe("proyectos y decisiones", () => {
-  it("cambiar de proyecto empieza de cero y lo de otro proyecto no entra", () => {
+describe("conversaciones y decisiones", () => {
+  it("abrir otra conversación empieza de cero, conservando las carpetas", () => {
     let s = [
-      { type: "context", folder: "D:\\a" },
+      { type: "grants", grants: [{ folder: "D:\\a", grantedAt: "x", rules: [] }] },
       { type: "user", text: "hola", folder: "D:\\a" },
       { type: "decision", id: "d1", pregunta: "¿Sigo?", opciones: ["Sí"] },
     ].reduce((acc, e) => reduce(acc, e as AgentEvent), initialSession);
     expect(s.decisions).toHaveLength(1);
-    s = reduce(s, { type: "project", folder: "D:\\b" });
-    expect([s.thread.length, s.decisions.length, s.folder]).toEqual([0, 0, "D:\\b"]);
-    s = reduce(s, { type: "text", text: "de a", _proyecto: "D:\\a" } as unknown as AgentEvent);
-    expect(s.thread).toHaveLength(0);
-    s = reduce(s, { type: "text", text: "de b", _proyecto: "d:\\b\\" } as unknown as AgentEvent);
-    expect(s.thread).toHaveLength(1);
+    s = reduce(s, { type: "reset" });
+    expect([s.thread.length, s.decisions.length, s.grants.length]).toEqual([0, 0, 1]);
   });
 
   it("una decisión respondida desaparece", () => {

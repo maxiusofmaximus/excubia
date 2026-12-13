@@ -1,6 +1,6 @@
 import { Bell, FolderLock, MessageSquare, Settings as SettingsIcon, ShieldCheck, Smartphone } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Projects } from "@/components/Projects";
+import { Conversations } from "@/components/Projects";
 
 export type Screen = "chat" | "approvals" | "folders" | "alerts" | "phone" | "settings";
 
@@ -13,7 +13,7 @@ const ITEMS: Array<{ id: Screen; label: string; icon: typeof Bell }> = [
   { id: "settings", label: "Ajustes", icon: SettingsIcon },
 ];
 
-export function Nav({ screen, onSelect, counts, refresh }: { screen: Screen; onSelect: (s: Screen) => void; counts: Partial<Record<Screen, number>>; refresh: number }) {
+export function Nav({ screen, onSelect, counts, version, current, onOpen, onNew }: { screen: Screen; onSelect: (s: Screen) => void; counts: Partial<Record<Screen, number>>; version: number; current?: string; onOpen: (id: string) => void; onNew: () => void }) {
   return (
     <nav className="comic-halftone flex w-56 shrink-0 flex-col gap-2 bg-card p-4">
       <div className="comic-slab mb-6 w-max px-5 py-2 text-on-pale" style={{ "--slab-bg": "var(--pale)" } as React.CSSProperties}>
@@ -36,7 +36,7 @@ export function Nav({ screen, onSelect, counts, refresh }: { screen: Screen; onS
           </button>
         );
       })}
-      <Projects refresh={refresh} onOpen={() => onSelect("chat")} />
+      <Conversations version={version} current={current} onOpen={(id) => { onOpen(id); onSelect("chat"); }} onNew={() => { onNew(); onSelect("chat"); }} />
     </nav>
   );
 }

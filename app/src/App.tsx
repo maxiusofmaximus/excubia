@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowUp, FolderOpen, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Nav, type Screen } from "@/components/Nav";
@@ -23,21 +23,28 @@ import { DEMO_FOLDER } from "@/lib/demo";
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 export default function App() {
-  const { session, prompt, answer, stop, grant, revoke, addNever, removeNever } = useAgent();
+  const { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, grant, revoke, addNever, removeNever } = useAgent();
   const [screen, setScreen] = useState<Screen>("chat");
   /** Decisiones que la persona dejó para después (van al final de la cola). */
   const [later, setLater] = useState<string[]>([]);
   const [picked, setFolder] = useState(import.meta.env.DEV && location.search.includes("demo") ? DEMO_FOLDER : "");
-  // La elegida aquí manda; si no, la de la conversación (que puede haber empezado en el móvil).
-  const folder = picked || session.folder || "";
+  // Una conversación abierta trabaja en su carpeta; una nueva, en la elegida (por defecto, la última usada).
+  const folder = conversationId ? session.folder || "" : picked;
+  useEffect(() => {
+    if (!picked) void invoke<string | null>("last_folder").then((f) => f && setFolder(f)).catch(() => undefined);
+  }, [picked]);
   const [text, setText] = useState("");
 
   /** Archivo abierto en el visor (los que nombran Alfred o sus decisiones). */
   const [viewing, setViewing] = useState<string | undefined>();
 
   const choose = async () => {
+    // La carpeta se elige al empezar; una conversación ya empezada sigue en la suya.
     const f = await pickFolder();
-    if (f) setFolder(f);
+    if (f) {
+      setFolder(f);
+      startNew();
+    }
   };
 
   const submit = () => {
@@ -56,7 +63,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen bg-background text-foreground">
-      <Nav screen={screen} onSelect={setScreen} counts={{ approvals: session.approvals.length, alerts: session.problems.length }} refresh={session.revision} />
+      <Nav screen={screen} onSelect={setScreen} counts={{ approvals: session.approvals.length, alerts: session.problems.length }} version={listVersion} current={conversationId} onOpen={(id) => void open(id)} onNew={startNew} />
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="mx-6 mt-4 flex items-center gap-3">
           <div className="comic-slab flex flex-1 items-center gap-3 px-6 py-2.5" style={{ "--slab-bg": "var(--secondary)" } as React.CSSProperties}>
@@ -99,9 +106,9 @@ export default function App() {
                   if (!d) return null;
                   return (
                     <DecisionCard key={d.id} decision={d} position={1} total={queue.length} onOpenFile={setViewing}
-                      onAnswer={(text) => void invoke("decision_answer", { id: d.id, text }).catch((err) => window.alert(String(err)))}
+                      onAnswer={(text) => void decide(d.id, text).catch((err) => window.alert(String(err)))}
                       onLater={() => setLater((l) => [...l.filter((x) => x !== d.id), d.id])}
-                      onDismiss={() => void invoke("decision_dismiss", { id: d.id }).catch((err) => window.alert(String(err)))} />
+                      onDismiss={() => void dismiss(d.id).catch((err) => window.alert(String(err)))} />
                   );
                 })()}
                 {session.approvals.map((a) => (
@@ -189,7 +196,7 @@ export default function App() {
           </section>
         )}
       </main>
-      {viewing && <FileViewer path={viewing} onClose={() => setViewing(undefined)} onOpenFile={setViewing} />}
+      {viewing && <FileViewer path={viewing} conversationId={conversationId} onClose={() => setViewing(undefined)} onOpenFile={setViewing} />}
     </div>
   );
 }

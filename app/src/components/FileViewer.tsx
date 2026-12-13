@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import { Md } from "@/components/Markdown";
 
 // Un archivo del proyecto, dentro de Excubia: markdown con formato; el resto, como texto.
-export function FileViewer({ path, onClose, onOpenFile }: { path: string; onClose: () => void; onOpenFile: (p: string) => void }) {
+export function FileViewer({ path, conversationId, onClose, onOpenFile }: { path: string; conversationId?: string; onClose: () => void; onOpenFile: (p: string) => void }) {
   const [file, setFile] = useState<{ path: string; text: string } | undefined>();
   const [error, setError] = useState<string | undefined>();
   const body = useRef<HTMLDivElement>(null);
@@ -14,8 +14,8 @@ export function FileViewer({ path, onClose, onOpenFile }: { path: string; onClos
   useEffect(() => {
     setFile(undefined);
     setError(undefined);
-    invoke<{ path: string; text: string }>("project_file_read", { path }).then(setFile).catch((e) => setError(String(e)));
-  }, [path]);
+    invoke<{ path: string; text: string }>("project_file_read", { path, conversationId: conversationId ?? null }).then(setFile).catch((e) => setError(String(e)));
+  }, [path, conversationId]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", esc);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { initialSession, reduce, type AgentEvent } from "./session";
@@ -8,38 +8,74 @@ const isDemo = import.meta.env.DEV && new URLSearchParams(location.search).has("
 
 const send = (message: unknown) => invoke("agent_send", { message });
 
+type Tagged = AgentEvent & { conversationId?: string };
+
+/**
+ * La conversación que tiene abierta ESTA ventana. Cada dispositivo abre la suya: los eventos en directo
+ * traen su conversationId y solo se pintan los de la conversación abierta. `listVersion` sube cuando algo
+ * puede haber cambiado la lista de conversaciones (otra trabajando, una nueva, una decisión).
+ */
 export function useAgent() {
   const [session, dispatch] = useReducer(reduce, isDemo ? DEMO_EVENTS.reduce(reduce, initialSession) : initialSession);
+  const [conversationId, setConversationId] = useState<string | undefined>();
+  const [listVersion, setListVersion] = useState(0);
+  const current = useRef<string | undefined>(undefined);
+  current.current = conversationId;
 
   useEffect(() => {
     if (isDemo) return;
-    // Lo ya ocurrido (al abrir o recargar) y después lo que vaya llegando; todo sale del hub.
+    // Lo común (carpetas concedidas) y después lo que vaya llegando.
     void invoke<AgentEvent[]>("agent_snapshot").then((past) => past.forEach(dispatch)).catch(() => undefined);
-    const off = listen<AgentEvent>("agent", (e) => dispatch(e.payload));
+    const off = listen<Tagged>("agent", (e) => {
+      const ev = e.payload;
+      const cid = ev.conversationId;
+      if (cid === undefined || cid === current.current) dispatch(ev);
+      if (cid !== undefined && ["user", "done", "exited", "decision", "decision_answered", "approval_request", "conversation"].includes(ev.type)) setListVersion((v) => v + 1);
+      if ((ev.type as string) === "conversation") setListVersion((v) => v + 1);
+    });
     void send({ type: "list_grants" }).catch(() => undefined);
     return () => void off.then((f) => f());
+  }, []);
+
+  /** Abrir una conversación guardada: su historial y, después, lo que llegue en directo. */
+  const open = useCallback(async (id: string) => {
+    current.current = id;
+    setConversationId(id);
+    dispatch({ type: "reset" });
+    const past = await invoke<AgentEvent[]>("conversation_history", { id }).catch(() => []);
+    if (current.current === id) for (const e of past) dispatch(e);
+  }, []);
+
+  /** Empezar una conversación nueva (se crea al mandar el primer mensaje). */
+  const startNew = useCallback(() => {
+    current.current = undefined;
+    setConversationId(undefined);
+    dispatch({ type: "reset" });
   }, []);
 
   const prompt = useCallback(
     async (text: string, folder: string) => {
       try {
-        await send({ type: "prompt", text, folder, sessionId: session.sessionId });
+        const id = await invoke<string>("conversation_send", { text, conversationId: current.current ?? null, folder: current.current ? null : folder });
+        if (id !== current.current) await open(id);
       } catch (err) {
-        dispatch({ type: "engine_error", error: { kind: "motor", titulo: "No se pudo hablar con el agente", queHacer: "Comprueba que Node está instalado y pulsa Reintentar.", detalle: String(err) } });
+        dispatch({ type: "engine_error", error: { kind: "motor", titulo: "No se pudo hablar con el agente", queHacer: String(err), detalle: String(err) } });
       }
     },
-    [session.sessionId],
+    [open],
   );
 
   const answer = useCallback(async (id: string, allow: boolean, always = false) => {
     await send({ type: "approval", id, allow, always });
   }, []);
 
-  const stop = useCallback(() => send({ type: "stop" }), []);
+  const stop = useCallback(() => (current.current ? invoke("conversation_stop", { id: current.current }) : Promise.resolve()), []);
+  const decide = useCallback((id: string, text: string) => invoke("decision_answer", { conversationId: current.current, id, text }), []);
+  const dismiss = useCallback((id: string) => invoke("decision_dismiss", { conversationId: current.current, id }), []);
   const grant = useCallback((folder: string) => send({ type: "grant", folder }), []);
   const revoke = useCallback((folder: string) => send({ type: "revoke_grant", folder }), []);
   const addNever = useCallback((folder: string, pattern: string) => send({ type: "add_never", folder, pattern }), []);
   const removeNever = useCallback((folder: string, pattern: string) => send({ type: "remove_never", folder, pattern }), []);
 
-  return { session, prompt, answer, stop, grant, revoke, addNever, removeNever };
+  return { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, grant, revoke, addNever, removeNever };
 }
