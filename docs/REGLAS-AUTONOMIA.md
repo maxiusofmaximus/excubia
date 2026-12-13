@@ -41,3 +41,25 @@ Para que un proyecto avance con varios motores (Claude, ChatGPT, Gemini, Opencod
 | Locales | Resúmenes, clasificar, buscar; lo que no debe salir del PC. |
 
 Estos perfiles son **hipótesis**: las capacidades cambian con cada versión, así que manda la medición.
+
+## Revisor previo: los errores que se evitan antes de cometerlos
+
+Errores reales de esta sesión (lead-proyectos, 2026-12-12/13) y la pregunta que, hecha **antes** de actuar, los habría evitado:
+
+| Error | Qué pasó | La pregunta del revisor |
+|---|---|---|
+| Leer un archivo de configuración entero | Al buscar ajustes de Antigravity leí `~/.gemini/settings.json` y salió una clave de Context7 (hubo que rotarla). | «Ese archivo puede guardar claves: ¿no basta con leer los nombres de los campos?» |
+| Conceder la carpeta equivocada | Al automatizar el diálogo de carpetas acepté sin comprobar y se concedió `OneDrive\Documentos`. | «¿Has comprobado qué ruta está escrita antes de pulsar Seleccionar?» |
+| Un reemplazo masivo que rompe su propia definición | `send(` → `emit(` convirtió `emit` en una llamada a sí mismo. | «¿El patrón también toca la línea que lo define?» |
+| Un reemplazo de texto con caracteres especiales | En JavaScript, `$'` en el texto de reemplazo duplicó trozos de `session.dart`. | «¿El texto nuevo tiene `$`? Usa un reemplazo literal.» |
+| Dar un script sin haberlo probado entero | `firmar-apk.ps1` llamaba a `bash`, que en Windows abrió WSL. | «¿Lo has ejecutado de principio a fin en este PC antes de pedírselo a la persona?» |
+| Suponer que todo pasaba por la política | El motor aprobaba lecturas dentro de la carpeta sin consultar a Excubia; el señuelo se leyó. | «¿Hay alguna herramienta que el motor apruebe por su cuenta?» |
+| Preguntar lo ya decidido o lo prohibido | Alfred registró 8 decisiones, una contraria a la regla del respaldo y otra ya aceptada. | «¿Esta pregunta contradice una regla o algo ya decidido en las notas?» |
+| Decidir el diseño por la persona | Hice que PC y móvil compartieran una sola vista sin preguntar. | «¿Hay otra forma razonable de hacerlo que la persona preferiría? Pregunta.» |
+| Pulsar por nombre sin mirar | Un clic automático acertó en el botón de carpeta de la cabecera, que se llamaba igual que el proyecto. | «¿Hay más de un elemento con ese nombre?» |
+| Formato sin leer | El índice del boceto no llevaba `"v": 3`. | «¿Has leído el formato completo antes de escribir?» |
+
+De ahí salen dos reglas más:
+
+14. **Revisor previo.** Antes de un paso con efecto (escribir fuera, conceder, publicar, borrar, cambiar muchos archivos de golpe, leer configuración que puede tener claves, pedirle algo a la persona), un segundo motor, **de otra familia** y barato o local, revisa el plan con una lista corta: ¿hay secretos?, ¿es reversible?, ¿se ha comprobado el valor exacto?, ¿se ha probado?, ¿contradice una regla o algo ya decidido? Si ve un problema, lo dice antes de que pase. No decide: avisa.
+15. **Lo aprendido se queda.** Cada error que se detecta (por una prueba, por la persona o por el revisor) se apunta en las notas del proyecto como una pregunta más de la lista del revisor. Así el mismo error no se repite, y la lista crece con la experiencia de **este** PC y **estos** proyectos.
