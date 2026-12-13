@@ -28,6 +28,7 @@ const RISKY_COMMANDS: Array<[string, RegExp, string]> = [
   ["descarga", /\b(curl|wget|iwr|Invoke-WebRequest)\b[^|]*\|\s*(sh|bash|iex|pwsh|powershell)\b/i, "ejecuta código descargado"],
   ["sistema", /\bnet\s+user\b|\breg\s+(add|delete)\b|\bsetx\b/i, "cambia la configuración del sistema"],
   ["sistema", /\b(shutdown|format|diskpart)\b/i, "acción del sistema irreversible"],
+  ["programa", /\bStart-Process\b|\bcmd(\.exe)?\s+\/c\s+start\b|\b(vmconnect|mmc|regedit|control|explorer|taskmgr|services\.msc|gpedit\.msc)(\.exe)?\b/i, "abre un programa en el PC"],
 ];
 
 function isInside(folder: string, target: string): boolean {

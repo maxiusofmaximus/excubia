@@ -181,12 +181,13 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
         }
     });
 
-    // El servidor del móvil solo arranca si ya hay un móvil emparejado o al ir a emparejar uno: así
-    // Windows no pregunta por la red (ni para redes públicas) a quien no usa el móvil.
+    // El servidor del móvil solo arranca si ya hay un móvil emparejado (y Windows ya lo deja entrar por
+    // redes privadas) o al ir a emparejar uno: así Windows nunca saca su aviso, que ofrece también las
+    // redes públicas. Sin la regla, la pantalla Móvil pide «Permitir conexión del móvil».
     let movil_dir = data_dir.join("movil");
     let has_devices = std::fs::read_to_string(movil_dir.join("dispositivos.json")).is_ok_and(|t| t.contains("device_id"));
     let _ = state.movil_dir.set(movil_dir);
-    if has_devices {
+    if has_devices && crate::firewall::firewall_ok() {
         let app2 = app.clone();
         tauri::async_runtime::spawn(async move {
             let _ = ensure_server(&app2.state::<AgentState>()).await;
