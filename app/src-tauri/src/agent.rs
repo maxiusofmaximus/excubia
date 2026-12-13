@@ -19,6 +19,8 @@ pub struct AgentState {
     model_file: OnceLock<PathBuf>,
     movil_dir: OnceLock<PathBuf>,
     starting: tokio::sync::Mutex<()>,
+    /// La ventana de inicio de sesión abierta, para cerrarla en cuanto se guarda el token.
+    login: Mutex<Option<Child>>,
 }
 
 /// En desarrollo el agente vive en `<repo>/agent/src/main.ts`; `EXCUBIA_AGENT` lo sobrescribe.
@@ -270,6 +272,7 @@ pub fn claude_status() -> bool {
 pub fn claude_connect(state: State<'_, AgentState>, text: String) -> Result<(), String> {
     let credential = crate::claude_auth::Credential::parse(&text)?;
     crate::claude_auth::save(&credential)?;
+    close_login(&state);
     hub(&state)?.send_raw(json!({ "type": "__reiniciar" })).map_err(|e| e.to_string())
 }
 
@@ -281,7 +284,8 @@ pub fn claude_disconnect(state: State<'_, AgentState>) -> Result<(), String> {
 
 /** Abre una consola con el inicio de sesión del motor (`claude setup-token`): al final muestra el token. */
 #[tauri::command]
-pub fn claude_login(app: AppHandle) -> Result<(), String> {
+pub fn claude_login(app: AppHandle, state: State<'_, AgentState>) -> Result<(), String> {
+    close_login(&state); // una sola ventana: si ya había una, la nueva la sustituye
     // El motor descargado (app instalada) o, en desarrollo, el `claude` del PATH.
     let spec = app.path().resource_dir().ok().and_then(|d| crate::engine::EngineSpec::load(&d.join("motor.json")));
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -301,7 +305,7 @@ pub fn claude_login(app: AppHandle) -> Result<(), String> {
         use std::os::windows::process::CommandExt;
         let mut c = Command::new("cmd.exe");
         c.raw_arg(format!(
-            "/d /c \"\"{}\" setup-token & echo. & echo Copia el codigo de arriba (empieza por sk-ant-oat), pegalo en Excubia y pulsa Guardar. & echo. & pause\"",
+            "/d /c \"\"{}\" setup-token & echo. & echo Copia el codigo de arriba (empieza por sk-ant-oat), pegalo en Excubia y pulsa Guardar: esta ventana se cerrara sola. & echo. & pause\"",
             program.display()
         ));
         c.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE: su propia ventana, visible
@@ -313,7 +317,27 @@ pub fn claude_login(app: AppHandle) -> Result<(), String> {
         c.arg("setup-token");
         c
     };
-    command.spawn().map(|_| ()).map_err(|e| format!("No se pudo abrir el inicio de sesión: {e}"))
+    let child = command.spawn().map_err(|e| format!("No se pudo abrir el inicio de sesión: {e}"))?;
+    *state.login.lock().map_err(|e| e.to_string())? = Some(child);
+    Ok(())
+}
+
+/// Cierra la ventana de inicio de sesión con todo lo que cuelga de ella (la consola y el motor).
+fn close_login(state: &AgentState) {
+    let Some(mut child) = state.login.lock().ok().and_then(|mut l| l.take()) else { return };
+    if child.try_wait().ok().flatten().is_some() {
+        return; // la persona ya la cerró
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill")
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[tauri::command]
