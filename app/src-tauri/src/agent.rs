@@ -32,19 +32,54 @@ pub fn parse_line(line: &str) -> Option<Value> {
     serde_json::from_str::<Value>(line.trim()).ok().filter(|v| v.get("type").is_some())
 }
 
-fn spawn_agent(data_dir: &Path, hub: Arc<Hub>) -> Result<(Child, ChildStdin), String> {
-    let script = agent_script(Path::new(env!("CARGO_MANIFEST_DIR")));
-    let mut child = Command::new("node")
-        .arg("--experimental-strip-types")
-        .arg(&script)
-        .current_dir(script.parent().and_then(Path::parent).unwrap_or(Path::new(".")))
+/** Cómo arrancar el agente: en la app instalada, el ejecutable que va al lado (con su motor);
+ * en desarrollo, `node` sobre el código del repo. */
+pub struct Launch {
+    pub program: PathBuf,
+    pub args: Vec<PathBuf>,
+    pub dir: PathBuf,
+    pub claude: Option<PathBuf>,
+}
+
+pub fn launch(installed_agent: Option<PathBuf>, claude: Option<PathBuf>, manifest_dir: &Path) -> Launch {
+    match installed_agent.filter(|p| p.exists()) {
+        Some(agent) => Launch {
+            dir: agent.parent().map(Path::to_path_buf).unwrap_or_default(),
+            program: agent,
+            args: vec![],
+            claude: claude.filter(|p| p.exists()),
+        },
+        None => {
+            let script = agent_script(manifest_dir);
+            Launch {
+                dir: script.parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default(),
+                program: PathBuf::from("node"),
+                args: vec![PathBuf::from("--experimental-strip-types"), script],
+                claude: None,
+            }
+        }
+    }
+}
+
+fn spawn_agent(data_dir: &Path, how: &Launch, hub: Arc<Hub>) -> Result<(Child, ChildStdin), String> {
+    let mut command = Command::new(&how.program);
+    command.args(&how.args).current_dir(&how.dir);
+    if let Some(claude) = &how.claude {
+        command.env("EXCUBIA_CLAUDE_EXE", claude);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: sin consola suelta
+    }
+    let mut child = command
         // Datos propios del Excubia nuevo; nunca los del viejo (dev.excubia.desktop).
         .env("EXCUBIA_DATA_DIR", data_dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .map_err(|e| format!("No se pudo arrancar el agente ({}): {e}", script.display()))?;
+        .map_err(|e| format!("No se pudo arrancar el agente ({}): {e}", how.program.display()))?;
     let stdin = child.stdin.take().ok_or("sin stdin")?;
     let stdout = child.stdout.take().ok_or("sin stdout")?;
     std::thread::spawn(move || {
@@ -89,13 +124,16 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     // Hub → agente: lo arranca la primera vez y si se cerró.
     let agent_hub = hub.clone();
     let agent_dir = data_dir.clone();
+    let installed = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("excubia-agent.exe")));
+    let claude = app.path().resource_dir().ok().map(|d| d.join("motor").join("claude.exe"));
+    let how = launch(installed, claude, Path::new(env!("CARGO_MANIFEST_DIR")));
     std::thread::spawn(move || {
         let child: Mutex<Option<(Child, ChildStdin)>> = Mutex::new(None);
         while let Some(message) = to_agent.blocking_recv() {
             let mut guard = child.lock().expect("agent lock");
             let alive = guard.as_mut().is_some_and(|(c, _)| c.try_wait().ok().flatten().is_none());
             if !alive {
-                match spawn_agent(&agent_dir, agent_hub.clone()) {
+                match spawn_agent(&agent_dir, &how, agent_hub.clone()) {
                     Ok(c) => *guard = Some(c),
                     Err(e) => {
                         agent_hub.publish(json!({ "type": "engine_error", "error": {
@@ -207,6 +245,21 @@ mod tests {
     fn script_points_at_repo_agent() {
         let p = agent_script(Path::new("D:/r/app/src-tauri"));
         assert!(p.ends_with(Path::new("agent/src/main.ts")));
+    }
+
+    #[test]
+    fn the_installed_agent_wins_and_dev_falls_back_to_node() {
+        let dir = std::env::temp_dir().join(format!("excubia-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let agent = dir.join("excubia-agent.exe");
+        let claude = dir.join("claude.exe");
+        let dev = launch(Some(agent.clone()), Some(claude.clone()), Path::new("D:/r/app/src-tauri"));
+        assert_eq!(dev.program, PathBuf::from("node"));
+        std::fs::write(&agent, b"").unwrap();
+        std::fs::write(&claude, b"").unwrap();
+        let installed = launch(Some(agent.clone()), Some(claude.clone()), Path::new("D:/r/app/src-tauri"));
+        assert_eq!((installed.program, installed.claude), (agent, Some(claude)));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

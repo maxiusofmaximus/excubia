@@ -16,6 +16,11 @@ export function Mobile() {
   const [left, setLeft] = useState(0);
   const [devices, setDevices] = useState<Device[]>([]);
   const [error, setError] = useState("");
+  const [firewall, setFirewall] = useState(true);
+  useEffect(() => {
+    invoke<boolean>("firewall_ok").then(setFirewall).catch(() => undefined);
+  }, []);
+  const allow = async () => setFirewall(await invoke<boolean>("firewall_allow").catch(() => false));
 
   const refresh = useCallback(() => {
     invoke<Device[]>("mobile_devices").then(setDevices).catch((e) => setError(String(e)));
@@ -62,6 +67,14 @@ export function Mobile() {
           Desde el móvil ves lo que hace Alfred, le pides cosas y respondes sus tarjetas. La app de escritorio tiene que estar abierta.
         </p>
         {error && <p className="border-l-4 border-destructive bg-card px-4 py-2 text-sm">{error}</p>}
+        {!firewall && (
+          <div className="flex items-center gap-4 border-l-4 border-state-blocked bg-card px-4 py-3">
+            <p className="flex-1 text-sm">
+              Windows todavía no deja que el móvil se conecte a Excubia. Permítelo solo en redes privadas (Tailscale lo es); Windows te pedirá confirmación.
+            </p>
+            <Button onClick={() => void allow()}>Permitir conexión del móvil</Button>
+          </div>
+        )}
 
         {offer && left > 0 && (
           <div className="flex flex-wrap items-center gap-8 border-2 border-foreground bg-card p-6 shadow-[var(--comic-shadow)]">

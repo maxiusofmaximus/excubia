@@ -106,6 +106,10 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
         settingSources: settingSources(),
         // Los commits y PR que haga Alfred van sin firma de IA (regla del Master para sus repos).
         settings: { attribution: false },
+        // En la app instalada el motor va junto al agente (EXCUBIA_CLAUDE_EXE); en desarrollo lo busca el SDK.
+        ...(process.env.EXCUBIA_CLAUDE_EXE
+          ? { pathToClaudeCodeExecutable: process.env.EXCUBIA_CLAUDE_EXE, settingsDelivery: "initialize" as const }
+          : {}),
         // El modelo lo elige la persona en el escritorio (va en cada mensaje); si no, EXCUBIA_MODEL o el predeterminado.
         ...((msg.model ?? process.env.EXCUBIA_MODEL) ? { model: msg.model ?? process.env.EXCUBIA_MODEL } : {}),
         mcpServers: { excubia: excubiaTools },

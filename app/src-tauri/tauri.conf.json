@@ -23,13 +23,34 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "externalBin": [
+      "binaries/excubia-agent"
+    ],
+    "resources": {
+      "resources/claude.exe": "motor/claude.exe"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "languages": [
+          "Spanish"
+        ],
+        "displayLanguageSelector": false
+      }
+    },
+    "publisher": "maxiusofmaximus",
+    "shortDescription": "Excubia: Alfred trabaja en tu PC y lo manejas desde el móvil"
   }
 }

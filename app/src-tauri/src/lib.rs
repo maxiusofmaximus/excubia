@@ -1,4 +1,5 @@
 mod agent;
+mod firewall;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -61,7 +62,9 @@ pub fn run() {
             agent::agent_model,
             agent::mobile_pair,
             agent::mobile_devices,
-            agent::mobile_revoke
+            agent::mobile_revoke,
+            firewall::firewall_ok,
+            firewall::firewall_allow
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
