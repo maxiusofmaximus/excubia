@@ -57,22 +57,24 @@ Future<Pairing> pair({
   };
 }
 
-/// Un proyecto del PC en la lista (como los chats).
-class Project {
-  const Project({required this.folder, required this.name, required this.pending, required this.running, required this.current, this.last});
-  factory Project.fromJson(Map<String, dynamic> j) => Project(
+/// Una conversación del PC en la lista (como los chats), con su proyecto (carpeta).
+class ConversationInfo {
+  const ConversationInfo({required this.id, required this.title, required this.folder, required this.project, required this.pending, required this.running, this.last});
+  factory ConversationInfo.fromJson(Map<String, dynamic> j) => ConversationInfo(
+        id: j['id'] as String? ?? '',
+        title: j['title'] as String? ?? '',
         folder: j['folder'] as String? ?? '',
-        name: j['name'] as String? ?? '',
+        project: j['project'] as String? ?? '',
         pending: (j['pending'] as num?)?.toInt() ?? 0,
         running: j['running'] == true,
-        current: j['current'] == true,
         last: j['last'] as String?,
       );
+  final String id;
+  final String title;
   final String folder;
-  final String name;
+  final String project;
   final int pending;
   final bool running;
-  final bool current;
   final String? last;
 }
 
@@ -108,12 +110,15 @@ class ExcubiaClient {
     return answer;
   }
 
-  Future<void> sendMessage(String text, {String? folder}) async {
-    final a = await _post('/v1/messages', {'text': text, 'folder': ?folder});
+  /// Escribir a Alfred en una conversación, o empezar una nueva en una carpeta concedida. Devuelve su id.
+  Future<String> sendMessage(String text, {String? conversationId, String? folder}) async {
+    final a = await _post('/v1/messages', {'text': text, 'conversationId': ?conversationId, 'folder': ?folder});
     if (a.status == 403) throw const ClientException('Esa carpeta no está concedida en el PC.');
-    if (a.status == 409) throw const ClientException('Elige primero una carpeta en el escritorio.');
+    if (a.status == 409) throw ClientException(a.body.contains('busy') ? 'Alfred todavía está trabajando en esta conversación.' : 'Elige una carpeta para empezar.');
     if (a.status == 401) throw const ClientException('El PC ya no reconoce este móvil: vuelve a emparejar.');
     if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
+    final decoded = jsonDecode(a.body);
+    return decoded is Map && decoded['conversationId'] is String ? decoded['conversationId'] as String : (conversationId ?? '');
   }
 
   Future<PinnedAnswer> _get(String target) async {
@@ -129,28 +134,35 @@ class ExcubiaClient {
     return answer;
   }
 
-  /// Los proyectos del PC, con las decisiones que esperan respuesta.
-  Future<List<Project>> projects() async {
-    final a = await _get('/v1/projects');
+  /// Las conversaciones del PC y las carpetas concedidas (para empezar una nueva).
+  Future<(List<ConversationInfo>, List<String>)> conversations() async {
+    final a = await _get('/v1/conversations');
     if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
     final decoded = jsonDecode(a.body);
-    final list = decoded is Map && decoded['projects'] is List ? decoded['projects'] as List : const [];
-    return [for (final p in list.whereType<Map<String, dynamic>>()) Project.fromJson(p)];
+    final list = decoded is Map && decoded['conversations'] is List ? decoded['conversations'] as List : const [];
+    final folders = decoded is Map && decoded['folders'] is List ? (decoded['folders'] as List).whereType<String>().toList() : <String>[];
+    return ([for (final c in list.whereType<Map<String, dynamic>>()) ConversationInfo.fromJson(c)], folders);
   }
 
-  /// Mirar otro proyecto (en el móvil y en el PC).
-  Future<void> selectProject(String folder) async {
-    final a = await _post('/v1/projects/select', {'folder': folder});
-    if (a.status == 403) throw const ClientException('Esa carpeta no está concedida en el PC.');
+  /// Lo ocurrido en una conversación.
+  Future<List<Map<String, dynamic>>> history(String id) async {
+    final a = await _get('/v1/conversations/${Uri.encodeComponent(id)}');
+    if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
+    final decoded = jsonDecode(a.body);
+    final events = decoded is Map && decoded['events'] is List ? decoded['events'] as List : const [];
+    return events.whereType<Map<String, dynamic>>().toList();
+  }
+
+  Future<void> stop(String id) async {
+    final a = await _post('/v1/conversations/${Uri.encodeComponent(id)}/stop', const <String, Object>{});
     if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
   }
 
   /// Responder una decisión pendiente. Devuelve false si ya estaba respondida.
-  Future<bool> decide(String id, String text) async {
-    final a = await _post('/v1/decisions/${Uri.encodeComponent(id)}', {'text': text});
+  Future<bool> decide(String conversationId, String id, String text) async {
+    final a = await _post('/v1/conversations/${Uri.encodeComponent(conversationId)}/decisions/${Uri.encodeComponent(id)}', {'text': text});
     if (a.status == 409) {
-      final msg = a.body;
-      if (msg.contains('trabajando')) throw const ClientException('Alfred está trabajando en otro proyecto; espera a que termine.');
+      if (a.body.contains('busy')) throw const ClientException('Alfred todavía está trabajando en esta conversación.');
       return false;
     }
     if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
@@ -158,8 +170,8 @@ class ExcubiaClient {
   }
 
   /// Quitar una decisión que sobra. Devuelve false si ya no estaba pendiente.
-  Future<bool> dismiss(String id) async {
-    final a = await _post('/v1/decisions/${Uri.encodeComponent(id)}/dismiss', const <String, Object>{});
+  Future<bool> dismiss(String conversationId, String id) async {
+    final a = await _post('/v1/conversations/${Uri.encodeComponent(conversationId)}/decisions/${Uri.encodeComponent(id)}/dismiss', const <String, Object>{});
     if (a.status == 409) return false;
     if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
     return true;

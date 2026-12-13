@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../core/client.dart';
 import '../core/controller.dart';
 import '../core/session.dart';
 import 'theme.dart';
@@ -61,7 +60,12 @@ class _ChatScreenState extends State<ChatScreen> {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
           });
-          return Scaffold(
+          return PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) c.close();
+            },
+            child: Scaffold(
             body: SafeArea(
               child: Column(children: [
                 _header(s),
@@ -98,6 +102,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 _composer(),
               ]),
             ),
+          ),
           );
         },
       );
@@ -108,76 +113,29 @@ class _ChatScreenState extends State<ChatScreen> {
           color: Noche.raised,
           padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
           child: Row(children: [
+            IconButton(key: const Key('volver'), onPressed: c.close, icon: const Icon(Icons.arrow_back), tooltip: 'Conversaciones'),
             AlfredFace(face: _face[s.status]!, size: 40),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('ALFRED', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Noche.text)),
-                Text(_base(c.nextFolder ?? s.folder) ?? 'Carpeta del PC', key: const Key('carpeta'),
+                Text(_base(s.folder ?? c.newFolder) ?? 'Carpeta del PC', key: const Key('carpeta'),
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Noche.muted)),
               ]),
             ),
             Text(_label[s.status]!, key: const Key('estado'), style: TextStyle(color: _color[s.status], fontWeight: FontWeight.w800)),
-            PopupMenuButton<String>(
-              onSelected: (v) => v == 'olvidar' ? widget.onUnpair() : _pickProject(),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'proyectos', child: Text('Proyectos')),
-                PopupMenuItem(value: 'olvidar', child: Text('Olvidar este PC')),
-              ],
-            ),
+            if (s.status == Status.working || s.status == Status.blocked)
+              IconButton(
+                key: const Key('parar'),
+                onPressed: () async => _toast(await c.stop()),
+                icon: const Icon(Icons.stop_circle_outlined, color: Noche.blocked),
+                tooltip: 'Parar',
+              ),
           ]),
         ),
       );
 
   static String? _base(String? p) => p?.split(RegExp(r'[\\/]')).where((x) => x.isNotEmpty).lastOrNull;
-
-  /// Los proyectos del PC, como la lista de chats, con las decisiones que esperan respuesta.
-  Future<void> _pickProject() async {
-    List<Project> list;
-    try {
-      list = await c.projects();
-    } on Object catch (e) {
-      _toast(e.toString());
-      return;
-    }
-    if (!mounted) return;
-    if (list.isEmpty) {
-      _toast('No hay proyectos. Concede una carpeta en el PC (Excubia → Carpetas).');
-      return;
-    }
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Noche.surface,
-      isScrollControlled: true,
-      builder: (_) => SafeArea(
-        child: ListView(shrinkWrap: true, children: [
-          const Padding(padding: EdgeInsets.all(16), child: Text('PROYECTOS', style: TextStyle(fontWeight: FontWeight.w900))),
-          for (final p in list)
-            ListTile(
-              key: Key('proyecto-${p.name}'),
-              selected: p.current,
-              title: Row(children: [
-                Flexible(child: Text(p.name, overflow: TextOverflow.ellipsis)),
-                if (p.running) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.circle, size: 8, color: Noche.working)),
-              ]),
-              subtitle: p.last == null ? null : Text(p.last!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Noche.muted)),
-              trailing: p.pending > 0
-                  ? Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      color: Noche.blocked,
-                      child: Text('${p.pending}', style: const TextStyle(color: Noche.onAccent, fontWeight: FontWeight.w900)),
-                    )
-                  : null,
-              onTap: () => Navigator.of(context).pop(p.folder),
-            ),
-        ]),
-      ),
-    );
-    if (picked != null) {
-      final err = await c.openProject(picked);
-      if (err != null) _toast(err);
-    }
-  }
 
   /// De una en una, como una conversación: la siguiente aparece al responder.
   Iterable<Widget> _nextDecision(Session s) sync* {

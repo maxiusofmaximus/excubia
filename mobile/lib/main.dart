@@ -5,6 +5,7 @@ import 'core/controller.dart';
 import 'core/store.dart';
 import 'src/rust/frb_generated.dart';
 import 'ui/chat_screen.dart';
+import 'ui/home_screen.dart';
 import 'ui/pair_screen.dart';
 import 'ui/theme.dart';
 
@@ -51,7 +52,13 @@ class _ExcubiaAppState extends State<ExcubiaApp> {
         theme: excubiaTheme(),
         home: _conversation == null
             ? PairScreen(onPaired: (p) => setState(() => _open(p)))
-            : ChatScreen(conversation: _conversation!, onUnpair: _forget),
+            : ListenableBuilder(
+                listenable: _conversation!,
+                // La lista es el inicio; una conversación abierta (o una nueva) se ve encima.
+                builder: (_, _) => _conversation!.inChat
+                    ? ChatScreen(conversation: _conversation!, onUnpair: _forget)
+                    : HomeScreen(conversation: _conversation!, onUnpair: _forget),
+              ),
       );
 
   @override

@@ -7,17 +7,32 @@ import 'session.dart';
 
 enum Link { connecting, live, offline }
 
-/// Mantiene la conversación al día: se conecta, y si se corta, vuelve a intentarlo.
-/// Cada conexión trae la conversación desde el principio, así que el estado se rehace entero.
+/// Excubia en el móvil: una conexión con el PC, la lista de conversaciones y la que tiene abierta ESTE
+/// móvil. Lo que se abra aquí no cambia lo que ve el PC; los eventos en directo traen su conversationId y
+/// solo se pintan los de la conversación abierta.
 class Conversation extends ChangeNotifier {
   Conversation(this.client);
   final ExcubiaClient client;
 
+  /// La conversación abierta (o la nueva que se está escribiendo).
   Session session = const Session();
   Link link = Link.connecting;
   String? lastError;
+
+  /// Id de la conversación abierta; null = en la lista, o empezando una nueva en [newFolder].
+  String? openId;
+
+  /// Carpeta de una conversación nueva (todavía sin id hasta el primer mensaje).
+  String? newFolder;
+
+  List<ConversationInfo> list = const [];
+  List<String> folders = const [];
+
+  bool get inChat => openId != null || newFolder != null;
+
   StreamSubscription<Map<String, dynamic>>? _sub;
   Timer? _retry;
+  Timer? _refresh;
   bool _closed = false;
   int _attempt = 0;
 
@@ -31,12 +46,17 @@ class Conversation extends ChangeNotifier {
     _sub = client.events().listen(
       (event) {
         if (fresh) {
-          session = const Session();
           fresh = false;
           _attempt = 0;
+          link = Link.live;
+          // Al (re)conectar: la lista y, si hay una abierta, su historial al día.
+          unawaited(refreshList());
+          final id = openId;
+          if (id != null) unawaited(open(id));
         }
-        link = Link.live;
-        session = reduce(session, event);
+        final cid = event['conversationId'];
+        if (cid == null || cid == openId) session = reduce(session, event);
+        if (cid != null || event['type'] == 'conversation') _scheduleRefresh();
         notifyListeners();
       },
       onError: (Object e) => _lost(e),
@@ -61,30 +81,74 @@ class Conversation extends ChangeNotifier {
     _connect();
   }
 
-  /// Carpeta elegida en el móvil para el próximo mensaje; sin ella, la de la conversación.
-  String? nextFolder;
+  void _scheduleRefresh() {
+    _refresh?.cancel();
+    _refresh = Timer(const Duration(milliseconds: 600), () => unawaited(refreshList()));
+  }
 
-  void chooseFolder(String folder) {
-    nextFolder = folder;
+  Future<void> refreshList() async {
+    try {
+      final (l, f) = await client.conversations();
+      list = l;
+      folders = f;
+      notifyListeners();
+    } on Object catch (e) {
+      lastError = e.toString();
+    }
+  }
+
+  /// Abrir una conversación: su historial y, después, lo que llegue en directo.
+  Future<void> open(String id) async {
+    openId = id;
+    newFolder = null;
+    session = Session(grants: session.grants);
     notifyListeners();
+    try {
+      final past = await client.history(id);
+      if (openId != id) return;
+      var s = Session(grants: session.grants);
+      for (final e in past) {
+        s = reduce(s, e);
+      }
+      session = s;
+      notifyListeners();
+    } on Object catch (e) {
+      lastError = e.toString();
+    }
+  }
+
+  /// Empezar una conversación nueva en una carpeta concedida.
+  void startNew(String folder) {
+    openId = null;
+    newFolder = folder;
+    session = Session(grants: session.grants, folder: folder);
+    notifyListeners();
+  }
+
+  /// Volver a la lista.
+  void close() {
+    openId = null;
+    newFolder = null;
+    session = Session(grants: session.grants);
+    notifyListeners();
+    unawaited(refreshList());
   }
 
   Future<String?> send(String text) async {
     try {
-      await client.sendMessage(text, folder: nextFolder);
-      nextFolder = null;
+      final id = await client.sendMessage(text, conversationId: openId, folder: openId == null ? newFolder : null);
+      if (openId == null && id.isNotEmpty) await open(id);
       return null;
     } on Object catch (e) {
       return e.toString();
     }
   }
 
-  Future<List<Project>> projects() => client.projects();
-
-  Future<String?> openProject(String folder) async {
+  Future<String?> stop() async {
+    final id = openId;
+    if (id == null) return null;
     try {
-      await client.selectProject(folder);
-      nextFolder = null;
+      await client.stop(id);
       return null;
     } on Object catch (e) {
       return e.toString();
@@ -92,8 +156,10 @@ class Conversation extends ChangeNotifier {
   }
 
   Future<String?> decide(String id, String text) async {
+    final cid = openId;
+    if (cid == null) return 'Abre la conversación primero.';
     try {
-      final ok = await client.decide(id, text);
+      final ok = await client.decide(cid, id, text);
       return ok ? null : 'Esa decisión ya estaba respondida.';
     } on Object catch (e) {
       return e.toString();
@@ -101,8 +167,10 @@ class Conversation extends ChangeNotifier {
   }
 
   Future<String?> dismiss(String id) async {
+    final cid = openId;
+    if (cid == null) return 'Abre la conversación primero.';
     try {
-      final ok = await client.dismiss(id);
+      final ok = await client.dismiss(cid, id);
       return ok ? null : 'Esa decisión ya no estaba pendiente.';
     } on Object catch (e) {
       return e.toString();
@@ -132,6 +200,7 @@ class Conversation extends ChangeNotifier {
   void dispose() {
     _closed = true;
     _retry?.cancel();
+    _refresh?.cancel();
     _sub?.cancel();
     super.dispose();
   }

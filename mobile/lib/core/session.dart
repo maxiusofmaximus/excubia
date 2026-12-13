@@ -118,17 +118,8 @@ class Session {
 
 String _s(Map<String, dynamic> e, String k) => e[k] is String ? e[k] as String : '';
 
-bool _same(String? a, String? b) =>
-    a != null && b != null && a.replaceAll(RegExp(r'[\\/]+$'), '').toLowerCase() == b.replaceAll(RegExp(r'[\\/]+$'), '').toLowerCase();
-
 Session reduce(Session s, Map<String, dynamic> e) {
-  // Lo que hace Alfred en otro proyecto no entra en la conversación que se mira.
-  final tag = e['_proyecto'];
-  if (tag is String && s.folder != null && !_same(tag, s.folder)) return s;
   switch (e['type']) {
-    case 'project':
-      // Se pasa a mirar otro proyecto: su conversación llega detrás.
-      return Session(folder: _s(e, 'folder'), grants: s.grants);
     case 'decision':
       final id = _s(e, 'id');
       if (s.decisions.any((d) => d.id == id)) return s;

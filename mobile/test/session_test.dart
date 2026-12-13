@@ -36,18 +36,12 @@ void main() {
     expect((s.thread.last as ToolEntry).name, 'Bloqueado');
   });
 
-  test('cambiar de proyecto empieza de cero y lo de otro proyecto no entra', () {
+  test('las decisiones llegan y se van al responderlas', () {
     var s = run([
-      {'type': 'context', 'folder': 'D:\\a'},
       {'type': 'decision', 'id': 'd1', 'pregunta': '¿Sigo?', 'opciones': ['Sí']},
     ]);
     expect(s.decisions.single.opciones, ['Sí']);
-    s = reduce(s, {'type': 'project', 'folder': 'D:\\b'});
-    expect([s.thread.length, s.decisions.length], [0, 0]);
-    s = reduce(s, {'type': 'text', 'text': 'de a', '_proyecto': 'D:\\a'});
-    expect(s.thread, isEmpty);
-    s = reduce(s, {'type': 'decision', 'id': 'd2', 'pregunta': 'x', '_proyecto': 'd:\\b\\'});
-    s = reduce(s, {'type': 'decision_answered', 'id': 'd2'});
+    s = reduce(s, {'type': 'decision_answered', 'id': 'd1'});
     expect(s.decisions, isEmpty);
   });
 
