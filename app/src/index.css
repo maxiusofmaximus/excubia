@@ -176,20 +176,21 @@
   padding: 14px 20px 14px 18px;
   font-size: 14px;
   line-height: 1.55;
-  white-space: pre-wrap;
 }
+/* El texto llano (sin Md) conserva sus saltos de línea; el markdown los gestiona él. */
+.msg-bubble:not(:has(.md)) { white-space: pre-wrap; }
 .msg-bubble::before,
 .msg-bubble::after {
   content: "";
   position: absolute;
   inset: 0;
-  clip-path: polygon(0 0, 100% 3%, 98% 100%, 1.5% 97%);
+  clip-path: polygon(0 0, 100% 6px, calc(100% - 8px) 100%, 6px calc(100% - 5px));
 }
 .msg-bubble::before { z-index: -1; background: var(--card); }
 .msg-bubble::after { z-index: -2; background: var(--hard); transform: translate(-6px, 6px); }
 .msg-user .msg-bubble { color: var(--on-pale); font-weight: 600; }
-.msg-user .msg-bubble::before { background: var(--pale); clip-path: polygon(2% 3%, 100% 0, 98.5% 97%, 0 100%); }
-.msg-user .msg-bubble::after { clip-path: polygon(2% 3%, 100% 0, 98.5% 97%, 0 100%); transform: translate(6px, 6px); }
+.msg-user .msg-bubble::before { background: var(--pale); clip-path: polygon(8px 5px, 100% 0, calc(100% - 6px) calc(100% - 5px), 0 100%); }
+.msg-user .msg-bubble::after { clip-path: polygon(8px 5px, 100% 0, calc(100% - 6px) calc(100% - 5px), 0 100%); transform: translate(6px, 6px); }
 
 /* Cola de la primera burbuja de Alfred hacia su cara. */
 .msg-agent-first .msg-column { position: relative; isolation: isolate; }

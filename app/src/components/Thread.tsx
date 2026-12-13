@@ -33,7 +33,7 @@ export function Thread({ entries, status, onOpenFile }: { entries: ThreadEntry[]
             {first ? <AlfredFace status={isLast ? status : "idle"} /> : <div className="w-10 shrink-0" />}
             <div className="msg-column min-w-0">
               {first && <span className="msg-author">Alfred</span>}
-              <div className="msg-bubble">{e.text}</div>
+              <div className="msg-bubble"><Md text={e.text} onOpenFile={onOpenFile} /></div>
             </div>
           </div>
         );
