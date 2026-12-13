@@ -111,13 +111,8 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let hub = Arc::new(hub);
     let state = app.state::<AgentState>();
     let _ = state.hub.set(hub.clone());
-    let last_folder = data_dir.join("ultima-carpeta.txt");
-    if let Ok(folder) = std::fs::read_to_string(&last_folder) {
-        if !folder.trim().is_empty() {
-            hub.set_folder(folder.trim());
-        }
-    }
-    let _ = state.last_folder.set(last_folder);
+    // La última carpeta usada: la que se propone para una conversación nueva.
+    let _ = state.last_folder.set(data_dir.join("ultima-carpeta.txt"));
     let model_file = data_dir.join("modelo.txt");
     hub.set_model(std::fs::read_to_string(&model_file).ok().as_deref().map(str::trim));
     let _ = state.model_file.set(model_file);
@@ -216,14 +211,6 @@ fn hub(state: &State<'_, AgentState>) -> Result<Arc<Hub>, String> {
 pub fn agent_send(state: State<'_, AgentState>, message: Value) -> Result<(), String> {
     let hub = hub(&state)?;
     match message.get("type").and_then(Value::as_str) {
-        Some("prompt") => {
-            let text = message["text"].as_str().unwrap_or_default();
-            let folder = message["folder"].as_str();
-            if let (Some(f), Some(path)) = (folder, state.last_folder.get()) {
-                let _ = std::fs::write(path, f);
-            }
-            hub.prompt(text, folder, "escritorio").map_err(|e| e.to_string())
-        }
         Some("approval") => {
             let id = message["id"].as_str().unwrap_or_default();
             hub.answer(id, message["allow"].as_bool().unwrap_or(false), message["always"].as_bool().unwrap_or(false), "escritorio")
@@ -283,36 +270,51 @@ pub fn agent_engine(state: State<'_, AgentState>, engine: Option<String>) -> Res
     Ok(hub.engine())
 }
 
-/// Los proyectos (carpetas concedidas y conversaciones guardadas), con sus decisiones pendientes.
+/// Escribir a Alfred: en una conversación que ya existe, o en una nueva dentro de `folder`. Devuelve su id.
+/// Varias conversaciones pueden trabajar a la vez.
 #[tauri::command]
-pub fn projects_list(state: State<'_, AgentState>) -> Result<Vec<Value>, String> {
-    Ok(hub(&state)?.projects())
-}
-
-/// Mirar otro proyecto (en el PC y en los móviles). Se recuerda como última carpeta.
-#[tauri::command]
-pub fn project_select(state: State<'_, AgentState>, folder: String) -> Result<(), String> {
+pub fn conversation_send(state: State<'_, AgentState>, text: String, conversation_id: Option<String>, folder: Option<String>) -> Result<String, String> {
     let hub = hub(&state)?;
-    if !hub.is_granted(&folder) {
-        return Err("Esa carpeta no está concedida.".to_owned());
+    if let (Some(f), Some(path)) = (folder.as_deref(), state.last_folder.get()) {
+        let _ = std::fs::write(path, f);
     }
-    hub.select(&folder);
-    if let Some(path) = state.last_folder.get() {
-        let _ = std::fs::write(path, &folder);
-    }
-    Ok(())
+    hub.prompt(text.trim(), conversation_id.as_deref(), folder.as_deref(), "escritorio").map_err(|e| e.to_string())
 }
 
-/// Responder una decisión pendiente del proyecto que se mira.
+/// Todas las conversaciones (la más reciente primero), con sus decisiones pendientes.
 #[tauri::command]
-pub fn decision_answer(state: State<'_, AgentState>, id: String, text: String) -> Result<(), String> {
-    hub(&state)?.decide(&id, text.trim(), "escritorio").map_err(|e| e.to_string())
+pub fn conversations_list(state: State<'_, AgentState>) -> Result<Vec<Value>, String> {
+    Ok(hub(&state)?.conversations())
+}
+
+/// Lo ocurrido en una conversación, para abrirla.
+#[tauri::command]
+pub fn conversation_history(state: State<'_, AgentState>, id: String) -> Result<Vec<Value>, String> {
+    hub(&state)?.history(&id).map_err(|e| e.to_string())
+}
+
+/// Parar una conversación.
+#[tauri::command]
+pub fn conversation_stop(state: State<'_, AgentState>, id: String) -> Result<(), String> {
+    hub(&state)?.stop(Some(&id)).map_err(|e| e.to_string())
+}
+
+/// La carpeta que se propone para una conversación nueva (la última usada).
+#[tauri::command]
+pub fn last_folder(state: State<'_, AgentState>) -> Option<String> {
+    state.last_folder.get().and_then(|p| std::fs::read_to_string(p).ok()).map(|f| f.trim().to_owned()).filter(|f| !f.is_empty())
+}
+
+/// Responder una decisión pendiente de una conversación.
+#[tauri::command]
+pub fn decision_answer(state: State<'_, AgentState>, conversation_id: String, id: String, text: String) -> Result<(), String> {
+    hub(&state)?.decide(&conversation_id, &id, text.trim(), "escritorio").map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Quitar una decisión que sobra, sin mandarle nada a Alfred.
 #[tauri::command]
-pub fn decision_dismiss(state: State<'_, AgentState>, id: String) -> Result<(), String> {
-    hub(&state)?.dismiss(&id, "escritorio").map_err(|e| e.to_string())
+pub fn decision_dismiss(state: State<'_, AgentState>, conversation_id: String, id: String) -> Result<(), String> {
+    hub(&state)?.dismiss(&conversation_id, &id, "escritorio").map_err(|e| e.to_string())
 }
 
 /// Archivos que nunca se abren en el visor: claves y credenciales.
@@ -327,13 +329,14 @@ fn is_secret(path: &Path) -> bool {
 /// Un archivo de un proyecto para verlo dentro de Excubia (los que nombran Alfred o sus decisiones).
 /// Ruta relativa al proyecto que se mira, o absoluta; solo dentro de carpetas concedidas, nunca claves.
 #[tauri::command]
-pub fn project_file_read(state: State<'_, AgentState>, path: String) -> Result<Value, String> {
+pub fn project_file_read(state: State<'_, AgentState>, path: String, conversation_id: Option<String>) -> Result<Value, String> {
     let hub = hub(&state)?;
     let wanted = PathBuf::from(path.trim().trim_matches('`'));
     let full = if wanted.is_absolute() {
         wanted
     } else {
-        PathBuf::from(hub.folder().ok_or("No hay ningún proyecto abierto.")?).join(wanted)
+        let base = conversation_id.as_deref().and_then(|c| hub.conversation_folder(c)).ok_or("No hay ninguna conversación abierta.")?;
+        PathBuf::from(base).join(wanted)
     };
     let full = std::fs::canonicalize(&full).map_err(|_| format!("No encuentro {}.", full.display()))?;
     let inside = hub.granted_folders().iter().any(|g| std::fs::canonicalize(g).is_ok_and(|g| full.starts_with(g)));

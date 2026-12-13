@@ -119,43 +119,54 @@ async fn pair_watch_and_approve_from_the_phone() {
     assert!(answer["recovery_code"].as_str().is_some_and(|c| !c.is_empty()));
     assert_eq!(server.devices().len(), 1);
 
-    // Sin firma no hay nada; con firma, el móvil pide algo en la carpeta del escritorio.
+    // Sin firma no hay nada; con firma, el móvil sigue una conversación que empezó en el escritorio.
     let (status, _) = request(&mut tls, "GET", "/v1/state", &[], b"").await;
     assert_eq!(status, 401);
-    hub.prompt("hola", Some("D:\\proyecto"), "escritorio").unwrap();
+    let first = hub.prompt("hola", None, Some("D:\\proyecto"), "escritorio").unwrap();
     let _ = to_agent.recv().await;
-    let body = json!({ "text": "sube los cambios" }).to_string();
+    hub.publish(json!({ "type": "done", "conversationId": first }));
+    let body = json!({ "text": "sube los cambios", "conversationId": first }).to_string();
     let (status, _) = request(&mut tls, "POST", "/v1/messages", &signed(&key, &device, "POST", "/v1/messages", body.as_bytes()), body.as_bytes()).await;
     assert_eq!(status, 202);
     let prompt = to_agent.recv().await.unwrap();
-    assert_eq!(prompt["folder"], json!("D:\\proyecto"));
+    assert_eq!((prompt["folder"].clone(), prompt["conversationId"].clone()), (json!("D:\\proyecto"), json!(first)));
 
-    // Cambiar de proyecto desde el móvil: solo a una carpeta concedida.
+    // Una conversación nueva desde el móvil: solo en una carpeta concedida.
     let body = json!({ "text": "otra cosa", "folder": "C:\\Windows" }).to_string();
     let (status, _) = request(&mut tls, "POST", "/v1/messages", &signed(&key, &device, "POST", "/v1/messages", body.as_bytes()), body.as_bytes()).await;
     assert_eq!(status, 403);
     hub.publish(json!({ "type": "grants", "grants": [{ "folder": "D:\\otro", "rules": [] }] }));
-    hub.publish(json!({ "type": "done" }));
     let body = json!({ "text": "otra cosa", "folder": "D:\\otro" }).to_string();
-    let (status, _) = request(&mut tls, "POST", "/v1/messages", &signed(&key, &device, "POST", "/v1/messages", body.as_bytes()), body.as_bytes()).await;
+    let (status, answer) = request(&mut tls, "POST", "/v1/messages", &signed(&key, &device, "POST", "/v1/messages", body.as_bytes()), body.as_bytes()).await;
     assert_eq!(status, 202);
+    let second = answer["conversationId"].as_str().expect("id de la conversación nueva").to_owned();
+    assert_ne!(second, first, "la primera sigue trabajando y la nueva va en paralelo");
     assert_eq!(to_agent.recv().await.unwrap()["folder"], json!("D:\\otro"));
 
-    // Llega una tarjeta; el móvil la ve en directo y la aprueba; una segunda respuesta ya no vale.
+    // Llega una tarjeta; el móvil la ve en directo, sabe de qué conversación es y la aprueba; una segunda
+    // respuesta ya no vale.
     let mut sse = connect(&link).await;
     let head = format!(
         "GET /v1/events HTTP/1.1\r\nhost: excubia\r\n{}\r\n",
         signed(&key, &device, "GET", "/v1/events", b"").iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect::<String>()
     );
     sse.write_all(head.as_bytes()).await.unwrap();
-    hub.publish(json!({ "type": "approval_request", "id": "a1", "tool": "Bash", "summary": "git push", "reason": "sube", "canAlways": true }));
+    // Conectado cuando llega lo primero (las carpetas concedidas); el canal no repite el pasado.
     let mut seen = String::new();
     let mut chunk = [0u8; 4096];
+    while !seen.contains("grants") {
+        let n = tokio::time::timeout(Duration::from_secs(5), sse.read(&mut chunk)).await.expect("conexión a tiempo").unwrap();
+        seen.push_str(&String::from_utf8_lossy(&chunk[..n]));
+    }
+    hub.publish(json!({ "type": "approval_request", "id": "a1", "tool": "Bash", "summary": "git push", "reason": "sube", "canAlways": true, "conversationId": second }));
     while !seen.contains("approval_request") {
         let n = tokio::time::timeout(Duration::from_secs(5), sse.read(&mut chunk)).await.expect("sse a tiempo").unwrap();
         seen.push_str(&String::from_utf8_lossy(&chunk[..n]));
     }
-    assert!(seen.contains("otra cosa"), "el móvil ve también lo anterior de esta conversación");
+    assert!(seen.contains(&second), "la tarjeta dice de qué conversación es");
+    let (status, list) = request(&mut tls, "GET", "/v1/conversations", &signed(&key, &device, "GET", "/v1/conversations", b""), b"").await;
+    assert_eq!(status, 200);
+    assert_eq!(list["conversations"].as_array().map(Vec::len), Some(2));
 
     let body = json!({ "allow": true }).to_string();
     let path = "/v1/approvals/a1";

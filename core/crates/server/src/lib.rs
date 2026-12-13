@@ -109,10 +109,11 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/v1/state", get(app_state))
         .route("/v1/messages", post(message))
         .route("/v1/approvals/{id}", post(approval))
-        .route("/v1/projects", get(projects))
-        .route("/v1/projects/select", post(select_project))
-        .route("/v1/decisions/{id}", post(decision))
-        .route("/v1/decisions/{id}/dismiss", post(dismiss_decision))
+        .route("/v1/conversations", get(conversations))
+        .route("/v1/conversations/{id}", get(conversation))
+        .route("/v1/conversations/{id}/stop", post(stop))
+        .route("/v1/conversations/{id}/decisions/{decision}", post(decision))
+        .route("/v1/conversations/{id}/decisions/{decision}/dismiss", post(dismiss_decision))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     Router::new()
         .route("/v1/health", get(|| async { Json(json!({ "ok": true, "app": "excubia" })) }))
@@ -319,6 +320,7 @@ async fn authenticate(State(state): State<Arc<AppState>>, request: Request, next
     };
     let needed = match (parts.method.as_str(), parts.uri.path()) {
         ("POST", "/v1/messages") => Permission::Respond,
+        ("POST", p) if p.starts_with("/v1/conversations/") => Permission::Respond,
         ("POST", p) if p.starts_with("/v1/approvals/") => Permission::Approve,
         _ => Permission::ReadState,
     };
@@ -348,15 +350,28 @@ async fn events(State(state): State<Arc<AppState>>, Extension(device): Extension
 }
 
 async fn app_state(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(json!({ "folder": state.hub.folder() }))
+    Json(json!({ "folders": state.hub.granted_folders() }))
 }
 
 #[derive(Deserialize)]
 struct MessageBody {
     text: String,
-    /// El móvil puede cambiar de proyecto, pero solo a una carpeta ya concedida en el PC.
+    /// Seguir una conversación que ya existe…
+    #[serde(default, rename = "conversationId")]
+    conversation_id: Option<String>,
+    /// …o empezar una nueva en una carpeta ya concedida en el PC.
     #[serde(default)]
     folder: Option<String>,
+}
+
+fn hub_error(e: &HubError) -> Response {
+    match e {
+        HubError::NoFolder => refuse(StatusCode::CONFLICT, "no_folder"),
+        HubError::NoConversation => refuse(StatusCode::NOT_FOUND, "no_conversation"),
+        HubError::NotPending => refuse(StatusCode::CONFLICT, "already_answered"),
+        HubError::Busy => refuse(StatusCode::CONFLICT, "busy"),
+        HubError::AgentGone => refuse(StatusCode::SERVICE_UNAVAILABLE, "agent_gone"),
+    }
 }
 
 async fn message(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
@@ -364,37 +379,37 @@ async fn message(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
     if m.text.trim().is_empty() {
         return refuse(StatusCode::BAD_REQUEST, "empty");
     }
-    if let Some(f) = &m.folder {
-        if !state.hub.is_granted(f) {
-            return refuse(StatusCode::FORBIDDEN, "folder_not_granted");
+    if m.conversation_id.is_none() {
+        match &m.folder {
+            Some(f) if state.hub.is_granted(f) => {}
+            Some(_) => return refuse(StatusCode::FORBIDDEN, "folder_not_granted"),
+            None => return refuse(StatusCode::CONFLICT, "no_folder"),
         }
     }
-    match state.hub.prompt(m.text.trim(), m.folder.as_deref(), "movil") {
-        Ok(()) => StatusCode::ACCEPTED.into_response(),
-        Err(HubError::NoFolder) => refuse(StatusCode::CONFLICT, "no_folder"),
-        Err(e @ HubError::Busy(_)) => refuse(StatusCode::CONFLICT, &e.to_string()),
-        Err(e) => refuse(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+    match state.hub.prompt(m.text.trim(), m.conversation_id.as_deref(), m.folder.as_deref(), "movil") {
+        Ok(id) => (StatusCode::ACCEPTED, Json(json!({ "conversationId": id }))).into_response(),
+        Err(e) => hub_error(&e),
     }
 }
 
-/// Los proyectos con lo que espera a la persona (decisiones pendientes), como la lista de chats.
-async fn projects(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(json!({ "projects": state.hub.projects() }))
+/// Las conversaciones, la más reciente primero, con lo que espera a la persona.
+async fn conversations(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({ "conversations": state.hub.conversations(), "folders": state.hub.granted_folders() }))
 }
 
-#[derive(Deserialize)]
-struct SelectBody {
-    folder: String,
-}
-
-/// Mirar otro proyecto desde el móvil: solo uno ya concedido en el PC.
-async fn select_project(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
-    let Ok(b) = serde_json::from_slice::<SelectBody>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
-    if !state.hub.is_granted(&b.folder) {
-        return refuse(StatusCode::FORBIDDEN, "folder_not_granted");
+/// Lo ocurrido en una conversación, para abrirla en el móvil.
+async fn conversation(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> Response {
+    match state.hub.history(&id) {
+        Ok(events) => Json(json!({ "id": id, "folder": state.hub.conversation_folder(&id), "events": events })).into_response(),
+        Err(e) => hub_error(&e),
     }
-    state.hub.select(&b.folder);
-    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn stop(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> Response {
+    match state.hub.stop(Some(&id)) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => hub_error(&e),
+    }
 }
 
 #[derive(Deserialize)]
@@ -402,26 +417,23 @@ struct DecisionBody {
     text: String,
 }
 
-/// Responder una decisión pendiente del proyecto que se mira.
-async fn decision(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>, body: Bytes) -> Response {
+/// Responder una decisión pendiente de una conversación.
+async fn decision(State(state): State<Arc<AppState>>, UrlPath((id, decision)): UrlPath<(String, String)>, body: Bytes) -> Response {
     let Ok(d) = serde_json::from_slice::<DecisionBody>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
     if d.text.trim().is_empty() {
         return refuse(StatusCode::BAD_REQUEST, "empty");
     }
-    match state.hub.decide(&id, d.text.trim(), "movil") {
-        Ok(()) => StatusCode::ACCEPTED.into_response(),
-        Err(HubError::NotPending) => refuse(StatusCode::CONFLICT, "already_answered"),
-        Err(e @ HubError::Busy(_)) => refuse(StatusCode::CONFLICT, &e.to_string()),
-        Err(e) => refuse(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+    match state.hub.decide(&id, &decision, d.text.trim(), "movil") {
+        Ok(_) => StatusCode::ACCEPTED.into_response(),
+        Err(e) => hub_error(&e),
     }
 }
 
 /// Quitar una decisión que sobra.
-async fn dismiss_decision(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> Response {
-    match state.hub.dismiss(&id, "movil") {
+async fn dismiss_decision(State(state): State<Arc<AppState>>, UrlPath((id, decision)): UrlPath<(String, String)>) -> Response {
+    match state.hub.dismiss(&id, &decision, "movil") {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(HubError::NotPending) => refuse(StatusCode::CONFLICT, "already_answered"),
-        Err(e) => refuse(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+        Err(e) => hub_error(&e),
     }
 }
 
@@ -436,7 +448,6 @@ async fn approval(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<Strin
     let Ok(a) = serde_json::from_slice::<ApprovalBody>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
     match state.hub.answer(&id, a.allow, a.always, "movil") {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(HubError::NotPending) => refuse(StatusCode::CONFLICT, "already_answered"),
-        Err(e) => refuse(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+        Err(e) => hub_error(&e),
     }
 }

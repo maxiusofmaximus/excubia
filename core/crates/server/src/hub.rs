@@ -1,12 +1,13 @@
-//! El único punto de verdad de Excubia: reparte cada evento del agente a la ventana y a los móviles, y
-//! lleva al agente lo que piden. Cada proyecto (carpeta concedida) tiene su propia conversación, guardada
-//! en disco, como los chats de ChatGPT: cambiar de proyecto no borra nada. Alfred trabaja en un proyecto a
-//! la vez; mientras, se puede mirar otro. Las decisiones que Alfred deja pendientes quedan en su proyecto
-//! hasta que la persona responde. La primera respuesta a una tarjeta es la que vale.
+//! El único punto de verdad de Excubia: reparte los eventos del agente a la ventana y a los móviles, y
+//! lleva al agente lo que piden. Todo ocurre en **conversaciones**: cada una tiene su archivo en disco, su
+//! carpeta de trabajo y su sesión del motor, y varias pueden trabajar a la vez. No hay una «vista» común:
+//! cada dispositivo abre la conversación que quiere y filtra los eventos por `conversationId`. La primera
+//! respuesta a una tarjeta es la que vale.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{json, Value};
@@ -16,26 +17,34 @@ const HISTORY_LIMIT: usize = 1000;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum HubError {
-    #[error("esa tarjeta ya se respondió o ya no existe")]
+    #[error("esa tarjeta o decisión ya se respondió o ya no existe")]
     NotPending,
-    #[error("no hay carpeta: elige una en el escritorio primero")]
+    #[error("no hay carpeta: elige una para empezar la conversación")]
     NoFolder,
+    #[error("esa conversación no existe")]
+    NoConversation,
     #[error("el agente no está disponible")]
     AgentGone,
-    #[error("Alfred está trabajando en otro proyecto ({0}); espera a que termine o páralo")]
-    Busy(String),
+    #[error("Alfred todavía está trabajando en esta conversación; espera a que termine o páralo")]
+    Busy,
+}
+
+/// Lo que se sabe de una conversación sin leer su historial.
+#[derive(Clone)]
+struct Meta {
+    folder: String,
+    title: String,
+    created: u64,
 }
 
 #[derive(Default)]
 struct State {
-    /// La conversación del proyecto que se está mirando.
-    history: Vec<Value>,
+    conversations: HashMap<String, Meta>,
+    /// Conversaciones con un turno abierto.
+    running: HashSet<String>,
+    /// Tarjetas pendientes (sus ids son únicos en todo Excubia).
     pending: HashSet<String>,
-    /// Proyecto que se está mirando (en el PC y en los móviles a la vez).
-    folder: Option<String>,
-    /// Proyecto en el que Alfred está trabajando ahora, si hay un turno abierto.
-    run: Option<String>,
-    /// Sesión del motor por proyecto, para continuar la conversación.
+    /// Sesión del motor por conversación, para continuarla.
     sessions: HashMap<String, String>,
     grants: Option<Value>,
     model: Option<String>,
@@ -49,31 +58,40 @@ pub struct Hub {
     events: broadcast::Sender<Value>,
     inbound: mpsc::UnboundedSender<Value>,
     state: Mutex<State>,
-    /// Carpeta con una conversación por proyecto (`<huella>.jsonl`, la primera línea dice de qué carpeta es).
+    /// Carpeta con una conversación por archivo (`<id>.jsonl`; la primera línea es su ficha).
     dir: Option<PathBuf>,
+    seq: AtomicU64,
 }
 
-/// Eventos que no forman parte de la conversación: ni se guardan ni se repiten a quien llega tarde.
+/// Eventos que no forman parte de ninguna conversación guardada.
 fn is_noise(kind: Option<&str>) -> bool {
-    matches!(kind, Some("ready") | Some("grants") | Some("device_paired") | Some("context") | Some("models") | Some("project"))
+    matches!(kind, Some("ready") | Some("grants") | Some("device_paired") | Some("models") | Some("conversation") | Some("context") | Some("project"))
+}
+
+fn kind(e: &Value) -> Option<&str> {
+    e.get("type").and_then(Value::as_str)
 }
 
 fn key(folder: &str) -> String {
     folder.trim_end_matches(['\\', '/']).to_lowercase()
 }
 
-/// Huella estable de la carpeta para el nombre del archivo (FNV-1a de 64 bits).
-fn fingerprint(folder: &str) -> String {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in key(folder).bytes() {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    format!("{h:016x}")
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-fn kind(e: &Value) -> Option<&str> {
-    e.get("type").and_then(Value::as_str)
+fn base(folder: &str) -> String {
+    Path::new(folder).file_name().map_or_else(|| folder.to_owned(), |n| n.to_string_lossy().into_owned())
+}
+
+/// Título de una conversación: el principio de su primer mensaje.
+fn title_from(text: &str) -> String {
+    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut t: String = one_line.chars().take(48).collect();
+    if one_line.chars().count() > 48 {
+        t.push('…');
+    }
+    t
 }
 
 /// Decisiones que siguen esperando a la persona en una conversación.
@@ -82,103 +100,144 @@ fn pending_decisions(history: &[Value]) -> Vec<Value> {
     history.iter().filter(|e| kind(e) == Some("decision") && e.get("id").and_then(Value::as_str).is_some_and(|id| !answered.contains(id))).cloned().collect()
 }
 
+fn terminal(e: Option<&Value>) -> bool {
+    matches!(e.and_then(kind), None | Some("done") | Some("exited") | Some("engine_error") | Some("decision") | Some("decision_answered"))
+}
+
 impl Hub {
     /// El receptor es lo que hay que escribir al agente, en orden.
     pub fn new() -> (Self, mpsc::UnboundedReceiver<Value>) {
-        let (events, _) = broadcast::channel(512);
+        let (events, _) = broadcast::channel(1024);
         let (inbound, rx) = mpsc::unbounded_channel();
-        (Self { events, inbound, state: Mutex::default(), dir: None }, rx)
+        (Self { events, inbound, state: Mutex::default(), dir: None, seq: AtomicU64::new(0) }, rx)
     }
 
-    /// Como `new`, pero guarda una conversación por proyecto en la carpeta `proyectos` junto a `legacy`.
-    /// Si existe `legacy` (la conversación única de versiones anteriores), pasa a su proyecto.
+    /// Como `new`, pero guarda las conversaciones en `conversaciones/` junto a `legacy` y las recupera al
+    /// arrancar. Pasa a conversaciones lo de versiones anteriores: la conversación única (`legacy`) y las
+    /// de un proyecto (`proyectos/*.jsonl`).
     pub fn with_store(legacy: PathBuf) -> (Self, mpsc::UnboundedReceiver<Value>) {
         let (mut hub, rx) = Self::new();
-        let dir = legacy.with_file_name("proyectos");
+        let dir = legacy.with_file_name("conversaciones");
         let _ = std::fs::create_dir_all(&dir);
-        hub.dir = Some(dir);
-        let old = std::fs::read_to_string(&legacy).unwrap_or_default();
-        let events: Vec<Value> = old.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
-        let folder = events.iter().rev().find(|e| kind(e) == Some("user")).and_then(|e| e.get("folder")).and_then(Value::as_str).map(str::to_owned);
-        if let Some(f) = &folder {
-            if let Some(path) = hub.file(f) {
-                if !path.exists() {
-                    for e in &events {
-                        hub.save(f, e);
-                    }
-                }
+        hub.dir = Some(dir.clone());
+        hub.migrate(&legacy, &legacy.with_file_name("proyectos"));
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                continue;
             }
-            let _ = std::fs::rename(&legacy, legacy.with_extension("jsonl.migrado"));
-            hub.view(f, false);
+            let Some(id) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else { continue };
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let mut lines = text.lines();
+            let Some(meta) = lines.next().and_then(|l| serde_json::from_str::<Value>(l).ok()) else { continue };
+            let Some(folder) = meta.get("folder").and_then(Value::as_str) else { continue };
+            let events: Vec<Value> = lines.filter_map(|l| serde_json::from_str(l).ok()).collect();
+            let m = Meta {
+                folder: folder.to_owned(),
+                title: meta.get("title").and_then(Value::as_str).map_or_else(|| base(folder), str::to_owned),
+                created: meta.get("created").and_then(Value::as_u64).unwrap_or(0),
+            };
+            {
+                let mut s = hub.lock();
+                if let Some(sid) = events.iter().rev().find(|e| kind(e) == Some("session")).and_then(|e| e.get("sessionId")).and_then(Value::as_str) {
+                    s.sessions.insert(id.clone(), sid.to_owned());
+                }
+                s.conversations.insert(id.clone(), m);
+            }
+            // Si Excubia se cerró a medias, las tarjetas de entonces ya no valen: se cierra ese turno.
+            if !terminal(events.last()) {
+                hub.save(&id, &json!({ "type": "exited", "conversationId": id }));
+            }
         }
         (hub, rx)
     }
 
-    fn file(&self, folder: &str) -> Option<PathBuf> {
-        self.dir.as_ref().map(|d| d.join(format!("{}.jsonl", fingerprint(folder))))
-    }
-
-    fn save(&self, folder: &str, event: &Value) {
-        let Some(path) = self.file(folder) else { return };
-        let new = !path.exists();
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-            if new {
-                let _ = writeln!(f, "{}", json!({ "type": "project", "folder": folder }));
+    /// Convierte lo guardado por versiones anteriores en conversaciones (una sola vez).
+    fn migrate(&self, legacy: &Path, projects: &Path) {
+        let mut olds: Vec<(PathBuf, String)> = Vec::new();
+        if legacy.exists() {
+            olds.push((legacy.to_path_buf(), format!("c{:x}", now())));
+        }
+        for entry in std::fs::read_dir(projects).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                continue;
             }
-            let _ = writeln!(f, "{event}");
+            if let Some(stem) = path.file_stem() {
+                olds.push((path.clone(), format!("p{}", stem.to_string_lossy())));
+            }
+        }
+        for (path, id) in olds {
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let events: Vec<Value> = text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).collect();
+            let folder = events
+                .iter()
+                .find_map(|e| (kind(e) == Some("project")).then(|| e.get("folder").and_then(Value::as_str)).flatten())
+                .or_else(|| events.iter().rev().find(|e| kind(e) == Some("user")).and_then(|e| e.get("folder")).and_then(Value::as_str))
+                .map(str::to_owned);
+            if let Some(folder) = folder {
+                let title = events.iter().find(|e| kind(e) == Some("user")).and_then(|e| e.get("text")).and_then(Value::as_str).map_or_else(|| base(&folder), title_from);
+                if let Some(target) = self.file(&id) {
+                    if !target.exists() {
+                        let mut out = format!("{}\n", json!({ "type": "conversation", "id": id, "folder": folder, "title": title, "created": now() }));
+                        for e in events.iter().filter(|e| !is_noise(kind(e))) {
+                            let mut e = e.clone();
+                            if let Some(o) = e.as_object_mut() {
+                                o.remove("_proyecto");
+                                o.insert("conversationId".into(), json!(id));
+                            }
+                            out.push_str(&format!("{e}\n"));
+                        }
+                        let _ = std::fs::write(&target, out);
+                    }
+                }
+            }
+            let _ = std::fs::rename(&path, path.with_extension("jsonl.migrado"));
         }
     }
 
-    /// La conversación guardada de un proyecto.
-    fn load(&self, folder: &str) -> Vec<Value> {
-        let Some(path) = self.file(folder) else { return Vec::new() };
-        let text = std::fs::read_to_string(path).unwrap_or_default();
-        let mut events: Vec<Value> = text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|e| !is_noise(kind(e))).collect();
-        let over = events.len().saturating_sub(HISTORY_LIMIT);
-        events.drain(..over);
-        events
+    fn file(&self, id: &str) -> Option<PathBuf> {
+        // Solo ids sencillos: nunca una ruta.
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return None;
+        }
+        self.dir.as_ref().map(|d| d.join(format!("{id}.jsonl")))
+    }
+
+    fn save(&self, id: &str, event: &Value) {
+        let Some(path) = self.file(id) else { return };
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+            let _ = writeln!(f, "{event}");
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Pasa a mirar otro proyecto: carga su conversación y, si `announce`, la manda de nuevo a todos.
-    fn view(&self, folder: &str, announce: bool) {
-        let mut history = self.load(folder);
-        let running_here = self.lock().run.as_deref().is_some_and(|r| key(r) == key(folder));
-        // Si Excubia se cerró a medias en ese proyecto, las tarjetas de entonces ya no valen.
-        let last = history.last().and_then(kind);
-        if !running_here && !matches!(last, None | Some("done") | Some("exited") | Some("engine_error") | Some("decision") | Some("decision_answered")) {
-            let cut = json!({ "type": "exited" });
-            self.save(folder, &cut);
-            history.push(cut);
-        }
-        {
-            let mut s = self.lock();
-            if let Some(id) = history.iter().rev().find(|e| kind(e) == Some("session")).and_then(|e| e.get("sessionId")).and_then(Value::as_str) {
-                s.sessions.entry(key(folder)).or_insert_with(|| id.to_owned());
-            }
-            s.folder = Some(folder.to_owned());
-            s.history = history.clone();
-        }
-        if announce {
-            let _ = self.events.send(json!({ "type": "project", "folder": folder }));
-            for e in history {
-                let _ = self.events.send(e);
-            }
-        }
+    fn new_id(&self) -> String {
+        format!("c{:x}{:x}", now(), self.seq.fetch_add(1, Ordering::Relaxed))
     }
 
-    /// Un evento salido del agente (o del propio hub) para todos. Va a la conversación del proyecto donde
-    /// trabaja Alfred, aunque se esté mirando otro.
+    /// La conversación guardada (sin su ficha), para quien la abre.
+    pub fn history(&self, id: &str) -> Result<Vec<Value>, HubError> {
+        if !self.lock().conversations.contains_key(id) {
+            return Err(HubError::NoConversation);
+        }
+        let Some(path) = self.file(id) else { return Ok(Vec::new()) };
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        let mut events: Vec<Value> = text.lines().skip(1).filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|e| !is_noise(kind(e))).collect();
+        let over = events.len().saturating_sub(HISTORY_LIMIT);
+        events.drain(..over);
+        Ok(events)
+    }
+
+    /// Un evento salido del agente (o del propio hub) para todos. Si es de una conversación, se guarda en ella.
     pub fn publish(&self, event: Value) {
-        let mut event = event;
-        let mut visible = true;
+        let k = kind(&event).map(str::to_owned);
+        let cid = event.get("conversationId").and_then(Value::as_str).map(str::to_owned);
         {
             let mut s = self.lock();
-            let k = kind(&event).map(str::to_owned);
-            let target = s.run.clone().or_else(|| s.folder.clone());
             match k.as_deref() {
                 Some("approval_request") => {
                     if let Some(id) = event.get("id").and_then(Value::as_str) {
@@ -186,57 +245,40 @@ impl Hub {
                     }
                 }
                 Some("session") => {
-                    if let (Some(t), Some(id)) = (&target, event.get("sessionId").and_then(Value::as_str)) {
-                        s.sessions.insert(key(t), id.to_owned());
+                    if let (Some(c), Some(id)) = (&cid, event.get("sessionId").and_then(Value::as_str)) {
+                        s.sessions.insert(c.clone(), id.to_owned());
                     }
                 }
-                Some("done") | Some("exited") => s.pending.clear(),
+                Some("grants") => s.grants = Some(event.clone()),
                 _ => {}
             }
-            if k.as_deref() == Some("grants") {
-                s.grants = Some(event.clone());
-            } else if !is_noise(k.as_deref()) {
-                if let Some(t) = &target {
-                    event["_proyecto"] = json!(t);
-                    visible = s.folder.as_deref().is_some_and(|f| key(f) == key(t));
-                    if visible {
-                        s.history.push(event.clone());
-                        let over = s.history.len().saturating_sub(HISTORY_LIMIT);
-                        s.history.drain(..over);
-                    }
-                }
-                drop(s);
-                if let Some(t) = &target {
-                    self.save(t, &event);
-                }
-                s = self.lock();
-            }
             if matches!(k.as_deref(), Some("done") | Some("exited")) {
-                s.run = None;
+                if let Some(c) = &cid {
+                    s.running.remove(c);
+                } else {
+                    // El agente se cerró: ningún turno sigue abierto ni ninguna tarjeta vale.
+                    s.running.clear();
+                    s.pending.clear();
+                }
             }
         }
-        // Lo de otro proyecto no se pinta en la conversación que se mira, pero sí avisa (lista de proyectos).
-        if !visible {
-            let _ = self.events.send(json!({ "type": "project_activity", "folder": event["_proyecto"], "event": kind(&event) }));
-            return;
+        if let Some(c) = &cid {
+            if !is_noise(k.as_deref()) {
+                self.save(c, &event);
+            }
         }
         let _ = self.events.send(event);
     }
 
-    /// Lo ya ocurrido en el proyecto que se mira y el canal de lo que vendrá, sin huecos entre ambos.
+    /// Lo que todo dispositivo necesita al conectarse (las carpetas concedidas) y el canal en directo. Cada
+    /// dispositivo pide aparte la conversación que abre.
     pub fn subscribe(&self) -> (Vec<Value>, broadcast::Receiver<Value>) {
         let s = self.lock();
         let rx = self.events.subscribe();
-        // Primero, dónde se está trabajando (aunque la conversación aún no haya empezado).
-        let mut snapshot = vec![json!({ "type": "context", "folder": s.folder })];
-        snapshot.extend(s.history.iter().cloned());
-        if let Some(g) = &s.grants {
-            snapshot.push(g.clone());
-        }
-        (snapshot, rx)
+        (s.grants.iter().cloned().collect(), rx)
     }
 
-    /// Modelo para los próximos mensajes (`sonnet`, `opus`); sin él, el predeterminado.
+    /// Modelo para los próximos mensajes (`sonnet`, `opus`, o uno de otro motor); sin él, el predeterminado.
     pub fn set_model(&self, model: Option<&str>) {
         self.lock().model = model.filter(|m| !m.is_empty()).map(str::to_owned);
     }
@@ -263,13 +305,6 @@ impl Hub {
         self.lock().engine.clone().unwrap_or_else(|| "claude".to_owned())
     }
 
-    /// Si una carpeta está entre las concedidas (según la última lista que mandó el agente).
-    pub fn is_granted(&self, folder: &str) -> bool {
-        self.lock().grants.as_ref().and_then(|g| g.get("grants")).and_then(Value::as_array).is_some_and(|list| {
-            list.iter().filter_map(|g| g.get("folder").and_then(Value::as_str)).any(|f| key(f) == key(folder))
-        })
-    }
-
     /// Las carpetas concedidas (según la última lista que mandó el agente).
     pub fn granted_folders(&self) -> Vec<String> {
         self.lock()
@@ -281,43 +316,49 @@ impl Hub {
             .unwrap_or_default()
     }
 
-    pub fn folder(&self) -> Option<String> {
-        self.lock().folder.clone()
+    /// Si una carpeta está entre las concedidas.
+    pub fn is_granted(&self, folder: &str) -> bool {
+        self.granted_folders().iter().any(|f| key(f) == key(folder))
     }
 
-    /// La carpeta de la última conversación, recordada entre arranques: el móvil sigue en ella.
-    pub fn set_folder(&self, folder: &str) {
-        if self.lock().folder.is_none() {
-            self.view(folder, false);
-        }
+    /// La carpeta de trabajo de una conversación.
+    pub fn conversation_folder(&self, id: &str) -> Option<String> {
+        self.lock().conversations.get(id).map(|m| m.folder.clone())
     }
 
-    /// Mirar otro proyecto, sin pedir nada al agente. Alfred puede seguir trabajando en el anterior.
-    pub fn select(&self, folder: &str) {
-        let same = self.lock().folder.as_deref().is_some_and(|f| key(f) == key(folder));
-        if !same {
-            self.view(folder, true);
-        }
-    }
-
-    /// Pedir algo al agente. Sin carpeta se usa el proyecto que se mira.
-    pub fn prompt(&self, text: &str, folder: Option<&str>, origin: &str) -> Result<(), HubError> {
-        let folder = folder.map(str::to_owned).or_else(|| self.lock().folder.clone()).ok_or(HubError::NoFolder)?;
-        if let Some(r) = self.lock().run.clone() {
-            if key(&r) != key(&folder) {
-                return Err(HubError::Busy(Path::new(&r).file_name().map_or(r.clone(), |n| n.to_string_lossy().into_owned())));
+    /// Pedir algo al agente: en una conversación que ya existe, o en una nueva dentro de `folder`.
+    /// Devuelve el id de la conversación. Varias conversaciones pueden trabajar a la vez.
+    pub fn prompt(&self, text: &str, conversation: Option<&str>, folder: Option<&str>, origin: &str) -> Result<String, HubError> {
+        let (id, folder) = match conversation {
+            Some(id) => {
+                let s = self.lock();
+                let m = s.conversations.get(id).ok_or(HubError::NoConversation)?;
+                if s.running.contains(id) {
+                    return Err(HubError::Busy);
+                }
+                (id.to_owned(), m.folder.clone())
             }
-        }
-        self.select(&folder);
+            None => {
+                let folder = folder.filter(|f| !f.trim().is_empty()).ok_or(HubError::NoFolder)?.to_owned();
+                let id = self.new_id();
+                let meta = Meta { folder: folder.clone(), title: title_from(text), created: now() };
+                if let Some(path) = self.file(&id) {
+                    let _ = std::fs::write(path, format!("{}\n", json!({ "type": "conversation", "id": id, "folder": meta.folder, "title": meta.title, "created": meta.created })));
+                }
+                self.lock().conversations.insert(id.clone(), meta.clone());
+                let _ = self.events.send(json!({ "type": "conversation", "id": id, "folder": folder, "title": meta.title }));
+                (id, folder)
+            }
+        };
         let (session_id, model, mode, engine) = {
             let mut s = self.lock();
-            s.run = Some(folder.clone());
-            (s.sessions.get(&key(&folder)).cloned(), s.model.clone(), s.mode.clone(), s.engine.clone())
+            s.running.insert(id.clone());
+            (s.sessions.get(&id).cloned(), s.model.clone(), s.mode.clone(), s.engine.clone())
         };
-        self.publish(json!({ "type": "user", "text": text, "origin": origin, "folder": folder }));
-        let mut msg = json!({ "type": "prompt", "text": text, "folder": folder });
-        if let Some(id) = session_id {
-            msg["sessionId"] = json!(id);
+        self.publish(json!({ "type": "user", "text": text, "origin": origin, "folder": folder, "conversationId": id }));
+        let mut msg = json!({ "type": "prompt", "text": text, "folder": folder, "conversationId": id });
+        if let Some(sid) = session_id {
+            msg["sessionId"] = json!(sid);
         }
         if let Some(m) = model {
             msg["model"] = json!(m);
@@ -328,7 +369,17 @@ impl Hub {
         if let Some(e) = engine {
             msg["engine"] = json!(e);
         }
-        self.inbound.send(msg).map_err(|_| HubError::AgentGone)
+        self.inbound.send(msg).map_err(|_| HubError::AgentGone)?;
+        Ok(id)
+    }
+
+    /// Parar una conversación (o todas, sin id).
+    pub fn stop(&self, conversation: Option<&str>) -> Result<(), HubError> {
+        let mut msg = json!({ "type": "stop" });
+        if let Some(id) = conversation {
+            msg["conversationId"] = json!(id);
+        }
+        self.send_raw(msg)
     }
 
     /// Responder una tarjeta. Solo vale la primera respuesta.
@@ -339,103 +390,68 @@ impl Hub {
         self.inbound
             .send(json!({ "type": "approval", "id": id, "allow": allow, "always": always }))
             .map_err(|_| HubError::AgentGone)?;
-        self.publish(json!({ "type": "approval_answered", "id": id, "allow": allow, "origin": origin }));
+        // Se anota en la conversación de la tarjeta (los móviles y el PC la quitan de la vista).
+        let mut e = json!({ "type": "approval_answered", "id": id, "allow": allow, "origin": origin });
+        if let Some(c) = self.conversation_of_card(id) {
+            e["conversationId"] = json!(c);
+        }
+        self.publish(e);
         Ok(())
     }
 
-    /// Responder una decisión pendiente del proyecto que se mira: queda anotada y Alfred la recibe.
-    pub fn decide(&self, id: &str, answer: &str, origin: &str) -> Result<(), HubError> {
-        let (folder, question) = {
-            let s = self.lock();
-            let folder = s.folder.clone().ok_or(HubError::NoFolder)?;
-            let q = pending_decisions(&s.history)
-                .into_iter()
-                .find(|d| d.get("id").and_then(Value::as_str) == Some(id))
-                .and_then(|d| d.get("pregunta").and_then(Value::as_str).map(str::to_owned))
-                .ok_or(HubError::NotPending)?;
-            if let Some(r) = &s.run {
-                if key(r) != key(&folder) {
-                    return Err(HubError::Busy(Path::new(r).file_name().map_or(r.clone(), |n| n.to_string_lossy().into_owned())));
-                }
-            }
-            (folder, q)
-        };
-        {
-            // Se anota en el proyecto que se mira (aún no hay turno abierto en él).
-            let mut s = self.lock();
-            let e = json!({ "type": "decision_answered", "id": id, "respuesta": answer, "origin": origin, "_proyecto": folder });
-            s.history.push(e.clone());
-            drop(s);
-            self.save(&folder, &e);
-            let _ = self.events.send(e);
+    /// En qué conversación está una tarjeta (la busca en las que trabajan ahora).
+    fn conversation_of_card(&self, card: &str) -> Option<String> {
+        let running: Vec<String> = self.lock().running.iter().cloned().collect();
+        running.into_iter().find(|c| self.history(c).is_ok_and(|h| h.iter().any(|e| kind(e) == Some("approval_request") && e.get("id").and_then(Value::as_str) == Some(card))))
+    }
+
+    /// Responder una decisión pendiente de una conversación: queda anotada y Alfred la recibe allí.
+    pub fn decide(&self, conversation: &str, id: &str, answer: &str, origin: &str) -> Result<String, HubError> {
+        let question = pending_decisions(&self.history(conversation)?)
+            .into_iter()
+            .find(|d| d.get("id").and_then(Value::as_str) == Some(id))
+            .and_then(|d| d.get("pregunta").and_then(Value::as_str).map(str::to_owned))
+            .ok_or(HubError::NotPending)?;
+        if self.lock().running.contains(conversation) {
+            return Err(HubError::Busy);
         }
-        self.prompt(&format!("Mi decisión sobre «{question}»: {answer}"), Some(&folder), origin)
+        self.publish(json!({ "type": "decision_answered", "id": id, "respuesta": answer, "origin": origin, "conversationId": conversation }));
+        self.prompt(&format!("Mi decisión sobre «{question}»: {answer}"), Some(conversation), None, origin)
     }
 
     /// Quitar una decisión que sobra (ya decidida o que no procede) sin mandarle nada a Alfred.
-    pub fn dismiss(&self, id: &str, origin: &str) -> Result<(), HubError> {
-        let folder = {
-            let s = self.lock();
-            let folder = s.folder.clone().ok_or(HubError::NoFolder)?;
-            if !pending_decisions(&s.history).iter().any(|d| d.get("id").and_then(Value::as_str) == Some(id)) {
-                return Err(HubError::NotPending);
-            }
-            folder
-        };
-        let e = json!({ "type": "decision_answered", "id": id, "descartada": true, "origin": origin, "_proyecto": folder });
-        self.lock().history.push(e.clone());
-        self.save(&folder, &e);
-        let _ = self.events.send(e);
+    pub fn dismiss(&self, conversation: &str, id: &str, origin: &str) -> Result<(), HubError> {
+        if !pending_decisions(&self.history(conversation)?).iter().any(|d| d.get("id").and_then(Value::as_str) == Some(id)) {
+            return Err(HubError::NotPending);
+        }
+        self.publish(json!({ "type": "decision_answered", "id": id, "descartada": true, "origin": origin, "conversationId": conversation }));
         Ok(())
     }
 
-    /// Los proyectos (carpetas concedidas y conversaciones guardadas), con lo que espera a la persona.
-    pub fn projects(&self) -> Vec<Value> {
-        let (grants, view, run) = {
+    /// Todas las conversaciones, la más reciente primero, con lo que espera a la persona.
+    pub fn conversations(&self) -> Vec<Value> {
+        let (metas, running) = {
             let s = self.lock();
-            let grants: Vec<String> = s
-                .grants
-                .as_ref()
-                .and_then(|g| g.get("grants"))
-                .and_then(Value::as_array)
-                .map(|l| l.iter().filter_map(|g| g.get("folder").and_then(Value::as_str).map(str::to_owned)).collect())
-                .unwrap_or_default();
-            (grants, s.folder.clone(), s.run.clone())
+            (s.conversations.clone(), s.running.clone())
         };
-        let mut folders: Vec<String> = Vec::new();
-        let mut seen = HashSet::new();
-        for f in grants {
-            if seen.insert(key(&f)) {
-                folders.push(f);
-            }
-        }
-        if let Some(dir) = &self.dir {
-            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-                let first = std::fs::read_to_string(entry.path()).ok().and_then(|t| t.lines().next().map(str::to_owned));
-                if let Some(f) = first.and_then(|l| serde_json::from_str::<Value>(&l).ok()).and_then(|e| e.get("folder").and_then(Value::as_str).map(str::to_owned)) {
-                    if seen.insert(key(&f)) {
-                        folders.push(f);
-                    }
-                }
-            }
-        }
-        let mut out: Vec<Value> = folders
+        let mut out: Vec<Value> = metas
             .into_iter()
-            .map(|f| {
-                let history = self.load(&f);
+            .map(|(id, m)| {
+                let history = self.history(&id).unwrap_or_default();
                 let decisions = pending_decisions(&history);
                 let last = history.iter().rev().find(|e| kind(e) == Some("text")).and_then(|e| e.get("text")).and_then(Value::as_str).map(|t| t.chars().take(140).collect::<String>());
                 let updated = self
-                    .file(&f)
+                    .file(&id)
                     .and_then(|p| std::fs::metadata(p).ok())
-                    .and_then(|m| m.modified().ok())
+                    .and_then(|md| md.modified().ok())
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map_or(0, |d| d.as_secs());
+                    .map_or(m.created, |d| d.as_secs());
                 json!({
-                    "folder": f,
-                    "name": Path::new(&f).file_name().map_or(f.clone(), |n| n.to_string_lossy().into_owned()),
-                    "current": view.as_deref().is_some_and(|v| key(v) == key(&f)),
-                    "running": run.as_deref().is_some_and(|r| key(r) == key(&f)),
+                    "id": id,
+                    "title": m.title,
+                    "folder": m.folder,
+                    "project": base(&m.folder),
+                    "running": running.contains(&id),
                     "pending": decisions.len(),
                     "decisions": decisions,
                     "last": last,
@@ -443,7 +459,7 @@ impl Hub {
                 })
             })
             .collect();
-        out.sort_by(|a, b| b["updated"].as_u64().cmp(&a["updated"].as_u64()));
+        out.sort_by(|a, b| b["updated"].as_u64().cmp(&a["updated"].as_u64()).then_with(|| b["id"].as_str().cmp(&a["id"].as_str())));
         out
     }
 
@@ -469,178 +485,131 @@ mod tests {
         events.iter().map(|e| e["type"].as_str().unwrap().to_owned()).collect()
     }
 
-    #[test]
-    fn the_conversation_survives_a_restart() {
-        let path = temp_store("restart");
-        {
-            let (hub, _rx) = Hub::with_store(path.clone());
-            hub.prompt("hola", Some("D:\\a"), "movil").unwrap();
-            hub.publish(json!({ "type": "session", "sessionId": "s1" }));
-            hub.publish(json!({ "type": "text", "text": "Voy" }));
-            hub.publish(json!({ "type": "done" }));
+    fn reply(hub: &Hub, cid: &str, events: &[Value]) {
+        for e in events {
+            let mut e = e.clone();
+            e["conversationId"] = json!(cid);
+            hub.publish(e);
         }
-        let (hub, mut rx) = Hub::with_store(path.clone());
-        hub.set_folder("D:\\a");
-        assert_eq!(kinds(&hub.subscribe().0), ["context", "user", "session", "text", "done"]);
-        hub.prompt("sigue", None, "movil").unwrap();
-        let msg = rx.try_recv().unwrap();
-        assert_eq!((msg["folder"].as_str(), msg["sessionId"].as_str()), (Some("D:\\a"), Some("s1")));
     }
 
     #[test]
-    fn the_old_single_conversation_moves_to_its_project() {
-        let path = temp_store("migrate");
-        std::fs::write(&path, "{\"type\":\"user\",\"text\":\"hola\",\"folder\":\"D:\\\\a\"}\n{\"type\":\"session\",\"sessionId\":\"s0\"}\n{\"type\":\"done\"}\n").unwrap();
-        let (hub, mut rx) = Hub::with_store(path.clone());
-        assert!(!path.exists());
-        assert_eq!(kinds(&hub.subscribe().0), ["context", "user", "session", "done"]);
-        hub.prompt("sigue", None, "pc").unwrap();
-        assert_eq!(rx.try_recv().unwrap()["sessionId"], json!("s0"));
+    fn a_conversation_survives_a_restart_and_continues_its_session() {
+        let path = temp_store("restart");
+        let id = {
+            let (hub, _rx) = Hub::with_store(path.clone());
+            let id = hub.prompt("hola", None, Some("D:\\a"), "movil").unwrap();
+            reply(&hub, &id, &[json!({ "type": "session", "sessionId": "s1" }), json!({ "type": "text", "text": "Voy" }), json!({ "type": "done" })]);
+            id
+        };
+        let (hub, mut rx) = Hub::with_store(path);
+        assert_eq!(kinds(&hub.history(&id).unwrap()), ["user", "session", "text", "done"]);
+        hub.prompt("sigue", Some(&id), None, "pc").unwrap();
+        let msg = rx.try_recv().unwrap();
+        assert_eq!((msg["folder"].as_str(), msg["sessionId"].as_str(), msg["conversationId"].as_str()), (Some("D:\\a"), Some("s1"), Some(id.as_str())));
+    }
+
+    #[test]
+    fn several_conversations_work_at_the_same_time_without_mixing() {
+        let path = temp_store("parallel");
+        let (hub, _rx) = Hub::with_store(path);
+        let a = hub.prompt("en a", None, Some("D:\\a"), "pc").unwrap();
+        let b = hub.prompt("en b", None, Some("D:\\a"), "movil").unwrap();
+        assert_ne!(a, b);
+        reply(&hub, &a, &[json!({ "type": "text", "text": "de a" })]);
+        reply(&hub, &b, &[json!({ "type": "text", "text": "de b" }), json!({ "type": "done" })]);
+        assert_eq!(hub.prompt("otra", Some(&a), None, "pc"), Err(HubError::Busy), "a sigue trabajando");
+        hub.prompt("otra", Some(&b), None, "pc").unwrap();
+        assert_eq!(hub.history(&a).unwrap()[1]["text"], json!("de a"));
+        assert_eq!(hub.history(&b).unwrap()[1]["text"], json!("de b"));
+        let list = hub.conversations();
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().all(|c| c["running"] == json!(true)));
     }
 
     #[test]
     fn a_turn_cut_by_closing_excubia_is_closed_on_restart() {
         let path = temp_store("cut");
-        {
+        let id = {
             let (hub, _rx) = Hub::with_store(path.clone());
-            hub.prompt("sube", Some("D:\\a"), "movil").unwrap();
-            hub.publish(json!({ "type": "approval_request", "id": "a1" }));
-        }
-        let (hub, _rx) = Hub::with_store(path.clone());
-        hub.set_folder("D:\\a");
-        assert_eq!(hub.subscribe().0.last().unwrap()["type"], json!("exited"));
-        assert_eq!(hub.answer("a1", true, false, "movil"), Err(HubError::NotPending));
-    }
-
-    #[test]
-    fn each_project_keeps_its_own_conversation() {
-        let path = temp_store("projects");
-        let (hub, mut rx) = Hub::with_store(path);
-        hub.prompt("hola", Some("D:\\a"), "pc").unwrap();
-        hub.publish(json!({ "type": "session", "sessionId": "s1" }));
-        hub.publish(json!({ "type": "done" }));
-        hub.prompt("otra", Some("D:\\b"), "pc").unwrap();
-        let _ = rx.try_recv();
-        assert!(rx.try_recv().unwrap().get("sessionId").is_none(), "b empieza su propia sesión");
-        hub.publish(json!({ "type": "done" }));
-        hub.select("D:\\a");
-        assert_eq!(kinds(&hub.subscribe().0), ["context", "user", "session", "done"], "a sigue intacta");
-        hub.prompt("sigue", None, "pc").unwrap();
-        assert_eq!(rx.try_recv().unwrap()["sessionId"], json!("s1"));
-    }
-
-    #[test]
-    fn alfred_works_in_one_project_while_another_is_viewed() {
-        let path = temp_store("busy");
+            let id = hub.prompt("sube", None, Some("D:\\a"), "movil").unwrap();
+            reply(&hub, &id, &[json!({ "type": "approval_request", "id": "a1" })]);
+            id
+        };
         let (hub, _rx) = Hub::with_store(path);
-        hub.prompt("trabaja", Some("D:\\a"), "pc").unwrap();
-        hub.select("D:\\b");
-        // Lo que hace Alfred en «a» no se pinta en «b», pero se guarda en «a».
-        hub.publish(json!({ "type": "text", "text": "en a" }));
-        assert_eq!(kinds(&hub.subscribe().0), ["context"]);
-        assert!(matches!(hub.prompt("x", Some("D:\\b"), "pc"), Err(HubError::Busy(_))));
-        hub.publish(json!({ "type": "done" }));
-        hub.select("D:\\a");
-        assert_eq!(kinds(&hub.subscribe().0), ["context", "user", "text", "done"]);
-        hub.prompt("ahora b", Some("D:\\b"), "pc").unwrap();
+        assert_eq!(hub.history(&id).unwrap().last().unwrap()["type"], json!("exited"));
+        assert_eq!(hub.answer("a1", true, false, "movil"), Err(HubError::NotPending));
+        hub.prompt("otra vez", Some(&id), None, "pc").unwrap();
     }
 
     #[test]
-    fn decisions_wait_in_their_project_until_answered() {
+    fn older_conversations_become_conversations() {
+        let path = temp_store("migrate");
+        std::fs::write(&path, "{\"type\":\"user\",\"text\":\"hola desde la versión vieja\",\"folder\":\"D:\\\\a\"}\n{\"type\":\"session\",\"sessionId\":\"s0\"}\n{\"type\":\"done\"}\n").unwrap();
+        let projects = path.with_file_name("proyectos");
+        std::fs::create_dir_all(&projects).unwrap();
+        std::fs::write(projects.join("abc.jsonl"), "{\"type\":\"project\",\"folder\":\"D:\\\\ie\"}\n{\"type\":\"user\",\"text\":\"revisa\",\"folder\":\"D:\\\\ie\",\"_proyecto\":\"D:\\\\ie\"}\n{\"type\":\"decision\",\"id\":\"d1\",\"pregunta\":\"¿Sigo?\",\"opciones\":[],\"_proyecto\":\"D:\\\\ie\"}\n").unwrap();
+        let (hub, mut rx) = Hub::with_store(path.clone());
+        assert!(!path.exists());
+        let list = hub.conversations();
+        assert_eq!(list.len(), 2);
+        let ie = list.iter().find(|c| c["project"] == json!("ie")).unwrap();
+        assert_eq!(ie["pending"], json!(1));
+        let old = list.iter().find(|c| c["project"] == json!("a")).unwrap()["id"].as_str().unwrap().to_owned();
+        hub.prompt("sigue", Some(&old), None, "pc").unwrap();
+        assert_eq!(rx.try_recv().unwrap()["sessionId"], json!("s0"));
+    }
+
+    #[test]
+    fn decisions_wait_in_their_conversation_until_answered_or_dismissed() {
         let path = temp_store("decisions");
         let (hub, mut rx) = Hub::with_store(path);
-        hub.publish(json!({ "type": "grants", "grants": [{ "folder": "D:\\ie", "rules": [] }, { "folder": "D:\\b", "rules": [] }] }));
-        hub.prompt("revisa", Some("D:\\ie"), "pc").unwrap();
-        hub.publish(json!({ "type": "decision", "id": "d1", "pregunta": "¿Aplico las migraciones en remoto?", "opciones": ["Sí", "Todavía no"] }));
-        hub.publish(json!({ "type": "done" }));
-        let ie = hub.projects().into_iter().find(|p| p["name"] == json!("ie")).unwrap();
-        assert_eq!(ie["pending"], json!(1));
-        hub.select("D:\\b");
-        assert_eq!(hub.decide("d1", "Sí", "movil"), Err(HubError::NotPending), "solo en el proyecto que se mira");
-        hub.select("D:\\ie");
+        let id = hub.prompt("revisa", None, Some("D:\\ie"), "pc").unwrap();
+        reply(&hub, &id, &[json!({ "type": "decision", "id": "d1", "pregunta": "¿Aplico las migraciones?", "opciones": ["Sí", "Todavía no"] }), json!({ "type": "decision", "id": "d2", "pregunta": "¿Restauro el respaldo?", "opciones": [] }), json!({ "type": "done" })]);
+        assert_eq!(hub.conversations()[0]["pending"], json!(2));
+        hub.dismiss(&id, "d2", "pc").unwrap();
         while rx.try_recv().is_ok() {}
-        hub.decide("d1", "Todavía no", "movil").unwrap();
-        assert_eq!(rx.try_recv().unwrap()["text"], json!("Mi decisión sobre «¿Aplico las migraciones en remoto?»: Todavía no"));
-        assert_eq!(hub.projects().into_iter().find(|p| p["name"] == json!("ie")).unwrap()["pending"], json!(0));
-        assert_eq!(hub.decide("d1", "Sí", "pc"), Err(HubError::NotPending));
+        hub.decide(&id, "d1", "Todavía no", "movil").unwrap();
+        assert_eq!(rx.try_recv().unwrap()["text"], json!("Mi decisión sobre «¿Aplico las migraciones?»: Todavía no"));
+        assert_eq!(hub.conversations()[0]["pending"], json!(0));
+        assert_eq!(hub.decide(&id, "d1", "Sí", "pc"), Err(HubError::NotPending));
     }
 
     #[test]
-    fn a_decision_that_is_not_needed_can_be_dismissed_without_telling_alfred() {
-        let path = temp_store("dismiss");
+    fn the_first_answer_wins_and_is_noted_in_its_conversation() {
+        let path = temp_store("answer");
         let (hub, mut rx) = Hub::with_store(path);
-        hub.prompt("revisa", Some("D:\\ie"), "pc").unwrap();
-        hub.publish(json!({ "type": "decision", "id": "d1", "pregunta": "¿Restauro el respaldo?", "opciones": [] }));
-        hub.publish(json!({ "type": "done" }));
+        let id = hub.prompt("sube", None, Some("D:\\a"), "pc").unwrap();
+        reply(&hub, &id, &[json!({ "type": "approval_request", "id": "a1" })]);
         while rx.try_recv().is_ok() {}
-        hub.dismiss("d1", "pc").unwrap();
-        assert!(rx.try_recv().is_err(), "a Alfred no le llega nada");
-        assert_eq!(hub.projects()[0]["pending"], json!(0));
-        assert_eq!(hub.dismiss("d1", "pc"), Err(HubError::NotPending));
-    }
-
-    #[test]
-    fn the_first_answer_wins() {
-        let (hub, mut rx) = Hub::new();
-        hub.publish(json!({ "type": "approval_request", "id": "a1" }));
         assert_eq!(hub.answer("a1", true, false, "movil"), Ok(()));
         assert_eq!(hub.answer("a1", false, false, "escritorio"), Err(HubError::NotPending));
         assert_eq!(rx.try_recv().unwrap()["allow"], json!(true));
-        assert!(rx.try_recv().is_err());
+        assert_eq!(hub.history(&id).unwrap().last().unwrap()["type"], json!("approval_answered"));
     }
 
     #[test]
-    fn a_late_subscriber_sees_the_conversation_so_far() {
-        let (hub, _rx) = Hub::new();
-        hub.prompt("hola", Some("D:\\a"), "escritorio").unwrap();
-        hub.publish(json!({ "type": "text", "text": "Voy" }));
-        assert_eq!(kinds(&hub.subscribe().0), ["context", "user", "text"]);
-    }
-
-    #[test]
-    fn the_phone_continues_in_the_last_folder_and_session() {
-        let (hub, mut rx) = Hub::new();
-        assert_eq!(hub.prompt("x", None, "movil"), Err(HubError::NoFolder));
-        hub.prompt("hola", Some("D:\\a"), "escritorio").unwrap();
-        hub.publish(json!({ "type": "session", "sessionId": "s1" }));
-        hub.prompt("sigue", None, "movil").unwrap();
-        let _ = rx.try_recv();
-        let second = rx.try_recv().unwrap();
-        assert_eq!(second["folder"], json!("D:\\a"));
-        assert_eq!(second["sessionId"], json!("s1"));
-    }
-
-    #[test]
-    fn the_engine_goes_with_each_prompt() {
+    fn engine_mode_and_model_go_with_each_prompt() {
         let (hub, mut rx) = Hub::new();
         hub.set_engine(Some("opencode"));
-        hub.prompt("a", Some("D:/p"), "pc").unwrap();
-        assert_eq!(rx.try_recv().unwrap()["engine"], json!("opencode"));
+        hub.set_mode(Some("libre"));
+        hub.set_model(Some("opencode/x"));
+        let id = hub.prompt("a", None, Some("D:/p"), "pc").unwrap();
+        let msg = rx.try_recv().unwrap();
+        assert_eq!((msg["engine"].as_str(), msg["mode"].as_str(), msg["model"].as_str()), (Some("opencode"), Some("libre"), Some("opencode/x")));
+        assert_eq!(msg["conversationId"], json!(id));
         hub.set_engine(Some("otro"));
         assert_eq!(hub.engine(), "claude");
-    }
-
-    #[test]
-    fn the_permission_mode_goes_with_each_prompt() {
-        let (hub, mut rx) = Hub::new();
-        hub.prompt("a", Some("D:/p"), "pc").unwrap();
-        assert!(rx.try_recv().unwrap().get("mode").is_none());
-        hub.set_mode(Some("libre"));
-        hub.prompt("b", Some("D:/p"), "pc").unwrap();
-        assert_eq!(rx.try_recv().unwrap()["mode"], json!("libre"));
         hub.set_mode(Some("otra cosa"));
         assert_eq!(hub.mode(), "importante");
     }
 
     #[test]
-    fn the_chosen_model_goes_with_each_prompt() {
-        let (hub, mut rx) = Hub::new();
-        hub.set_model(Some("opus"));
-        hub.prompt("hola", Some("D:\\a"), "escritorio").unwrap();
-        assert_eq!(rx.try_recv().unwrap()["model"], json!("opus"));
-        hub.set_model(None);
-        hub.prompt("hola", None, "movil").unwrap();
-        assert!(rx.try_recv().unwrap().get("model").is_none());
+    fn a_new_conversation_needs_a_folder_and_ids_are_never_paths() {
+        let (hub, _rx) = Hub::new();
+        assert_eq!(hub.prompt("x", None, None, "movil"), Err(HubError::NoFolder));
+        assert_eq!(hub.prompt("x", Some("no-existe"), None, "movil"), Err(HubError::NoConversation));
+        assert!(hub.file("..\\..\\x").is_none());
     }
 
     #[test]
@@ -650,13 +619,5 @@ mod tests {
         hub.publish(json!({ "type": "grants", "grants": [{ "folder": "D:\\A\\", "rules": [] }] }));
         assert!(hub.is_granted("d:\\a"));
         assert!(!hub.is_granted("D:\\b"));
-    }
-
-    #[test]
-    fn the_remembered_folder_lets_the_phone_start() {
-        let (hub, mut rx) = Hub::new();
-        hub.set_folder("D:\\recordada");
-        hub.prompt("hola", None, "movil").unwrap();
-        assert_eq!(rx.try_recv().unwrap()["folder"], json!("D:\\recordada"));
     }
 }
