@@ -1,5 +1,5 @@
 // La comprobación final: al terminar, Excubia ejecuta las pruebas del proyecto y muestra el resultado.
-import { exec, spawnSync } from "node:child_process";
+import { exec, execSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -40,6 +40,20 @@ export function detectTestCommand(folder: string): string | undefined {
 }
 
 export interface CheckResult { command: string; ok: boolean; output: string }
+
+/**
+ * Huella del estado de trabajo de un repo git (cambios sin commit y último commit), para saber si un turno
+ * cambió algo. Sin git, nada: entonces cuenta si Alfred usó herramientas que escriben.
+ */
+export function workSnapshot(folder: string): string | undefined {
+  if (!existsSync(path.join(folder, ".git"))) return undefined;
+  try {
+    const run = (args: string) => execSync(`git ${args}`, { cwd: folder, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15_000 });
+    return `${run("rev-parse HEAD").trim()}\n${run("status --porcelain")}`;
+  } catch {
+    return undefined;
+  }
+}
 
 export function runCheck(folder: string, timeoutMs = 10 * 60_000): Promise<CheckResult | undefined> {
   const command = detectTestCommand(folder);

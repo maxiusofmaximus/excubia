@@ -123,12 +123,14 @@ export default function App() {
                   </div>
                 ))}
                 {session.check && (
-                  <div className={session.check.ok ? "border-l-4 border-state-done bg-card px-4 py-3" : "border-l-4 border-destructive bg-card px-4 py-3"}>
-                    <p className="text-sm font-semibold">
-                      {session.check.ok ? "Comprobación final: las pruebas pasan" : "Comprobación final: las pruebas fallan"}
-                    </p>
-                    <pre className="mt-1 max-h-40 overflow-auto font-mono text-xs text-muted-foreground">{session.check.command}{"\n"}{session.check.output}</pre>
-                  </div>
+                  // Excubia ejecuta las pruebas del proyecto cuando Alfred cambió algo. Si pasan, una línea;
+                  // si fallan, la salida a la vista.
+                  <details open={!session.check.ok} className={session.check.ok ? "px-1 text-xs text-muted-foreground" : "border-l-4 border-destructive bg-card px-4 py-3"}>
+                    <summary className={session.check.ok ? "cursor-pointer" : "cursor-pointer text-sm font-semibold"}>
+                      {session.check.ok ? `✓ Las pruebas del proyecto pasan (${session.check.command}) · ver salida` : `Las pruebas del proyecto fallan (${session.check.command})`}
+                    </summary>
+                    <pre className="mt-1 max-h-40 overflow-auto font-mono text-xs text-muted-foreground">{session.check.output}</pre>
+                  </details>
                 )}
                 {session.engineError && (
                   <div className="comic-slab px-6 py-3 text-primary-foreground" style={{ "--slab-bg": "var(--destructive)" } as React.CSSProperties}>

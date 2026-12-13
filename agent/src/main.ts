@@ -5,7 +5,7 @@ import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResu
 import { z } from "zod";
 import { decide } from "./policy.ts";
 import { classifyEngineError } from "./errors.ts";
-import { runCheck } from "./check.ts";
+import { runCheck, workSnapshot } from "./check.ts";
 import { existsSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -110,7 +110,12 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
   }
 
   let lastText: string | undefined;
+  // La comprobación final (pruebas del proyecto) solo tiene sentido si el turno cambió algo.
+  const before = workSnapshot(msg.folder);
+  let mayHaveWritten = false;
+  const changed = () => (before !== undefined ? workSnapshot(msg.folder) !== before : mayHaveWritten);
   const canUseTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
+    if (!["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "TodoWrite"].includes(toolName)) mayHaveWritten = true;
     const d = decide(toolName, input, msg.folder, { mode: msg.mode, never: store.never(msg.folder) });
     if (d.kind === "deny") {
       send({ type: "denied", tool: toolName, summary: summarize(input), reason: d.reason });
@@ -163,7 +168,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
         gate: acpGate,
         signal: current.signal,
       });
-      const check = await runCheck(msg.folder);
+      const check = changed() ? await runCheck(msg.folder) : undefined;
       if (check) send({ type: "check", ...check });
       send(done ?? { type: "done" });
     } catch (err) {
@@ -219,7 +224,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
         }
       } else if (m.type === "result") {
         if (m.subtype === "success") {
-          const check = await runCheck(msg.folder);
+          const check = changed() ? await runCheck(msg.folder) : undefined;
           if (check) send({ type: "check", ...check });
         } else
           send({ type: "engine_error", error: classifyEngineError({ text: m.errors?.join("\n") ?? m.subtype }) });

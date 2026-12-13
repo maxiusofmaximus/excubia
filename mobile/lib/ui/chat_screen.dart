@@ -82,7 +82,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       for (final a in s.approvals) _approval(a),
                       for (final p in s.problems) _note('A Alfred le falta algo: ${p.que}', p.porque, Noche.blocked),
                       if (s.check != null)
-                        _note(s.check!.ok ? 'Comprobación final: las pruebas pasan' : 'Comprobación final: las pruebas fallan', s.check!.command,
+                        _note(s.check!.ok ? '✓ Las pruebas del proyecto pasan' : 'Las pruebas del proyecto fallan', s.check!.command,
                             s.check!.ok ? Noche.done : Noche.blocked),
                       if (s.engineError != null)
                         Padding(
