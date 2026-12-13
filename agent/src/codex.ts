@@ -1,0 +1,199 @@
+// Motor ChatGPT: Codex App Server (`codex app-server`, JSON-RPC por stdio, sin campo "jsonrpc").
+// Inicia sesión con la cuenta de ChatGPT de la persona («codex login»). Un proceso vivo, un hilo por carpeta.
+// Codex pregunta (approvalPolicy «untrusted») y cada petición pasa por la misma política que los demás motores.
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { Outbound } from "./protocol.ts";
+import type { Gate } from "./acp.ts";
+import { unwrapShell } from "./policy.ts";
+
+type Pending = { resolve: (v: any) => void; reject: (e: Error) => void };
+
+/** Resumen corto de un comando de Codex: sin el `pwsh.exe -Command "..."` que lo envuelve. */
+export function shortCommand(command: string): string {
+  return unwrapShell(command).slice(0, 200);
+}
+
+export class CodexEngine {
+  private child?: ChildProcessWithoutNullStreams;
+  private nextId = 0;
+  private pending = new Map<number, Pending>();
+  private threads = new Map<string, { id: string; model?: string }>();
+  private ready?: Promise<void>;
+  private onNote?: (method: string, params: any) => void;
+  private onRequest?: (method: string, params: any) => Promise<unknown>;
+
+  private start(): Promise<void> {
+    if (this.ready) return this.ready;
+    const exe = process.env.EXCUBIA_CODEX ?? "codex";
+    const child =
+      process.platform === "win32"
+        ? spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", exe, "app-server"], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true })
+        : spawn(exe, ["app-server"], { stdio: ["pipe", "pipe", "pipe"] });
+    this.child = child;
+    let buf = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => {
+      buf += d;
+      let i: number;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        void this.handle(line);
+      }
+    });
+    child.stderr.resume();
+    const died = (why: string) => {
+      for (const p of this.pending.values()) p.reject(new Error(why));
+      this.pending.clear();
+      this.threads.clear();
+      this.ready = undefined;
+      this.child = undefined;
+    };
+    child.on("exit", (code) => died(`ChatGPT (Codex) se cerró (código ${code}).`));
+    child.on("error", (err) => died(`No se pudo arrancar Codex: ${err.message}`));
+    this.ready = this.request("initialize", { clientInfo: { name: "excubia", title: "Excubia", version: "3.1.0" }, capabilities: null }).then(() => {
+      this.child?.stdin.write(`${JSON.stringify({ method: "initialized" })}\n`);
+    });
+    return this.ready;
+  }
+
+  private request(method: string, params: unknown): Promise<any> {
+    const id = ++this.nextId;
+    return new Promise((resolve, reject) => {
+      if (!this.child) return reject(new Error("Codex no está en marcha."));
+      this.pending.set(id, { resolve, reject });
+      this.child.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
+    });
+  }
+
+  private async handle(line: string): Promise<void> {
+    let m: any;
+    try {
+      m = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (m.id !== undefined && !m.method) {
+      const p = this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id);
+      if (m.error) p.reject(new Error(m.error.message ?? "Error de Codex"));
+      else p.resolve(m.result);
+      return;
+    }
+    if (m.method && m.id !== undefined) {
+      try {
+        const result = await (this.onRequest?.(m.method, m.params) ?? Promise.reject(new Error("sin turno activo")));
+        this.child?.stdin.write(`${JSON.stringify({ id: m.id, result })}\n`);
+      } catch (err) {
+        this.child?.stdin.write(`${JSON.stringify({ id: m.id, error: { code: -32601, message: err instanceof Error ? err.message : String(err) } })}\n`);
+      }
+      return;
+    }
+    if (m.method) this.onNote?.(m.method, m.params);
+  }
+
+  /** Los modelos que ofrece la cuenta de ChatGPT, para la cabecera. */
+  async listModels(send: (m: Outbound) => void): Promise<void> {
+    await this.start();
+    const r = await this.request("model/list", { includeHidden: false });
+    const data = (r?.data ?? []) as Array<{ id: string; model: string; displayName: string; hidden: boolean }>;
+    send({ type: "models", engine: "chatgpt", options: data.filter((d) => !d.hidden).map((d) => ({ value: d.model ?? d.id, name: d.displayName ?? d.model })) });
+  }
+
+  async prompt(opts: { text: string; folder: string; model?: string; preamble: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
+    const { send, gate } = opts;
+    await this.start();
+    let thread = this.threads.get(opts.folder);
+    if (!thread || (opts.model && thread.model !== opts.model)) {
+      // Codex pregunta por todo lo que no sea leer de forma segura; Excubia decide con su política.
+      const t = await this.request("thread/start", {
+        cwd: opts.folder,
+        approvalPolicy: "untrusted",
+        sandbox: "danger-full-access",
+        developerInstructions: opts.preamble,
+        ...(opts.model ? { model: opts.model } : {}),
+      });
+      thread = { id: String(t.thread.id), model: opts.model };
+      this.threads.set(opts.folder, thread);
+    }
+    send({ type: "session", sessionId: thread.id });
+
+    const fileChanges = new Map<string, string[]>();
+    let turnId: string | undefined;
+    let denied = 0;
+    let spokeAfterDeny = true;
+    let finished!: (err?: string) => void;
+    const done = new Promise<string | undefined>((r) => (finished = r));
+
+    this.onNote = (method, p) => {
+      if (p?.threadId && p.threadId !== thread!.id) return;
+      if (method === "item/started") {
+        const it = p.item;
+        if (it.type === "commandExecution") send({ type: "tool", name: "Bash", summary: shortCommand(String(it.command ?? "")) });
+        else if (it.type === "fileChange") {
+          const paths = (it.changes ?? []).map((c: { path: string }) => c.path);
+          fileChanges.set(it.id, paths);
+          send({ type: "tool", name: "Write", summary: paths.join(", ").slice(0, 200) });
+        } else if (it.type === "webSearch") send({ type: "tool", name: "WebSearch", summary: String(it.query ?? "") });
+        else if (it.type === "mcpToolCall") send({ type: "tool", name: String(it.tool ?? "mcp"), summary: String(it.server ?? "") });
+      } else if (method === "item/completed" && p.item?.type === "agentMessage" && p.item.text) {
+        spokeAfterDeny = true;
+        send({ type: "text", text: String(p.item.text) });
+      } else if (method === "turn/completed") finished(p.turn?.error ? String(p.turn.error.message ?? JSON.stringify(p.turn.error)) : undefined);
+      else if (method === "error") finished(String(p?.error?.message ?? p?.message ?? "Error de Codex"));
+    };
+
+    this.onRequest = async (method, p) => {
+      const verdict = async (tool: string, input: Record<string, unknown>) => {
+        const v = await gate({ tool, input });
+        if (v === "deny") {
+          denied++;
+          spokeAfterDeny = false;
+        }
+        return v;
+      };
+      if (method === "item/commandExecution/requestApproval") {
+        const cmd = String(p.command ?? "");
+        const v = await verdict("Bash", { command: p.cwd ? `cd "${p.cwd}" && ${cmd}` : cmd });
+        return { decision: v === "allow" ? "accept" : "decline" };
+      }
+      if (method === "item/fileChange/requestApproval") {
+        const paths = fileChanges.get(p.itemId) ?? [];
+        for (const file of paths.length ? paths : [p.grantRoot ?? opts.folder]) {
+          if ((await verdict("Write", { file_path: file })) === "deny") return { decision: "decline" };
+        }
+        return { decision: "accept" };
+      }
+      if (method === "execCommandApproval") {
+        const cmd = (p.command as string[]).join(" ");
+        const v = await verdict("Bash", { command: `cd "${p.cwd}" && ${cmd}` });
+        return { decision: v === "allow" ? "approved" : { denied: { rejection: "Rechazado por Excubia." } } };
+      }
+      if (method === "applyPatchApproval") {
+        const files = Object.keys(p.fileChanges ?? {});
+        for (const file of files) if ((await verdict("Write", { file_path: file })) === "deny") return { decision: { denied: { rejection: "Rechazado por Excubia." } } };
+        return { decision: "approved" };
+      }
+      // Pedir permisos extra o preguntas a la persona: por ahora no; Codex sigue sin ellos.
+      throw new Error(`Excubia todavía no admite ${method}.`);
+    };
+
+    const cancel = () => {
+      if (turnId) void this.request("turn/interrupt", { threadId: thread!.id, turnId }).catch(() => undefined);
+    };
+    opts.signal.addEventListener("abort", cancel, { once: true });
+    try {
+      const r = await this.request("turn/start", { threadId: thread.id, input: [{ type: "text", text: opts.text, text_elements: [] }] });
+      turnId = r?.turn?.id;
+      const err = await done;
+      if (err) throw new Error(err);
+      if (denied > 0 && !spokeAfterDeny) send({ type: "text", text: "ChatGPT paró al rechazarse un paso. Dime cómo seguir." });
+      send({ type: "done", sessionId: thread.id, result: "ok" });
+    } finally {
+      opts.signal.removeEventListener("abort", cancel);
+      this.onNote = undefined;
+      this.onRequest = undefined;
+    }
+  }
+}

@@ -264,7 +264,7 @@ pub fn agent_mode(state: State<'_, AgentState>, mode: Option<String>) -> Result<
     Ok(hub.mode())
 }
 
-/// Motor de Alfred: `claude` (predeterminado), `opencode` o `antigravity`. Se guarda.
+/// Motor de Alfred: `claude` (predeterminado), `opencode`, `antigravity` o `chatgpt`. Se guarda.
 #[tauri::command]
 pub fn agent_engine(state: State<'_, AgentState>, engine: Option<String>) -> Result<String, String> {
     let hub = hub(&state)?;
@@ -272,6 +272,7 @@ pub fn agent_engine(state: State<'_, AgentState>, engine: Option<String>) -> Res
         let e = match e.as_str() {
             "opencode" => "opencode",
             "antigravity" => "antigravity",
+            "chatgpt" => "chatgpt",
             _ => "claude",
         };
         hub.set_engine(Some(e));

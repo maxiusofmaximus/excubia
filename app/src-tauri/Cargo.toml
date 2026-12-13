@@ -1,6 +1,6 @@
 [package]
 name = "excubia"
-version = "3.1.0-alpha.2"
+version = "3.1.0-alpha.3"
 description = "Excubia: un agente principal en tu PC, controlado desde el móvil"
 authors = ["maxiusofmaximus"]
 edition = "2024"

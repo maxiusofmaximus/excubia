@@ -5,7 +5,7 @@ import type { EngineModels } from "@/lib/session";
 // Motor de Alfred (Claude u Opencode) y su modelo. Claude: Sonnet por defecto (más barato) u Opus.
 // Opencode: los modelos que él mismo lista (aparecen tras el primer mensaje); el elegido se recuerda por motor.
 const KEY = (engine: string) => `excubia.modelo.${engine}`;
-const ENGINE_LABEL: Record<string, string> = { claude: "Claude", opencode: "Opencode", antigravity: "Antigravity" };
+const ENGINE_LABEL: Record<string, string> = { claude: "Claude", opencode: "Opencode", antigravity: "Antigravity", chatgpt: "ChatGPT" };
 
 export function ModelSwitch({ models }: { models?: EngineModels }) {
   const [engine, setEngine] = useState("claude");
@@ -25,7 +25,8 @@ export function ModelSwitch({ models }: { models?: EngineModels }) {
     invoke<string>("agent_model", { model: m }).then(setModel).catch(() => undefined);
   };
   const toggleEngine = async () => {
-    const next = engine === "claude" ? "opencode" : engine === "opencode" ? "antigravity" : "claude";
+    const order = ["claude", "opencode", "antigravity", "chatgpt"];
+    const next = order[(order.indexOf(engine) + 1) % order.length];
     const e = await invoke<string>("agent_engine", { engine: next }).catch(() => engine);
     setEngine(e);
     if (e !== "claude") void invoke("agent_send", { message: { type: "list_models", engine: e } }).catch(() => undefined);
@@ -36,7 +37,7 @@ export function ModelSwitch({ models }: { models?: EngineModels }) {
   const engineModels = models?.engine === engine ? models : undefined;
   return (
     <div className="flex items-center gap-1">
-      <button onClick={() => void toggleEngine()} title="Motor de Alfred: Claude, Opencode o Antigravity (pulsa para cambiar)"
+      <button onClick={() => void toggleEngine()} title="Motor de Alfred: Claude, Opencode, Antigravity o ChatGPT (pulsa para cambiar)"
         className="border px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground">
         {ENGINE_LABEL[engine] ?? "Claude"}
       </button>

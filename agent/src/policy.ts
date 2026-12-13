@@ -44,7 +44,7 @@ const ASK_WHEN_CAREFUL: Rule[] = [
 
 /** Comandos que solo miran: una ruta fuera de la carpeta en ellos no necesita permiso. */
 const READ_ONLY = new Set(
-  "ls dir cat type head tail less more grep rg egrep fgrep find fd wc stat file du df tree which where whereis echo printf pwd test realpath readlink basename dirname sort uniq cut awk diff cmp sha256sum md5sum certutil node python python3 git docker supabase get-childitem get-content select-string test-path get-item get-itemproperty resolve-path measure-object".split(
+  "ls dir cat type head tail less more grep rg egrep fgrep find fd wc stat file du df tree which where whereis echo printf pwd test realpath readlink basename dirname sort uniq cut awk diff cmp sha256sum md5sum certutil node python python3 git docker supabase get-childitem get-content select-string test-path get-item get-itemproperty resolve-path measure-object start-process start invoke-item".split(
     " ",
   ),
 );
@@ -115,6 +115,24 @@ function targetPath(input: Record<string, unknown>): string | undefined {
   return typeof p === "string" && p.length > 0 ? p : undefined;
 }
 
+/**
+ * Lo que de verdad ejecuta un comando que envuelve a otro shell: `pwsh -Command "..."`, `powershell -c '...'`,
+ * `bash -lc "..."`, `cmd /c "..."`. Codex y a veces Claude meten todo un guion dentro de un solo -Command;
+ * sin desenvolverlo, la política solo vería el nombre del shell.
+ */
+export function unwrapShell(command: string): string {
+  let cmd = command.trim();
+  for (let i = 0; i < 3; i++) {
+    const m =
+      /^(?:&\s*)?"?[^"\s]*?\b(?:pwsh|powershell)(?:\.exe)?"?(?:\s+-(?:NoProfile|NoLogo|NonInteractive|ExecutionPolicy\s+\S+|InputFormat\s+\S+|OutputFormat\s+\S+))*\s+-(?:Command|c)\s+(["'])([\s\S]*)\1\s*$/i.exec(cmd) ??
+      /^"?[^"\s]*?\b(?:bash|sh|zsh)(?:\.exe)?"?\s+-l?c\s+(["'])([\s\S]*)\1\s*$/i.exec(cmd) ??
+      /^"?[^"\s]*?\bcmd(?:\.exe)?"?(?:\s+\/d)?\s+\/[cs]\s+(["'])([\s\S]*)\1\s*$/i.exec(cmd);
+    if (!m) break;
+    cmd = m[2].replace(/\\"/g, '"').trim();
+  }
+  return cmd;
+}
+
 interface CommandPaths {
   /** Todas las rutas que nombra el comando. */
   all: string[];
@@ -172,7 +190,11 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
   }
 
   if (toolName === "Bash" || toolName === "PowerShell") {
-    const command = String(input.command ?? "");
+    const raw = String(input.command ?? "");
+    const inner = unwrapShell(raw.replace(/^cd\s+("[^"]+"|\S+)\s*&&\s*/, ""));
+    // Se analiza lo de dentro, conservando el «cd» inicial (la carpeta donde corre).
+    const cd = /^cd\s+("[^"]+"|\S+)\s*&&\s*/.exec(raw)?.[0] ?? "";
+    const command = inner === raw ? raw : `${cd}${inner}`;
     const paths = commandPaths(command, folder, tempDirs);
     const never = neverHit(paths.all, opts.never);
     if (never) return { kind: "deny", reason: `Regla de esta carpeta: nunca tocar ${never}.` };

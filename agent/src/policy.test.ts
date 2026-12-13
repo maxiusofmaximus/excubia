@@ -120,3 +120,16 @@ describe("reglas «Nunca» de la carpeta", () => {
     expect(decide("Read", { file_path: "C:\\Users\\yo\\Downloads\\foto.png" }, folder, { ...careful, never })).toEqual({ kind: "allow" });
   });
 });
+
+describe("comandos envueltos en otro shell", () => {
+  it("mira dentro de pwsh -Command, bash -lc y cmd /c", () => {
+    const pw = `"C:\\Users\\yo\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe" -Command "[System.IO.File]::WriteAllText('nota.txt','hola'); git --version; Get-Content .env"`;
+    expect(decide("Bash", { command: pw }, folder, careful).kind).toBe("ask");
+    expect(decide("Bash", { command: `bash -lc "git push origin main"` }, folder, careful)).toMatchObject({ kind: "ask", rule: "Bash:push" });
+    expect(decide("Bash", { command: `cmd /c "echo x > D:\\otro\\a.txt"` }, folder, careful).kind).toBe("ask");
+  });
+  it("lo inofensivo envuelto sigue sin preguntar", () => {
+    const pw = `pwsh.exe -NoProfile -Command "git --version; Get-ChildItem src"`;
+    expect(decide("Bash", { command: `cd "${folder}" && ${pw}` }, folder, careful)).toEqual({ kind: "allow" });
+  });
+});

@@ -12,6 +12,7 @@ import path from "node:path";
 import { GrantStore } from "./grants.ts";
 import { simulate } from "./simulated.ts";
 import { AcpEngine, OPENCODE, antigravitySpec, type AcpSpec, type Gate } from "./acp.ts";
+import { CodexEngine } from "./codex.ts";
 import { send, summarize, type Inbound, type Outbound } from "./protocol.ts";
 
 const pending = new Map<string, (allow: boolean, always: boolean) => void>();
@@ -37,7 +38,11 @@ const ACP_SPECS: Record<string, () => AcpSpec> = { opencode: () => OPENCODE, ant
 const INSTALL_HELP: Record<string, string> = {
   opencode: "Instala Opencode (opencode.ai) y conéctalo con «opencode auth login»; después pulsa Reintentar.",
   antigravity: "Instala Antigravity (antigravity.google/download) y entra con tu cuenta ejecutando «agy» una vez; después pulsa Reintentar.",
+  chatgpt: "Instala Codex («npm i -g @openai/codex») y entra con tu cuenta de ChatGPT ejecutando «codex login»; después pulsa Reintentar.",
 };
+const ENGINE_NAME: Record<string, string> = { opencode: "Opencode", antigravity: "Antigravity", chatgpt: "ChatGPT" };
+let codex: CodexEngine | undefined;
+
 function acpEngine(name: string): AcpEngine {
   let e = acpEngines.get(name);
   if (!e) {
@@ -125,9 +130,9 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     };
   };
 
-  if (msg.engine && msg.engine !== "claude" && ACP_SPECS[msg.engine]) {
-    const engine = acpEngine(msg.engine);
-    const engineName = msg.engine === "opencode" ? "Opencode" : "Antigravity";
+  if (msg.engine && msg.engine !== "claude" && (ACP_SPECS[msg.engine] || msg.engine === "chatgpt")) {
+    const engine = msg.engine === "chatgpt" ? (codex ??= new CodexEngine()) : acpEngine(msg.engine);
+    const engineName = ENGINE_NAME[msg.engine];
     const acpGate: Gate = async ({ tool, input }) => ((await canUseTool(tool, input)).behavior === "allow" ? "allow" : "deny");
     let done: Extract<Outbound, { type: "done" }> | undefined;
     try {
@@ -252,9 +257,10 @@ rl.on("line", (line) => {
   } else if (msg.type === "revoke_grant") {
     store.revoke(msg.folder);
     sendGrants();
-  } else if (msg.type === "list_models" && ACP_SPECS[msg.engine]) {
-    acpEngine(msg.engine).listModels(tmpdir(), send).catch((err) =>
-      send({ type: "engine_error", error: { kind: "motor", titulo: `${msg.engine === "opencode" ? "Opencode" : "Antigravity"} no responde`, queHacer: INSTALL_HELP[msg.engine], detalle: String(err) } }),
+  } else if (msg.type === "list_models" && (ACP_SPECS[msg.engine] || msg.engine === "chatgpt")) {
+    const listing = msg.engine === "chatgpt" ? (codex ??= new CodexEngine()).listModels(send) : acpEngine(msg.engine).listModels(tmpdir(), send);
+    listing.catch((err) =>
+      send({ type: "engine_error", error: { kind: "motor", titulo: `${ENGINE_NAME[msg.engine]} no responde`, queHacer: INSTALL_HELP[msg.engine], detalle: String(err) } }),
     );
   } else if (msg.type === "add_never") {
     store.addNever(msg.folder, msg.pattern);
