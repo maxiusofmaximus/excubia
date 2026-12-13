@@ -39,7 +39,7 @@
       "binaries/excubia-agent"
     ],
     "resources": {
-      "resources/claude.exe": "motor/claude.exe"
+      "resources/motor.json": "motor.json"
     },
     "windows": {
       "webviewInstallMode": {

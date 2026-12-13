@@ -11,6 +11,7 @@ export type AgentEvent =
   | { type: "user"; text: string; origin?: string; folder?: string }
   | { type: "device_paired"; deviceId: string }
   | { type: "context"; folder?: string | null }
+  | { type: "engine_download"; percent: number }
   | { type: "approval_answered"; id: string; allow?: boolean; origin?: string }
   | { type: "session"; sessionId: string }
   | { type: "text"; text: string }
@@ -41,6 +42,8 @@ export interface Session {
   grants: Grant[];
   /** Carpeta de la conversación actual (puede venir del móvil o de la última sesión). */
   folder?: string;
+  /** Descarga del motor la primera vez (0-100), mientras dura. */
+  downloadPercent?: number;
 }
 
 export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [], grants: [] };
@@ -51,7 +54,7 @@ export function reduce(s: Session, e: AgentEvent): Session {
       // Un mensaje nuevo responde a lo que faltaba: los avisos anteriores ya no bloquean.
       return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], thread: [...s.thread, { kind: "user", text: e.text }] };
     case "session":
-      return { ...s, sessionId: e.sessionId };
+      return { ...s, sessionId: e.sessionId, downloadPercent: undefined };
     case "text":
       return { ...s, status: s.approvals.length ? "blocked" : "working", thread: [...s.thread, { kind: "agent", text: e.text }] };
     case "tool":
@@ -70,6 +73,8 @@ export function reduce(s: Session, e: AgentEvent): Session {
     }
     case "grants":
       return { ...s, grants: e.grants };
+    case "engine_download":
+      return { ...s, status: "working", downloadPercent: e.percent < 100 ? e.percent : undefined };
     case "context":
       return { ...s, folder: e.folder ?? s.folder };
     case "check": {

@@ -1,4 +1,6 @@
 mod agent;
+mod claude_auth;
+mod engine;
 mod firewall;
 
 use tauri::menu::{Menu, MenuItem};
@@ -60,6 +62,10 @@ pub fn run() {
             agent::agent_send,
             agent::agent_snapshot,
             agent::agent_model,
+            agent::claude_status,
+            agent::claude_connect,
+            agent::claude_disconnect,
+            agent::claude_login,
             agent::mobile_pair,
             agent::mobile_devices,
             agent::mobile_revoke,

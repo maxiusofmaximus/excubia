@@ -9,3 +9,4 @@
 # Se generan con `pnpm build:app` en agent/
 /binaries/
 /resources/claude.exe
+/resources/motor.json

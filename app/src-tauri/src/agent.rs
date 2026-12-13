@@ -35,6 +35,7 @@ pub fn parse_line(line: &str) -> Option<Value> {
 
 /** Cómo arrancar el agente: en la app instalada, el ejecutable que va al lado (con su motor);
  * en desarrollo, `node` sobre el código del repo. */
+#[derive(Clone)]
 pub struct Launch {
     pub program: PathBuf,
     pub args: Vec<PathBuf>,
@@ -67,6 +68,10 @@ fn spawn_agent(data_dir: &Path, how: &Launch, hub: Arc<Hub>) -> Result<(Child, C
     command.args(&how.args).current_dir(&how.dir);
     if let Some(claude) = &how.claude {
         command.env("EXCUBIA_CLAUDE_EXE", claude);
+    }
+    if let Some(credential) = crate::claude_auth::load() {
+        let (name, value) = credential.env();
+        command.env(name, value);
     }
     #[cfg(windows)]
     {
@@ -126,14 +131,37 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let agent_hub = hub.clone();
     let agent_dir = data_dir.clone();
     let installed = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("excubia-agent.exe")));
-    let claude = app.path().resource_dir().ok().map(|d| d.join("motor").join("claude.exe"));
-    let how = launch(installed, claude, Path::new(env!("CARGO_MANIFEST_DIR")));
+    let engine_spec = app.path().resource_dir().ok().and_then(|d| crate::engine::EngineSpec::load(&d.join("motor.json")));
+    let how = launch(installed, None, Path::new(env!("CARGO_MANIFEST_DIR")));
     std::thread::spawn(move || {
         let child: Mutex<Option<(Child, ChildStdin)>> = Mutex::new(None);
         while let Some(message) = to_agent.blocking_recv() {
             let mut guard = child.lock().expect("agent lock");
+            // Tras conectar con Claude: el agente se reinicia para recibir la credencial nueva.
+            if message.get("type").and_then(Value::as_str) == Some("__reiniciar") {
+                if let Some((mut c, _)) = guard.take() {
+                    let _ = c.kill();
+                }
+                continue;
+            }
             let alive = guard.as_mut().is_some_and(|(c, _)| c.try_wait().ok().flatten().is_none());
             if !alive {
+                // En la app instalada el motor se descarga la primera vez (con su hash comprobado).
+                let mut how = how.clone();
+                if how.args.is_empty() {
+                    if let Some(spec) = &engine_spec {
+                        let progress_hub = agent_hub.clone();
+                        match crate::engine::ensure(spec, &agent_dir, |p| progress_hub.publish(json!({ "type": "engine_download", "percent": p }))) {
+                            Ok(exe) => how.claude = Some(exe),
+                            Err(e) => {
+                                agent_hub.publish(json!({ "type": "engine_error", "error": {
+                                    "kind": "motor", "titulo": "No se pudo preparar el motor de Claude",
+                                    "queHacer": "Comprueba la conexión a internet y pulsa Reintentar.", "detalle": e } }));
+                                continue;
+                            }
+                        }
+                    }
+                }
                 match spawn_agent(&agent_dir, &how, agent_hub.clone()) {
                     Ok(c) => *guard = Some(c),
                     Err(e) => {
@@ -229,6 +257,38 @@ async fn ensure_server(state: &AgentState) -> Result<ServerHandle, String> {
         }
         Err(e) => Err(e.to_string()),
     }
+}
+
+/** Si hay una credencial de Claude guardada en Excubia (si no, se usa la sesión de Claude Code del PC). */
+#[tauri::command]
+pub fn claude_status() -> bool {
+    crate::claude_auth::load().is_some()
+}
+
+/** Guarda el token o la clave que pega la persona y reinicia el agente para que la use. */
+#[tauri::command]
+pub fn claude_connect(state: State<'_, AgentState>, text: String) -> Result<(), String> {
+    let credential = crate::claude_auth::Credential::parse(&text)?;
+    crate::claude_auth::save(&credential)?;
+    hub(&state)?.send_raw(json!({ "type": "__reiniciar" })).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn claude_disconnect(state: State<'_, AgentState>) -> Result<(), String> {
+    crate::claude_auth::clear()?;
+    hub(&state)?.send_raw(json!({ "type": "__reiniciar" })).map_err(|e| e.to_string())
+}
+
+/** Abre una consola con el inicio de sesión del motor (`claude setup-token`): al final muestra el token. */
+#[tauri::command]
+pub fn claude_login(app: AppHandle) -> Result<(), String> {
+    let installed = app.path().resource_dir().ok().map(|d| d.join("motor").join("claude.exe")).filter(|p| p.exists());
+    let claude = installed.map(|p| p.display().to_string()).unwrap_or_else(|| "claude".to_owned());
+    Command::new("cmd")
+        .args(["/c", "start", "Conectar Excubia con Claude", "cmd", "/k", &format!("\"{claude}\" setup-token")])
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("No se pudo abrir el inicio de sesión: {e}"))
 }
 
 #[tauri::command]

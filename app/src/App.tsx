@@ -10,6 +10,7 @@ import { AlfredFace } from "@/components/Alfred";
 import { Folders, pickFolder } from "@/components/Folders";
 import { Mobile } from "@/components/Mobile";
 import { ModelSwitch } from "@/components/ModelSwitch";
+import { ConnectClaude } from "@/components/ConnectClaude";
 import { useAgent } from "@/lib/useAgent";
 import { DEMO_FOLDER } from "@/lib/demo";
 
@@ -45,6 +46,11 @@ export default function App() {
   };
 
   const busy = session.status === "working" || session.status === "blocked";
+  const lastText = [...session.thread].reverse().find((e) => e.kind === "user")?.text;
+  // Reintentar = volver a pedir lo último, en la misma carpeta.
+  const retry = () => {
+    if (lastText && folder) void prompt(lastText, folder);
+  };
   const empty = session.thread.length === 0;
 
   return (
@@ -79,6 +85,14 @@ export default function App() {
                 ) : (
                   <Thread entries={session.thread} status={session.status} />
                 )}
+                {session.downloadPercent !== undefined && (
+                  <div className="border bg-card px-4 py-3 text-sm">
+                    <p>Preparando el motor de Claude (solo la primera vez)… {session.downloadPercent}%</p>
+                    <div className="mt-2 h-2 bg-muted">
+                      <div className="h-2 bg-primary transition-all" style={{ width: `${session.downloadPercent}%` }} />
+                    </div>
+                  </div>
+                )}
                 {session.approvals.map((a) => (
                   <ApprovalCard key={a.id} approval={a} onAnswer={(allow, always) => void answer(a.id, allow, always)} />
                 ))}
@@ -101,6 +115,10 @@ export default function App() {
                     <p className="comic-title text-sm">{session.engineError.titulo}</p>
                     <p className="text-sm">{session.engineError.queHacer}</p>
                   </div>
+                )}
+                {session.engineError?.kind === "sin_sesion" && <ConnectClaude onConnected={retry} />}
+                {session.engineError && lastText && (
+                  <Button onClick={retry}>Reintentar</Button>
                 )}
                 {session.status === "done" && session.lastCostUsd !== undefined && (
                   <p className="font-mono text-xs text-muted-foreground">Coste: {session.lastCostUsd.toFixed(3)} US$</p>

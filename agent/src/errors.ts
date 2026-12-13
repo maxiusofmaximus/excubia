@@ -17,7 +17,7 @@ const MESSAGES: Record<EngineErrorKind, Omit<EngineError, "kind" | "detalle">> =
   },
   sin_sesion: {
     titulo: "El motor no tiene sesión iniciada",
-    queHacer: "En el PC, ejecuta `ant auth login` (o configura ANTHROPIC_API_KEY) y pulsa Reintentar.",
+    queHacer: "Pulsa «Conectar con Claude» aquí debajo y después «Reintentar».",
   },
   ocupado: {
     titulo: "El motor está saturado ahora mismo",
