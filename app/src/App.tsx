@@ -3,6 +3,7 @@ import { ArrowUp, FolderOpen, Palette, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Nav, type Screen } from "@/components/Nav";
 import { Thread } from "@/components/Thread";
+import { Waiting } from "@/components/Waiting";
 import { ApprovalCard } from "@/components/ApprovalCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
@@ -93,6 +94,7 @@ export default function App() {
                     </div>
                   </div>
                 )}
+                {session.status === "working" && session.downloadPercent === undefined && session.thread[session.thread.length - 1]?.kind === "user" && <Waiting />}
                 {session.approvals.map((a) => (
                   <ApprovalCard key={a.id} approval={a} onAnswer={(allow, always) => void answer(a.id, allow, always)} />
                 ))}

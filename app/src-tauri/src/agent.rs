@@ -295,13 +295,24 @@ pub fn claude_login(app: AppHandle) -> Result<(), String> {
         }
         None => PathBuf::from("claude"),
     };
-    let mut command = Command::new(program);
-    command.arg("setup-token");
+    // La ventana se queda abierta al terminar, para que dé tiempo a copiar el token.
     #[cfg(windows)]
-    {
+    let mut command = {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE: su propia ventana, visible
-    }
+        let mut c = Command::new("cmd.exe");
+        c.raw_arg(format!(
+            "/d /c \"\"{}\" setup-token & echo. & echo Copia el codigo de arriba (empieza por sk-ant-oat), pegalo en Excubia y pulsa Guardar. & echo. & pause\"",
+            program.display()
+        ));
+        c.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE: su propia ventana, visible
+        c
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut c = Command::new(program);
+        c.arg("setup-token");
+        c
+    };
     command.spawn().map(|_| ()).map_err(|e| format!("No se pudo abrir el inicio de sesión: {e}"))
 }
 
