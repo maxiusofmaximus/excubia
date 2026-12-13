@@ -1,7 +1,7 @@
 # Compila el APK de Excubia firmado con su clave de siempre (keystores\excubia-release.jks, fuera de git).
-# Pide la contrasena (esta en tu gestor de contrasenas, entrada «Excubia - clave de firma Android»), la
-# comprueba con keytool antes de compilar (3 intentos) y la pasa a Gradle solo por una variable de
-# entorno de este proceso: no se escribe en ningun archivo ni se muestra.
+# Pide la contrasena del ALMACEN de firma (storePassword de keystores\excubia-release.jks; en KeePassDX,
+# entrada «Excubia - clave de firma Android»). En este almacen PKCS12 la de la clave (keyPassword) es la misma.
+# La comprueba con keytool antes de compilar (3 intentos) y la pasa a Gradle solo por una variable de entorno.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $tc = 'D:\Herramientas\movil'
@@ -10,15 +10,15 @@ $keytool = "$tc\jdk\jdk-17.0.21.1+2\bin\keytool.exe"
 
 $plain = $null
 for ($i = 1; $i -le 3; $i++) {
-    $secure = Read-Host "Contrasena de la clave de firma de Excubia (intento $i de 3)" -AsSecureString
+    $secure = Read-Host "Contrasena del almacen de la firma (storePassword de keystores\excubia-release.jks), intento $i de 3" -AsSecureString
     $candidate = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
     $env:EXCUBIA_KEYSTORE_PASSWORD = $candidate
     & $keytool -list -keystore $jks -storetype PKCS12 -storepass:env EXCUBIA_KEYSTORE_PASSWORD -alias excubia *> $null
     if ($LASTEXITCODE -eq 0) { $plain = $candidate; break }
     $env:EXCUBIA_KEYSTORE_PASSWORD = $null
-    Write-Host 'Esa contrasena no abre la clave.'
+    Write-Host 'Esa contrasena no abre el almacen (storePassword).'
 }
-if (-not $plain) { throw 'No se pudo abrir la clave tras 3 intentos. No se compilo nada.' }
+if (-not $plain) { throw 'No se pudo abrir el almacen tras 3 intentos. No se compilo nada.' }
 
 try {
     # El mismo entorno que env.sh, sin bash: en Windows «bash» puede abrir WSL en vez de Git Bash.
