@@ -234,6 +234,14 @@ class _ChatScreenState extends State<ChatScreen> {
           Padding(
             padding: const EdgeInsets.all(14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (a.context != null) ...[
+                Container(
+                  padding: const EdgeInsets.only(left: 10),
+                  decoration: const BoxDecoration(border: Border(left: BorderSide(color: Noche.accent, width: 2))),
+                  child: Text('Alfred: ${a.context}', style: const TextStyle(fontStyle: FontStyle.italic, color: Noche.muted)),
+                ),
+                const SizedBox(height: 8),
+              ],
               Text(a.reason),
               const SizedBox(height: 8),
               Container(

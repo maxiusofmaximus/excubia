@@ -27,6 +27,15 @@ void main() {
     expect(s.status, Status.working);
   });
 
+  test('la tarjeta trae el porqué de Alfred y los bloqueos salen en el hilo', () {
+    final s = run([
+      {'type': 'approval_request', 'id': 'a2', 'tool': 'Bash', 'summary': 'supabase db push', 'reason': 'escribe en remoto', 'canAlways': true, 'context': 'Aplico las 71 migraciones.'},
+      {'type': 'denied', 'tool': 'Read', 'summary': 'respaldo.sql.gz', 'reason': 'Regla de esta carpeta: nunca tocar *.sql.gz.'},
+    ]);
+    expect(s.approvals.single.context, 'Aplico las 71 migraciones.');
+    expect((s.thread.last as ToolEntry).name, 'Bloqueado');
+  });
+
   test('un fallo del motor nunca parece un final normal', () {
     final s = run([
       {'type': 'user', 'text': 'x'},

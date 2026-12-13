@@ -25,12 +25,14 @@ class ToolEntry extends Entry {
 }
 
 class Approval {
-  const Approval({required this.id, required this.tool, required this.summary, required this.reason, required this.canAlways});
+  const Approval({required this.id, required this.tool, required this.summary, required this.reason, required this.canAlways, this.context});
   final String id;
   final String tool;
   final String summary;
   final String reason;
   final bool canAlways;
+  /// Lo último que dijo Alfred antes de pedirlo: el porqué, como en Duet.
+  final String? context;
 }
 
 class Problem {
@@ -120,6 +122,9 @@ Session reduce(Session s, Map<String, dynamic> e) {
       );
     case 'tool':
       return s.copy(thread: [...s.thread, ToolEntry(_s(e, 'name'), _s(e, 'summary'))]);
+    case 'denied':
+      // Una regla «Nunca» de la carpeta lo rechazó sin preguntar.
+      return s.copy(thread: [...s.thread, ToolEntry('Bloqueado', '${_s(e, 'reason')} (${_s(e, 'summary')})')]);
     case 'approval_request':
       return s.copy(status: Status.blocked, approvals: [
         ...s.approvals,
@@ -129,6 +134,7 @@ Session reduce(Session s, Map<String, dynamic> e) {
           summary: _s(e, 'summary'),
           reason: _s(e, 'reason'),
           canAlways: e['canAlways'] == true,
+          context: e['context'] is String && (e['context'] as String).isNotEmpty ? e['context'] as String : null,
         ),
       ]);
     case 'approval_answered':
