@@ -2,9 +2,9 @@
 import type { EngineError } from "./errors.ts";
 
 export type Inbound =
-  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt" }
+  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string }
   | { type: "approval"; id: string; allow: boolean; always?: boolean }
-  | { type: "stop" }
+  | { type: "stop"; conversationId?: string }
   | { type: "list_grants" }
   | { type: "grant"; folder: string }
   | { type: "revoke_grant"; folder: string }
@@ -27,7 +27,8 @@ export type Outbound =
   | { type: "engine_error"; error: EngineError }
   | { type: "check"; command: string; ok: boolean; output: string };
 
-export function send(msg: Outbound): void {
+/** Cada evento de una conversación lleva su identificador: varias pueden trabajar a la vez. */
+export function send(msg: Outbound & { conversationId?: string }): void {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
 }
 

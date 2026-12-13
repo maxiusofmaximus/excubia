@@ -17,10 +17,11 @@ export class CodexEngine {
   private child?: ChildProcessWithoutNullStreams;
   private nextId = 0;
   private pending = new Map<number, Pending>();
+  /** Hilo de Codex por conversación de Excubia. */
   private threads = new Map<string, { id: string; model?: string }>();
+  /** Quién escucha cada hilo: varias conversaciones pueden trabajar a la vez. */
+  private listeners = new Map<string, { note: (method: string, params: any) => void; request: (method: string, params: any) => Promise<unknown> }>();
   private ready?: Promise<void>;
-  private onNote?: (method: string, params: any) => void;
-  private onRequest?: (method: string, params: any) => Promise<unknown>;
 
   private start(): Promise<void> {
     if (this.ready) return this.ready;
@@ -83,14 +84,20 @@ export class CodexEngine {
     }
     if (m.method && m.id !== undefined) {
       try {
-        const result = await (this.onRequest?.(m.method, m.params) ?? Promise.reject(new Error("sin turno activo")));
+        const who = this.listeners.get(String(m.params?.threadId ?? ""));
+        const result = await (who?.request(m.method, m.params) ?? Promise.reject(new Error("sin turno activo")));
         this.child?.stdin.write(`${JSON.stringify({ id: m.id, result })}\n`);
       } catch (err) {
         this.child?.stdin.write(`${JSON.stringify({ id: m.id, error: { code: -32601, message: err instanceof Error ? err.message : String(err) } })}\n`);
       }
       return;
     }
-    if (m.method) this.onNote?.(m.method, m.params);
+    if (m.method) {
+      const id = m.params?.threadId;
+      if (id) this.listeners.get(String(id))?.note(m.method, m.params);
+      // Avisos sin hilo (p. ej. un error general): a todas las conversaciones en marcha.
+      else for (const l of this.listeners.values()) l.note(m.method, m.params);
+    }
   }
 
   /** Los modelos que ofrece la cuenta de ChatGPT, para la cabecera. */
@@ -101,10 +108,10 @@ export class CodexEngine {
     send({ type: "models", engine: "chatgpt", options: data.filter((d) => !d.hidden).map((d) => ({ value: d.model ?? d.id, name: d.displayName ?? d.model })) });
   }
 
-  async prompt(opts: { text: string; folder: string; model?: string; preamble: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
+  async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
     const { send, gate } = opts;
     await this.start();
-    let thread = this.threads.get(opts.folder);
+    let thread = this.threads.get(opts.key);
     if (!thread || (opts.model && thread.model !== opts.model)) {
       // Codex pregunta por todo lo que no sea leer de forma segura; Excubia decide con su política.
       const t = await this.request("thread/start", {
@@ -115,7 +122,7 @@ export class CodexEngine {
         ...(opts.model ? { model: opts.model } : {}),
       });
       thread = { id: String(t.thread.id), model: opts.model };
-      this.threads.set(opts.folder, thread);
+      this.threads.set(opts.key, thread);
     }
     send({ type: "session", sessionId: thread.id });
 
@@ -126,8 +133,7 @@ export class CodexEngine {
     let finished!: (err?: string) => void;
     const done = new Promise<string | undefined>((r) => (finished = r));
 
-    this.onNote = (method, p) => {
-      if (p?.threadId && p.threadId !== thread!.id) return;
+    const onNote = (method: string, p: any) => {
       if (method === "item/started") {
         const it = p.item;
         if (it.type === "commandExecution") send({ type: "tool", name: "Bash", summary: shortCommand(String(it.command ?? "")) });
@@ -144,7 +150,7 @@ export class CodexEngine {
       else if (method === "error") finished(String(p?.error?.message ?? p?.message ?? "Error de Codex"));
     };
 
-    this.onRequest = async (method, p) => {
+    const onRequest = async (method: string, p: any): Promise<unknown> => {
       const verdict = async (tool: string, input: Record<string, unknown>) => {
         const v = await gate({ tool, input });
         if (v === "deny") {
@@ -179,6 +185,7 @@ export class CodexEngine {
       throw new Error(`Excubia todavía no admite ${method}.`);
     };
 
+    this.listeners.set(thread.id, { note: onNote, request: onRequest });
     const cancel = () => {
       if (turnId) void this.request("turn/interrupt", { threadId: thread!.id, turnId }).catch(() => undefined);
     };
@@ -192,8 +199,7 @@ export class CodexEngine {
       send({ type: "done", sessionId: thread.id, result: "ok" });
     } finally {
       opts.signal.removeEventListener("abort", cancel);
-      this.onNote = undefined;
-      this.onRequest = undefined;
+      this.listeners.delete(thread.id);
     }
   }
 }

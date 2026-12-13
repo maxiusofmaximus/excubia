@@ -83,10 +83,11 @@ export class AcpEngine {
   private child?: ChildProcessWithoutNullStreams;
   private nextId = 0;
   private pending = new Map<number, Pending>();
+  /** Sesión del motor por conversación de Excubia. */
   private sessions = new Map<string, string>();
+  /** Quién escucha cada sesión: varias conversaciones pueden trabajar a la vez. */
+  private listeners = new Map<string, { update: (u: Record<string, unknown>) => void; permission: (p: Record<string, unknown>) => Promise<unknown> }>();
   private ready?: Promise<void>;
-  private onUpdate?: (u: Record<string, unknown>) => void;
-  private onPermission?: (p: Record<string, unknown>) => Promise<unknown>;
   /** Si el motor elige modelo con session/set_model (Antigravity) en vez de la opción «model» (Opencode). */
   private usesSetModel = false;
 
@@ -158,21 +159,22 @@ export class AcpEngine {
       else p.resolve(m.result);
       return;
     }
-    if (m.method === "session/update") this.onUpdate?.(m.params?.update ?? {});
-    else if (m.method === "session/request_permission") this.reply(m.id, await (this.onPermission?.(m.params) ?? { outcome: { outcome: "cancelled" } }));
+    const who = this.listeners.get(String(m.params?.sessionId ?? ""));
+    if (m.method === "session/update") who?.update(m.params?.update ?? {});
+    else if (m.method === "session/request_permission") this.reply(m.id, await (who?.permission(m.params) ?? { outcome: { outcome: "cancelled" } }));
     else if (m.id !== undefined) this.reply(m.id, null);
   }
 
   /** Corre un mensaje en la sesión de esa carpeta y traduce lo que pasa a eventos de Excubia. */
-  async prompt(opts: { text: string; folder: string; model?: string; preamble?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
+  async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
     const { send, gate } = opts;
     await this.start();
-    let sessionId = this.sessions.get(opts.folder);
+    let sessionId = this.sessions.get(opts.key);
     const fresh = !sessionId;
     if (!sessionId) {
       const s = await this.request("session/new", { cwd: opts.folder, mcpServers: [] });
       sessionId = String(s.sessionId);
-      this.sessions.set(opts.folder, sessionId);
+      this.sessions.set(opts.key, sessionId);
       this.announceModels(s, opts.send);
     }
     if (opts.model) {
@@ -192,7 +194,7 @@ export class AcpEngine {
       if (text.trim()) send({ type: "text", text: text.trim() });
       text = "";
     };
-    this.onUpdate = (u) => {
+    const onUpdate = (u: Record<string, unknown>) => {
       switch (u.sessionUpdate) {
         case "agent_message_chunk":
           text += (u.content as { text?: string } | undefined)?.text ?? "";
@@ -218,7 +220,7 @@ export class AcpEngine {
           break;
       }
     };
-    this.onPermission = async (p) => {
+    const onPermission = async (p: Record<string, unknown>) => {
       const params = p as { toolCall: Record<string, unknown>; options: Array<{ optionId: string; kind: string }> };
       flush(); // lo que dijo antes de pedirlo acompaña a la tarjeta
       const req = toToolRequest(params.toolCall as never);
@@ -231,6 +233,7 @@ export class AcpEngine {
       const opt = params.options.find((o) => o.kind === want);
       return opt ? { outcome: { outcome: "selected", optionId: opt.optionId } } : { outcome: { outcome: "cancelled" } };
     };
+    this.listeners.set(sessionId, { update: onUpdate, permission: onPermission });
     const cancel = () => void this.request("session/cancel", { sessionId }).catch(() => undefined);
     opts.signal.addEventListener("abort", cancel, { once: true });
     try {
@@ -243,8 +246,7 @@ export class AcpEngine {
       send({ type: "done", sessionId, result: r?.stopReason === "end_turn" ? "ok" : undefined, costUsd: cost });
     } finally {
       opts.signal.removeEventListener("abort", cancel);
-      this.onUpdate = undefined;
-      this.onPermission = undefined;
+      this.listeners.delete(sessionId);
     }
   }
 

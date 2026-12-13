@@ -16,10 +16,11 @@ import { CodexEngine } from "./codex.ts";
 import { extractDecisions } from "./decisions.ts";
 
 /** Manda texto de Alfred; las líneas DECISIÓN salen como decisiones pendientes del proyecto. */
-function sendText(text: string): string {
+type Emit = (o: Outbound) => void;
+function sendText(text: string, emit: Emit): string {
   const { text: rest, decisions } = extractDecisions(text);
-  if (rest) send({ type: "text", text: rest });
-  for (const d of decisions) send({ type: "decision", ...d });
+  if (rest) emit({ type: "text", text: rest });
+  for (const d of decisions) emit({ type: "decision", ...d });
   return rest || text;
 }
 import { send, summarize, type Inbound, type Outbound } from "./protocol.ts";
@@ -28,9 +29,9 @@ const pending = new Map<string, (allow: boolean, always: boolean) => void>();
 const store = new GrantStore(process.env.EXCUBIA_DATA_DIR ?? path.join(homedir(), ".excubia"));
 
 /** Muestra una tarjeta y espera la respuesta de la persona. */
-async function ask(tool: string, summary: string, reason: string, canAlways: boolean, context?: string): Promise<[boolean, boolean]> {
+async function ask(emit: Emit, tool: string, summary: string, reason: string, canAlways: boolean, context?: string): Promise<[boolean, boolean]> {
   const id = randomUUID();
-  send({ type: "approval_request", id, tool, summary, reason, canAlways, ...(context ? { context } : {}) });
+  emit({ type: "approval_request", id, tool, summary, reason, canAlways, ...(context ? { context } : {}) });
   return new Promise((resolve) => pending.set(id, (a, al) => resolve([a, al])));
 }
 
@@ -41,7 +42,8 @@ function settingSources(): Array<"user" | "project" | "local"> {
 }
 
 const sendGrants = () => send({ type: "grants", grants: store.list() });
-let current: AbortController | undefined;
+/** Conversaciones trabajando ahora, cada una con su botón de parar. */
+const runs = new Map<string, AbortController>();
 const acpEngines = new Map<string, AcpEngine>();
 const ACP_SPECS: Record<string, () => AcpSpec> = { opencode: () => OPENCODE, antigravity: antigravitySpec };
 const INSTALL_HELP: Record<string, string> = {
@@ -72,7 +74,7 @@ Si encuentras credenciales o claves, no las uses sin preguntar y no las muestres
 Al terminar, para los procesos que arrancaste (servidores, contenedores) salvo que la persona los necesite, y di qué queda en marcha.
 Si necesitas que la persona decida algo, escribe cada decisión en una línea aparte así: «DECISIÓN: <pregunta corta> || <opción> || <opción>» (las opciones son opcionales; sin ellas, responde libre). Excubia las guarda en el proyecto hasta que conteste y se las enseña de una en una; no repitas la pregunta en el resto del texto. Pide solo lo que bloquea tu siguiente paso, la más importante primero, y como mucho dos o tres a la vez. No preguntes lo que ya está decidido (míralo en las notas del proyecto) ni lo que prohíbe una regla.`;
 
-const excubiaTools = createSdkMcpServer({
+const makeTools = (emit: Emit) => createSdkMcpServer({
   name: "excubia",
   version: "0.1.0",
   tools: [
@@ -81,7 +83,7 @@ const excubiaTools = createSdkMcpServer({
       "Avisa de que no puedes seguir porque te falta un acceso, una credencial o un archivo que la persona tiene que darte. No la uses para preguntas o aclaraciones: esas van en tu respuesta. No incluyas nunca valores secretos.",
       { que: z.string().describe("Qué falta, en una frase"), porque: z.string().describe("Para qué lo necesitas") },
       async ({ que, porque }) => {
-        send({ type: "problem", que, porque });
+        emit({ type: "problem", que, porque });
         return { content: [{ type: "text", text: "Aviso entregado. Para aquí hasta que la persona responda." }] };
       },
     ),
@@ -89,21 +91,25 @@ const excubiaTools = createSdkMcpServer({
 });
 
 async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<void> {
-  current = new AbortController();
+  const cid = msg.conversationId ?? "principal";
+  const ctl = new AbortController();
+  runs.get(cid)?.abort();
+  runs.set(cid, ctl);
+  const emit: Emit = (o) => send(Object.assign({}, o, { conversationId: cid }));
   if (!existsSync(msg.folder)) {
-    send({ type: "engine_error", error: { kind: "motor", titulo: "Esa carpeta no existe", queHacer: "Elige una carpeta que exista y vuelve a enviar el mensaje.", detalle: msg.folder } });
+    emit({ type: "engine_error", error: { kind: "motor", titulo: "Esa carpeta no existe", queHacer: "Elige una carpeta que exista y vuelve a enviar el mensaje.", detalle: msg.folder } });
     return;
   }
   if (!store.isGranted(msg.folder)) {
-    const [allow] = await ask("Carpeta", msg.folder, "El agente pide trabajar en esta carpeta. Podrá leer, editar y ejecutar comandos dentro de ella.", false);
+    const [allow] = await ask(emit, "Carpeta", msg.folder, "El agente pide trabajar en esta carpeta. Podrá leer, editar y ejecutar comandos dentro de ella.", false);
     if (!allow) {
-      send({ type: "done", result: "No se concedió la carpeta; no he hecho nada." });
+      emit({ type: "done", result: "No se concedió la carpeta; no he hecho nada." });
       return;
     }
     try {
       store.grant(msg.folder);
     } catch (err) {
-      send({ type: "engine_error", error: { kind: "motor", titulo: "No se pudo conceder la carpeta", queHacer: "Comprueba que la ruta existe y vuelve a intentarlo.", detalle: String(err) } });
+      emit({ type: "engine_error", error: { kind: "motor", titulo: "No se pudo conceder la carpeta", queHacer: "Comprueba que la ruta existe y vuelve a intentarlo.", detalle: String(err) } });
       return;
     }
     sendGrants();
@@ -118,11 +124,11 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     if (!["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "TodoWrite"].includes(toolName)) mayHaveWritten = true;
     const d = decide(toolName, input, msg.folder, { mode: msg.mode, never: store.never(msg.folder) });
     if (d.kind === "deny") {
-      send({ type: "denied", tool: toolName, summary: summarize(input), reason: d.reason });
+      emit({ type: "denied", tool: toolName, summary: summarize(input), reason: d.reason });
       return { behavior: "deny", message: `${d.reason} No lo intentes por otro camino; dilo en tu respuesta.` };
     }
     if (d.kind === "allow" || (d.rule && store.isAllowedAlways(msg.folder, d.rule))) return { behavior: "allow", updatedInput: input };
-    const [allow, always] = await ask(toolName, summarize(input), d.reason, d.rule !== undefined, lastText);
+    const [allow, always] = await ask(emit, toolName, summarize(input), d.reason, d.rule !== undefined, lastText);
     if (!allow) return { behavior: "deny", message: "La persona lo rechazó." };
     if (always && d.rule) {
       store.allowAlways(msg.folder, d.rule);
@@ -152,6 +158,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     let done: Extract<Outbound, { type: "done" }> | undefined;
     try {
       await engine.prompt({
+        key: cid,
         text: msg.text,
         folder: msg.folder,
         // «sonnet»/«opus» son de Claude; el resto es un modelo que el propio motor listó.
@@ -161,34 +168,34 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
         send: (o) => {
           if (o.type === "done") done = o;
           else {
-            if (o.type === "text") lastText = sendText(o.text);
-            else send(o);
+            if (o.type === "text") lastText = sendText(o.text, emit);
+            else emit(o);
           }
         },
         gate: acpGate,
-        signal: current.signal,
+        signal: ctl.signal,
       });
       const check = changed() ? await runCheck(msg.folder) : undefined;
-      if (check) send({ type: "check", ...check });
-      send(done ?? { type: "done" });
+      if (check) emit({ type: "check", ...check });
+      emit(done ?? { type: "done" });
     } catch (err) {
-      if (!current.signal.aborted) {
+      if (!ctl.signal.aborted) {
         const text = err instanceof Error ? err.message : String(err);
-        send({ type: "engine_error", error: /no se pudo arrancar|ENOENT|not recognized|no se reconoce/i.test(text)
+        emit({ type: "engine_error", error: /no se pudo arrancar|ENOENT|not recognized|no se reconoce/i.test(text)
           ? { kind: "motor", titulo: `${engineName} no está instalado`, queHacer: INSTALL_HELP[msg.engine], detalle: text }
           : classifyEngineError({ text }) });
       }
-      send({ type: "done" });
+      emit({ type: "done" });
     } finally {
-      current = undefined;
+      runs.delete(cid);
     }
     return;
   }
 
   if (process.env.EXCUBIA_ENGINE === "simulado") {
     const ask = async (tool: string, input: Record<string, unknown>) => (await canUseTool(tool, input)).behavior === "allow";
-    await simulate(msg.text, send, ask, Number(process.env.EXCUBIA_SIM_DELAY_MS ?? 400));
-    current = undefined;
+    await simulate(msg.text, emit, ask, Number(process.env.EXCUBIA_SIM_DELAY_MS ?? 400));
+    runs.delete(cid);
     return;
   }
 
@@ -198,7 +205,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       options: {
         cwd: msg.folder,
         resume: msg.sessionId,
-        abortController: current,
+        abortController: ctl,
         canUseTool,
         hooks: { PreToolUse: [{ hooks: [gate] }] },
         settingSources: settingSources(),
@@ -210,25 +217,25 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
           : {}),
         // El modelo lo elige la persona en el escritorio (va en cada mensaje); si no, EXCUBIA_MODEL o el predeterminado.
         ...((msg.model ?? process.env.EXCUBIA_MODEL) ? { model: msg.model ?? process.env.EXCUBIA_MODEL } : {}),
-        mcpServers: { excubia: excubiaTools },
+        mcpServers: { excubia: makeTools(emit) },
         systemPrompt: { type: "preset", preset: "claude_code", append: SYSTEM_APPEND },
       },
     })) {
-      if (m.type === "system" && m.subtype === "init") send({ type: "session", sessionId: m.session_id });
+      if (m.type === "system" && m.subtype === "init") emit({ type: "session", sessionId: m.session_id });
       else if (m.type === "assistant") {
-        if (m.error) send({ type: "engine_error", error: classifyEngineError({ assistantError: m.error }) });
+        if (m.error) emit({ type: "engine_error", error: classifyEngineError({ assistantError: m.error }) });
         for (const block of m.message.content) {
-          if (block.type === "text") lastText = sendText(block.text);
+          if (block.type === "text") lastText = sendText(block.text, emit);
           else if (block.type === "tool_use")
-            send({ type: "tool", name: block.name, summary: summarize(block.input as Record<string, unknown>) });
+            emit({ type: "tool", name: block.name, summary: summarize(block.input as Record<string, unknown>) });
         }
       } else if (m.type === "result") {
         if (m.subtype === "success") {
           const check = changed() ? await runCheck(msg.folder) : undefined;
-          if (check) send({ type: "check", ...check });
+          if (check) emit({ type: "check", ...check });
         } else
-          send({ type: "engine_error", error: classifyEngineError({ text: m.errors?.join("\n") ?? m.subtype }) });
-        send({
+          emit({ type: "engine_error", error: classifyEngineError({ text: m.errors?.join("\n") ?? m.subtype }) });
+        emit({
           type: "done",
           sessionId: m.session_id,
           result: m.subtype === "success" ? m.result : undefined,
@@ -238,10 +245,10 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       }
     }
   } catch (err) {
-    if (!current.signal.aborted)
-      send({ type: "engine_error", error: classifyEngineError({ text: err instanceof Error ? err.message : String(err) }) });
+    if (!ctl.signal.aborted)
+      emit({ type: "engine_error", error: classifyEngineError({ text: err instanceof Error ? err.message : String(err) }) });
   } finally {
-    current = undefined;
+    runs.delete(cid);
   }
 }
 
@@ -257,7 +264,10 @@ rl.on("line", (line) => {
   else if (msg.type === "approval") {
     pending.get(msg.id)?.(msg.allow, msg.always ?? false);
     pending.delete(msg.id);
-  } else if (msg.type === "stop") current?.abort();
+  } else if (msg.type === "stop") {
+    if (msg.conversationId) runs.get(msg.conversationId)?.abort();
+    else for (const c of runs.values()) c.abort();
+  }
   else if (msg.type === "list_grants") sendGrants();
   else if (msg.type === "grant") {
     try {
