@@ -10,6 +10,7 @@ export type AgentEvent =
   | { type: "exited" }
   | { type: "user"; text: string; origin?: string; folder?: string }
   | { type: "device_paired"; deviceId: string }
+  | { type: "context"; folder?: string | null }
   | { type: "approval_answered"; id: string; allow?: boolean; origin?: string }
   | { type: "session"; sessionId: string }
   | { type: "text"; text: string }
@@ -69,6 +70,8 @@ export function reduce(s: Session, e: AgentEvent): Session {
     }
     case "grants":
       return { ...s, grants: e.grants };
+    case "context":
+      return { ...s, folder: e.folder ?? s.folder };
     case "check": {
       const { type: _t, ...check } = e;
       return { ...s, check };

@@ -77,7 +77,9 @@ impl Hub {
     pub fn subscribe(&self) -> (Vec<Value>, broadcast::Receiver<Value>) {
         let s = self.lock();
         let rx = self.events.subscribe();
-        let mut snapshot = s.history.clone();
+        // Primero, dónde se está trabajando (aunque la conversación aún no haya empezado).
+        let mut snapshot = vec![json!({ "type": "context", "folder": s.folder })];
+        snapshot.extend(s.history.iter().cloned());
         if let Some(g) = &s.grants {
             snapshot.push(g.clone());
         }
@@ -175,7 +177,7 @@ mod tests {
         hub.publish(json!({ "type": "text", "text": "Voy" }));
         let (snapshot, _) = hub.subscribe();
         let kinds: Vec<_> = snapshot.iter().map(|e| e["type"].as_str().unwrap().to_owned()).collect();
-        assert_eq!(kinds, ["user", "text"]);
+        assert_eq!(kinds, ["context", "user", "text"]);
     }
 
     #[test]
@@ -227,6 +229,6 @@ mod tests {
         hub.prompt("otra", Some("D:\\b"), "escritorio").unwrap();
         let _ = rx.try_recv();
         assert!(rx.try_recv().unwrap().get("sessionId").is_none());
-        assert_eq!(hub.subscribe().0.len(), 1);
+        assert_eq!(hub.subscribe().0.len(), 2);
     }
 }

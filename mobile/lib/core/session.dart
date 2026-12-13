@@ -136,6 +136,8 @@ Session reduce(Session s, Map<String, dynamic> e) {
       return s.copy(approvals: left, status: left.isEmpty ? Status.working : Status.blocked);
     case 'problem':
       return s.copy(status: Status.blocked, problems: [...s.problems, Problem(_s(e, 'que'), _s(e, 'porque'))]);
+    case 'context':
+      return e['folder'] is String ? s.copy(folder: e['folder'] as String) : s;
     case 'grants':
       final list = (e['grants'] as List?) ?? const [];
       return s.copy(grants: [for (final g in list) if (g is Map && g['folder'] is String) g['folder'] as String]);
