@@ -77,3 +77,26 @@ describe("reduce: el estado de la sesión sale de los eventos del agente", () =>
     expect(s).toMatchObject({ status: "idle", downloadPercent: undefined });
   });
 });
+
+describe("proyectos y decisiones", () => {
+  it("cambiar de proyecto empieza de cero y lo de otro proyecto no entra", () => {
+    let s = [
+      { type: "context", folder: "D:\\a" },
+      { type: "user", text: "hola", folder: "D:\\a" },
+      { type: "decision", id: "d1", pregunta: "¿Sigo?", opciones: ["Sí"] },
+    ].reduce((acc, e) => reduce(acc, e as AgentEvent), initialSession);
+    expect(s.decisions).toHaveLength(1);
+    s = reduce(s, { type: "project", folder: "D:\\b" });
+    expect([s.thread.length, s.decisions.length, s.folder]).toEqual([0, 0, "D:\\b"]);
+    s = reduce(s, { type: "text", text: "de a", _proyecto: "D:\\a" } as unknown as AgentEvent);
+    expect(s.thread).toHaveLength(0);
+    s = reduce(s, { type: "text", text: "de b", _proyecto: "d:\\b\\" } as unknown as AgentEvent);
+    expect(s.thread).toHaveLength(1);
+  });
+
+  it("una decisión respondida desaparece", () => {
+    let s = reduce(initialSession, { type: "decision", id: "d1", pregunta: "¿Sigo?", opciones: [] });
+    s = reduce(s, { type: "decision_answered", id: "d1", respuesta: "Sí" });
+    expect(s.decisions).toEqual([]);
+  });
+});

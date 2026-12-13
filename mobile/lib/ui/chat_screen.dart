@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/client.dart';
 import '../core/controller.dart';
 import '../core/session.dart';
 import 'theme.dart';
@@ -77,6 +78,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               textAlign: TextAlign.center, style: TextStyle(color: Noche.muted)),
                         ),
                       ..._thread(s),
+                      ..._nextDecision(s),
                       for (final a in s.approvals) _approval(a),
                       for (final p in s.problems) _note('A Alfred le falta algo: ${p.que}', p.porque, Noche.blocked),
                       if (s.check != null)
@@ -117,9 +119,9 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             Text(_label[s.status]!, key: const Key('estado'), style: TextStyle(color: _color[s.status], fontWeight: FontWeight.w800)),
             PopupMenuButton<String>(
-              onSelected: (v) => v == 'olvidar' ? widget.onUnpair() : _pickFolder(s),
+              onSelected: (v) => v == 'olvidar' ? widget.onUnpair() : _pickProject(),
               itemBuilder: (_) => const [
-                PopupMenuItem(value: 'carpeta', child: Text('Cambiar de carpeta')),
+                PopupMenuItem(value: 'proyectos', child: Text('Proyectos')),
                 PopupMenuItem(value: 'olvidar', child: Text('Olvidar este PC')),
               ],
             ),
@@ -129,30 +131,112 @@ class _ChatScreenState extends State<ChatScreen> {
 
   static String? _base(String? p) => p?.split(RegExp(r'[\\/]')).where((x) => x.isNotEmpty).lastOrNull;
 
-  Future<void> _pickFolder(Session s) async {
-    if (s.grants.isEmpty) {
-      _toast('No hay carpetas concedidas. Concede una en el PC (Excubia → Carpetas).');
+  /// Los proyectos del PC, como la lista de chats, con las decisiones que esperan respuesta.
+  Future<void> _pickProject() async {
+    List<Project> list;
+    try {
+      list = await c.projects();
+    } on Object catch (e) {
+      _toast(e.toString());
+      return;
+    }
+    if (!mounted) return;
+    if (list.isEmpty) {
+      _toast('No hay proyectos. Concede una carpeta en el PC (Excubia → Carpetas).');
       return;
     }
     final picked = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: Noche.surface,
+      isScrollControlled: true,
       builder: (_) => SafeArea(
         child: ListView(shrinkWrap: true, children: [
-          const Padding(padding: EdgeInsets.all(16), child: Text('¿EN QUÉ CARPETA TRABAJO?', style: TextStyle(fontWeight: FontWeight.w900))),
-          for (final g in s.grants)
+          const Padding(padding: EdgeInsets.all(16), child: Text('PROYECTOS', style: TextStyle(fontWeight: FontWeight.w900))),
+          for (final p in list)
             ListTile(
-              title: Text(_base(g) ?? g),
-              subtitle: Text(g, style: const TextStyle(fontSize: 11, color: Noche.muted)),
-              onTap: () => Navigator.of(context).pop(g),
+              key: Key('proyecto-${p.name}'),
+              selected: p.current,
+              title: Row(children: [
+                Flexible(child: Text(p.name, overflow: TextOverflow.ellipsis)),
+                if (p.running) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.circle, size: 8, color: Noche.working)),
+              ]),
+              subtitle: p.last == null ? null : Text(p.last!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Noche.muted)),
+              trailing: p.pending > 0
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      color: Noche.blocked,
+                      child: Text('${p.pending}', style: const TextStyle(color: Noche.onAccent, fontWeight: FontWeight.w900)),
+                    )
+                  : null,
+              onTap: () => Navigator.of(context).pop(p.folder),
             ),
         ]),
       ),
     );
     if (picked != null) {
-      c.chooseFolder(picked);
-      _toast('Tu próximo mensaje irá a ${_base(picked)}.');
+      final err = await c.openProject(picked);
+      if (err != null) _toast(err);
     }
+  }
+
+  /// De una en una, como una conversación: la siguiente aparece al responder.
+  Iterable<Widget> _nextDecision(Session s) sync* {
+    final queue = [...s.decisions.where((d) => !c.later.contains(d.id)), ...s.decisions.where((d) => c.later.contains(d.id))];
+    if (queue.isNotEmpty) yield _decision(queue.first, queue.length);
+  }
+
+  /// Una decisión pendiente del proyecto: opciones o respuesta libre.
+  Widget _decision(Decision d, int total) {
+    final text = TextEditingController();
+    Future<void> send(String v) async {
+      if (v.trim().isEmpty) return;
+      FocusScope.of(context).unfocus();
+      final err = await c.decide(d.id, v.trim());
+      if (err != null) _toast(err);
+    }
+
+    return Padding(
+      key: Key('decision-${d.id}'),
+      padding: const EdgeInsets.only(top: 14),
+      child: Container(
+        decoration: BoxDecoration(color: Noche.surface, border: Border.all(color: Noche.text, width: 2)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Noche.text, width: 2))),
+            child: Row(children: [
+              const Expanded(child: Text('TU DECISIÓN', style: TextStyle(fontWeight: FontWeight.w900))),
+              if (total > 1) Text('1 de $total', key: const Key('decision-cuenta'), style: const TextStyle(fontFamily: 'monospace', fontSize: 12, color: Noche.muted)),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(d.pregunta, style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 10),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final o in d.opciones) OutlinedButton(onPressed: () => send(o), child: Text(o)),
+              ]),
+              TextField(
+                controller: text,
+                decoration: InputDecoration(hintText: d.opciones.isEmpty ? 'Tu respuesta' : '…o responde con tus palabras'),
+                onSubmitted: send,
+              ),
+              Row(children: [
+                if (total > 1) TextButton(onPressed: () => c.postpone(d.id), child: const Text('Después')),
+                TextButton(
+                  onPressed: () async {
+                    final err = await c.dismiss(d.id);
+                    if (err != null) _toast(err);
+                  },
+                  child: const Text('Descartar'),
+                ),
+              ]),
+            ]),
+          ),
+        ]),
+      ),
+    );
   }
 
   Widget _linkBanner() => Material(

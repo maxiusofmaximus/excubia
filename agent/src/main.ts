@@ -13,6 +13,15 @@ import { GrantStore } from "./grants.ts";
 import { simulate } from "./simulated.ts";
 import { AcpEngine, OPENCODE, antigravitySpec, type AcpSpec, type Gate } from "./acp.ts";
 import { CodexEngine } from "./codex.ts";
+import { extractDecisions } from "./decisions.ts";
+
+/** Manda texto de Alfred; las líneas DECISIÓN salen como decisiones pendientes del proyecto. */
+function sendText(text: string): string {
+  const { text: rest, decisions } = extractDecisions(text);
+  if (rest) send({ type: "text", text: rest });
+  for (const d of decisions) send({ type: "decision", ...d });
+  return rest || text;
+}
 import { send, summarize, type Inbound, type Outbound } from "./protocol.ts";
 
 const pending = new Map<string, (allow: boolean, always: boolean) => void>();
@@ -60,7 +69,8 @@ Si un paso exige que la persona esté delante del PC (por ejemplo, confirmar alg
 Antes de decir que has terminado, ejecuta las pruebas del proyecto si existen y di el resultado tal cual.
 Trabajas sin pedir permiso dentro de la carpeta y en la carpeta temporal, y puedes leer en cualquier sitio. Solo saldrá una tarjeta para escribir fuera, leer claves o credenciales, o hacer algo que sale de este PC (push, publicar, desplegar, escribir en un servicio remoto). Antes de esos pasos, explica en una frase qué vas a hacer y por qué: la persona lo verá junto a la tarjeta.
 Si encuentras credenciales o claves, no las uses sin preguntar y no las muestres. Si algo está prohibido por una regla de la carpeta, no lo intentes por otro camino: dilo.
-Al terminar, para los procesos que arrancaste (servidores, contenedores) salvo que la persona los necesite, y di qué queda en marcha.`;
+Al terminar, para los procesos que arrancaste (servidores, contenedores) salvo que la persona los necesite, y di qué queda en marcha.
+Si necesitas que la persona decida algo, escribe cada decisión en una línea aparte así: «DECISIÓN: <pregunta corta> || <opción> || <opción>» (las opciones son opcionales; sin ellas, responde libre). Excubia las guarda en el proyecto hasta que conteste y se las enseña de una en una; no repitas la pregunta en el resto del texto. Pide solo lo que bloquea tu siguiente paso, la más importante primero, y como mucho dos o tres a la vez. No preguntes lo que ya está decidido (míralo en las notas del proyecto) ni lo que prohíbe una regla.`;
 
 const excubiaTools = createSdkMcpServer({
   name: "excubia",
@@ -146,8 +156,8 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
         send: (o) => {
           if (o.type === "done") done = o;
           else {
-            if (o.type === "text") lastText = o.text;
-            send(o);
+            if (o.type === "text") lastText = sendText(o.text);
+            else send(o);
           }
         },
         gate: acpGate,
@@ -203,10 +213,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       else if (m.type === "assistant") {
         if (m.error) send({ type: "engine_error", error: classifyEngineError({ assistantError: m.error }) });
         for (const block of m.message.content) {
-          if (block.type === "text") {
-            lastText = block.text;
-            send({ type: "text", text: block.text });
-          }
+          if (block.type === "text") lastText = sendText(block.text);
           else if (block.type === "tool_use")
             send({ type: "tool", name: block.name, summary: summarize(block.input as Record<string, unknown>) });
         }

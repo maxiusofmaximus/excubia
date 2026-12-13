@@ -5,6 +5,8 @@ import { Nav, type Screen } from "@/components/Nav";
 import { Thread } from "@/components/Thread";
 import { Waiting } from "@/components/Waiting";
 import { ApprovalCard } from "@/components/ApprovalCard";
+import { DecisionCard } from "@/components/DecisionCard";
+import { invoke } from "@tauri-apps/api/core";
 import { StatusBadge } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
 import { AlfredFace } from "@/components/Alfred";
@@ -23,6 +25,8 @@ const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 export default function App() {
   const { session, prompt, answer, stop, grant, revoke, addNever, removeNever } = useAgent();
   const [screen, setScreen] = useState<Screen>("chat");
+  /** Decisiones que la persona dejó para después (van al final de la cola). */
+  const [later, setLater] = useState<string[]>([]);
   const [picked, setFolder] = useState(import.meta.env.DEV && location.search.includes("demo") ? DEMO_FOLDER : "");
   // La elegida aquí manda; si no, la de la conversación (que puede haber empezado en el móvil).
   const folder = picked || session.folder || "";
@@ -57,7 +61,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen bg-background text-foreground">
-      <Nav screen={screen} onSelect={setScreen} counts={{ approvals: session.approvals.length, alerts: session.problems.length }} />
+      <Nav screen={screen} onSelect={setScreen} counts={{ approvals: session.approvals.length, alerts: session.problems.length }} refresh={session.revision} />
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="mx-6 mt-4 flex items-center gap-3">
           <div className="comic-slab flex flex-1 items-center gap-3 px-6 py-2.5" style={{ "--slab-bg": "var(--secondary)" } as React.CSSProperties}>
@@ -97,6 +101,18 @@ export default function App() {
                   </div>
                 )}
                 {session.status === "working" && session.downloadPercent === undefined && session.thread[session.thread.length - 1]?.kind === "user" && <Waiting />}
+                {(() => {
+                  // De una en una, como una conversación: la siguiente aparece al responder.
+                  const queue = [...session.decisions.filter((d) => !later.includes(d.id)), ...session.decisions.filter((d) => later.includes(d.id))];
+                  const d = queue[0];
+                  if (!d) return null;
+                  return (
+                    <DecisionCard key={d.id} decision={d} position={1} total={queue.length}
+                      onAnswer={(text) => void invoke("decision_answer", { id: d.id, text }).catch((err) => window.alert(String(err)))}
+                      onLater={() => setLater((l) => [...l.filter((x) => x !== d.id), d.id])}
+                      onDismiss={() => void invoke("decision_dismiss", { id: d.id }).catch((err) => window.alert(String(err)))} />
+                  );
+                })()}
                 {session.approvals.map((a) => (
                   <ApprovalCard key={a.id} approval={a} onAnswer={(allow, always) => void answer(a.id, allow, always)} />
                 ))}

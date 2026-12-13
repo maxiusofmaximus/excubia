@@ -19,6 +19,7 @@ export type Outbound =
   | { type: "tool"; name: string; summary: string }
   | { type: "approval_request"; id: string; tool: string; summary: string; reason: string; canAlways: boolean; context?: string }
   | { type: "denied"; tool: string; summary: string; reason: string }
+  | { type: "decision"; id: string; pregunta: string; opciones: string[] }
   | { type: "models"; engine: string; current?: string; options: Array<{ value: string; name: string }> }
   | { type: "grants"; grants: Array<{ folder: string; grantedAt: string; rules: string[]; never: string[] }> }
   | { type: "problem"; que: string; porque: string }

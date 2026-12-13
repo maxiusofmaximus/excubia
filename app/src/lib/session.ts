@@ -5,9 +5,15 @@ export interface Approval { id: string; tool: string; summary: string; reason: s
 export interface EngineModels { engine: string; current?: string; options: Array<{ value: string; name: string }> }
 export interface Grant { folder: string; grantedAt: string; rules: string[]; never?: string[] }
 export interface Problem { que: string; porque: string }
+/** Algo que Alfred necesita que la persona decida; se guarda en el proyecto hasta que responde. */
+export interface Decision { id: string; pregunta: string; opciones: string[] }
 
 export type AgentEvent =
   | { type: "ready" }
+  | { type: "project"; folder: string }
+  | { type: "project_activity"; folder: string; event?: string }
+  | ({ type: "decision" } & Decision)
+  | { type: "decision_answered"; id: string; respuesta?: string; origin?: string }
   | { type: "exited" }
   | { type: "user"; text: string; origin?: string; folder?: string }
   | { type: "device_paired"; deviceId: string }
@@ -47,14 +53,36 @@ export interface Session {
   folder?: string;
   /** Descarga del motor la primera vez (0-100), mientras dura. */
   downloadPercent?: number;
+  /** Decisiones del proyecto que esperan a la persona. */
+  decisions: Decision[];
+  /** Sube cuando algo pudo cambiar la lista de proyectos (para refrescarla). */
+  revision: number;
   /** Modelos que ofrece el motor (Opencode los lista al abrir sesión). */
   models?: EngineModels;
 }
 
-export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [], grants: [] };
+export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [], grants: [], decisions: [], revision: 0 };
 
-export function reduce(s: Session, e: AgentEvent): Session {
+const sameFolder = (a?: string | null, b?: string | null) => !!a && !!b && a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
+
+export function reduce(s0: Session, e: AgentEvent): Session {
+  const bump = ["project", "project_activity", "decision", "decision_answered", "done", "grants", "user"].includes(e.type);
+  const s = bump ? { ...s0, revision: s0.revision + 1 } : s0;
+  // Lo que pasa en otro proyecto (Alfred trabajando allí) no entra en la conversación que se mira.
+  const tag = (e as { _proyecto?: string })._proyecto;
+  if (tag && s.folder && !sameFolder(tag, s.folder)) return s;
   switch (e.type) {
+    case "project":
+      // Se pasa a mirar otro proyecto: su conversación llega detrás, evento a evento.
+      return { ...initialSession, grants: s.grants, models: s.models, folder: e.folder, revision: s.revision };
+    case "project_activity":
+      return s;
+    case "decision": {
+      const { type: _t, ...d } = e;
+      return s.decisions.some((x) => x.id === d.id) ? s : { ...s, decisions: [...s.decisions, { id: d.id, pregunta: d.pregunta, opciones: d.opciones ?? [] }] };
+    }
+    case "decision_answered":
+      return { ...s, decisions: s.decisions.filter((d) => d.id !== e.id) };
     case "user":
       // Un mensaje nuevo responde a lo que faltaba: los avisos anteriores ya no bloquean.
       return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], thread: [...s.thread, { kind: "user", text: e.text }] };

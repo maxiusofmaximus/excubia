@@ -1,7 +1,7 @@
 name: excubia_movil
 description: "Excubia en el móvil: ver y responder a Alfred."
 publish_to: 'none'
-version: 3.0.0-alpha.2+3002
+version: 3.2.0-alpha.1+3003
 
 environment:
   sdk: ^3.13.5

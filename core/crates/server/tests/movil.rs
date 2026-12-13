@@ -135,6 +135,7 @@ async fn pair_watch_and_approve_from_the_phone() {
     let (status, _) = request(&mut tls, "POST", "/v1/messages", &signed(&key, &device, "POST", "/v1/messages", body.as_bytes()), body.as_bytes()).await;
     assert_eq!(status, 403);
     hub.publish(json!({ "type": "grants", "grants": [{ "folder": "D:\\otro", "rules": [] }] }));
+    hub.publish(json!({ "type": "done" }));
     let body = json!({ "text": "otra cosa", "folder": "D:\\otro" }).to_string();
     let (status, _) = request(&mut tls, "POST", "/v1/messages", &signed(&key, &device, "POST", "/v1/messages", body.as_bytes()), body.as_bytes()).await;
     assert_eq!(status, 202);

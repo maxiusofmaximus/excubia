@@ -109,6 +109,10 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/v1/state", get(app_state))
         .route("/v1/messages", post(message))
         .route("/v1/approvals/{id}", post(approval))
+        .route("/v1/projects", get(projects))
+        .route("/v1/projects/select", post(select_project))
+        .route("/v1/decisions/{id}", post(decision))
+        .route("/v1/decisions/{id}/dismiss", post(dismiss_decision))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     Router::new()
         .route("/v1/health", get(|| async { Json(json!({ "ok": true, "app": "excubia" })) }))
@@ -368,6 +372,55 @@ async fn message(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
     match state.hub.prompt(m.text.trim(), m.folder.as_deref(), "movil") {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
         Err(HubError::NoFolder) => refuse(StatusCode::CONFLICT, "no_folder"),
+        Err(e @ HubError::Busy(_)) => refuse(StatusCode::CONFLICT, &e.to_string()),
+        Err(e) => refuse(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+    }
+}
+
+/// Los proyectos con lo que espera a la persona (decisiones pendientes), como la lista de chats.
+async fn projects(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(json!({ "projects": state.hub.projects() }))
+}
+
+#[derive(Deserialize)]
+struct SelectBody {
+    folder: String,
+}
+
+/// Mirar otro proyecto desde el móvil: solo uno ya concedido en el PC.
+async fn select_project(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    let Ok(b) = serde_json::from_slice::<SelectBody>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
+    if !state.hub.is_granted(&b.folder) {
+        return refuse(StatusCode::FORBIDDEN, "folder_not_granted");
+    }
+    state.hub.select(&b.folder);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[derive(Deserialize)]
+struct DecisionBody {
+    text: String,
+}
+
+/// Responder una decisión pendiente del proyecto que se mira.
+async fn decision(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>, body: Bytes) -> Response {
+    let Ok(d) = serde_json::from_slice::<DecisionBody>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
+    if d.text.trim().is_empty() {
+        return refuse(StatusCode::BAD_REQUEST, "empty");
+    }
+    match state.hub.decide(&id, d.text.trim(), "movil") {
+        Ok(()) => StatusCode::ACCEPTED.into_response(),
+        Err(HubError::NotPending) => refuse(StatusCode::CONFLICT, "already_answered"),
+        Err(e @ HubError::Busy(_)) => refuse(StatusCode::CONFLICT, &e.to_string()),
+        Err(e) => refuse(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
+    }
+}
+
+/// Quitar una decisión que sobra.
+async fn dismiss_decision(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> Response {
+    match state.hub.dismiss(&id, "movil") {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(HubError::NotPending) => refuse(StatusCode::CONFLICT, "already_answered"),
         Err(e) => refuse(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()),
     }
 }

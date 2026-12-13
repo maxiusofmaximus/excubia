@@ -283,6 +283,38 @@ pub fn agent_engine(state: State<'_, AgentState>, engine: Option<String>) -> Res
     Ok(hub.engine())
 }
 
+/// Los proyectos (carpetas concedidas y conversaciones guardadas), con sus decisiones pendientes.
+#[tauri::command]
+pub fn projects_list(state: State<'_, AgentState>) -> Result<Vec<Value>, String> {
+    Ok(hub(&state)?.projects())
+}
+
+/// Mirar otro proyecto (en el PC y en los móviles). Se recuerda como última carpeta.
+#[tauri::command]
+pub fn project_select(state: State<'_, AgentState>, folder: String) -> Result<(), String> {
+    let hub = hub(&state)?;
+    if !hub.is_granted(&folder) {
+        return Err("Esa carpeta no está concedida.".to_owned());
+    }
+    hub.select(&folder);
+    if let Some(path) = state.last_folder.get() {
+        let _ = std::fs::write(path, &folder);
+    }
+    Ok(())
+}
+
+/// Responder una decisión pendiente del proyecto que se mira.
+#[tauri::command]
+pub fn decision_answer(state: State<'_, AgentState>, id: String, text: String) -> Result<(), String> {
+    hub(&state)?.decide(&id, text.trim(), "escritorio").map_err(|e| e.to_string())
+}
+
+/// Quitar una decisión que sobra, sin mandarle nada a Alfred.
+#[tauri::command]
+pub fn decision_dismiss(state: State<'_, AgentState>, id: String) -> Result<(), String> {
+    hub(&state)?.dismiss(&id, "escritorio").map_err(|e| e.to_string())
+}
+
 /// La conversación hasta ahora (al abrir o recargar la ventana).
 #[tauri::command]
 pub fn agent_snapshot(state: State<'_, AgentState>) -> Result<Vec<Value>, String> {

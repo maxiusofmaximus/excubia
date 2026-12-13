@@ -41,6 +41,14 @@ class Problem {
   final String porque;
 }
 
+/// Algo que Alfred necesita que la persona decida; queda en el proyecto hasta que responde.
+class Decision {
+  const Decision(this.id, this.pregunta, this.opciones);
+  final String id;
+  final String pregunta;
+  final List<String> opciones;
+}
+
 class EngineError {
   const EngineError(this.kind, this.titulo, this.queHacer);
   final String kind;
@@ -65,6 +73,7 @@ class Session {
     this.check,
     this.folder,
     this.grants = const [],
+    this.decisions = const [],
   });
 
   final Status status;
@@ -78,6 +87,9 @@ class Session {
   final String? folder;
   final List<String> grants;
 
+  /// Decisiones del proyecto que esperan a la persona.
+  final List<Decision> decisions;
+
   Session copy({
     Status? status,
     List<Entry>? thread,
@@ -89,6 +101,7 @@ class Session {
     bool clearCheck = false,
     String? folder,
     List<String>? grants,
+    List<Decision>? decisions,
   }) =>
       Session(
         status: status ?? this.status,
@@ -99,13 +112,30 @@ class Session {
         check: clearCheck ? null : (check ?? this.check),
         folder: folder ?? this.folder,
         grants: grants ?? this.grants,
+        decisions: decisions ?? this.decisions,
       );
 }
 
 String _s(Map<String, dynamic> e, String k) => e[k] is String ? e[k] as String : '';
 
+bool _same(String? a, String? b) =>
+    a != null && b != null && a.replaceAll(RegExp(r'[\\/]+$'), '').toLowerCase() == b.replaceAll(RegExp(r'[\\/]+$'), '').toLowerCase();
+
 Session reduce(Session s, Map<String, dynamic> e) {
+  // Lo que hace Alfred en otro proyecto no entra en la conversación que se mira.
+  final tag = e['_proyecto'];
+  if (tag is String && s.folder != null && !_same(tag, s.folder)) return s;
   switch (e['type']) {
+    case 'project':
+      // Se pasa a mirar otro proyecto: su conversación llega detrás.
+      return Session(folder: _s(e, 'folder'), grants: s.grants);
+    case 'decision':
+      final id = _s(e, 'id');
+      if (s.decisions.any((d) => d.id == id)) return s;
+      final ops = (e['opciones'] is List) ? (e['opciones'] as List).whereType<String>().toList() : <String>[];
+      return s.copy(decisions: [...s.decisions, Decision(id, _s(e, 'pregunta'), ops)]);
+    case 'decision_answered':
+      return s.copy(decisions: s.decisions.where((d) => d.id != e['id']).toList());
     case 'user':
       return s.copy(
         status: Status.working,

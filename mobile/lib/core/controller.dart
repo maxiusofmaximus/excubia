@@ -79,6 +79,46 @@ class Conversation extends ChangeNotifier {
     }
   }
 
+  Future<List<Project>> projects() => client.projects();
+
+  Future<String?> openProject(String folder) async {
+    try {
+      await client.selectProject(folder);
+      nextFolder = null;
+      return null;
+    } on Object catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<String?> decide(String id, String text) async {
+    try {
+      final ok = await client.decide(id, text);
+      return ok ? null : 'Esa decisión ya estaba respondida.';
+    } on Object catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<String?> dismiss(String id) async {
+    try {
+      final ok = await client.dismiss(id);
+      return ok ? null : 'Esa decisión ya no estaba pendiente.';
+    } on Object catch (e) {
+      return e.toString();
+    }
+  }
+
+  /// Decisiones dejadas para después: van al final de la cola.
+  final List<String> later = [];
+
+  void postpone(String id) {
+    later
+      ..remove(id)
+      ..add(id);
+    notifyListeners();
+  }
+
   Future<String?> answer(String id, {required bool allow, bool always = false}) async {
     try {
       final ok = await client.answer(id, allow: allow, always: always);
