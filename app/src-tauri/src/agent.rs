@@ -239,7 +239,7 @@ pub fn agent_model(state: State<'_, AgentState>, model: Option<String>) -> Resul
     let hub = hub(&state)?;
     if let Some(m) = model {
         // Claude: `sonnet` u `opus`. Otros motores: «proveedor/modelo», como los lista el propio motor.
-        let valid_other = m.contains('/') && m.len() <= 120 && m.chars().all(|c| c.is_ascii_alphanumeric() || "/._-:".contains(c));
+        let valid_other = !m.is_empty() && m.len() <= 120 && m.chars().all(|c| c.is_ascii_alphanumeric() || "/._-:".contains(c));
         let m = if valid_other { m.as_str() } else if m == "opus" { "opus" } else { "sonnet" };
         hub.set_model(Some(m));
         if let Some(path) = state.model_file.get() {
@@ -264,12 +264,16 @@ pub fn agent_mode(state: State<'_, AgentState>, mode: Option<String>) -> Result<
     Ok(hub.mode())
 }
 
-/// Motor de Alfred: `claude` (predeterminado) u `opencode`. Se guarda.
+/// Motor de Alfred: `claude` (predeterminado), `opencode` o `antigravity`. Se guarda.
 #[tauri::command]
 pub fn agent_engine(state: State<'_, AgentState>, engine: Option<String>) -> Result<String, String> {
     let hub = hub(&state)?;
     if let Some(e) = engine {
-        let e = if e == "opencode" { "opencode" } else { "claude" };
+        let e = match e.as_str() {
+            "opencode" => "opencode",
+            "antigravity" => "antigravity",
+            _ => "claude",
+        };
         hub.set_engine(Some(e));
         if let Some(path) = state.engine_file.get() {
             let _ = std::fs::write(path, e);

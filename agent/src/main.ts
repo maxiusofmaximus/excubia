@@ -11,7 +11,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { GrantStore } from "./grants.ts";
 import { simulate } from "./simulated.ts";
-import { AcpEngine, OPENCODE, type Gate } from "./acp.ts";
+import { AcpEngine, OPENCODE, antigravitySpec, type AcpSpec, type Gate } from "./acp.ts";
 import { send, summarize, type Inbound, type Outbound } from "./protocol.ts";
 
 const pending = new Map<string, (allow: boolean, always: boolean) => void>();
@@ -32,7 +32,20 @@ function settingSources(): Array<"user" | "project" | "local"> {
 
 const sendGrants = () => send({ type: "grants", grants: store.list() });
 let current: AbortController | undefined;
-let opencode: AcpEngine | undefined;
+const acpEngines = new Map<string, AcpEngine>();
+const ACP_SPECS: Record<string, () => AcpSpec> = { opencode: () => OPENCODE, antigravity: antigravitySpec };
+const INSTALL_HELP: Record<string, string> = {
+  opencode: "Instala Opencode (opencode.ai) y conéctalo con «opencode auth login»; después pulsa Reintentar.",
+  antigravity: "Instala Antigravity (antigravity.google/download) y entra con tu cuenta ejecutando «agy» una vez; después pulsa Reintentar.",
+};
+function acpEngine(name: string): AcpEngine {
+  let e = acpEngines.get(name);
+  if (!e) {
+    e = new AcpEngine(ACP_SPECS[name]());
+    acpEngines.set(name, e);
+  }
+  return e;
+}
 
 const SYSTEM_APPEND = `Te llamas Alfred. Trabajas para una sola persona dentro de la carpeta que te ha concedido.
 Haz el trabajo tú mismo: lee, edita, ejecuta y prueba. Lanza un subagente solo si una parte larga se puede hacer en paralelo.
@@ -112,16 +125,17 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     };
   };
 
-  if (msg.engine === "opencode") {
-    opencode ??= new AcpEngine(OPENCODE);
+  if (msg.engine && msg.engine !== "claude" && ACP_SPECS[msg.engine]) {
+    const engine = acpEngine(msg.engine);
+    const engineName = msg.engine === "opencode" ? "Opencode" : "Antigravity";
     const acpGate: Gate = async ({ tool, input }) => ((await canUseTool(tool, input)).behavior === "allow" ? "allow" : "deny");
     let done: Extract<Outbound, { type: "done" }> | undefined;
     try {
-      await opencode.prompt({
+      await engine.prompt({
         text: msg.text,
         folder: msg.folder,
-        // Los modelos de Opencode llevan proveedor («opencode/…», «nvidia/…»); «sonnet»/«opus» son de Claude.
-        model: msg.model?.includes("/") ? msg.model : undefined,
+        // «sonnet»/«opus» son de Claude; el resto es un modelo que el propio motor listó.
+        model: msg.model && msg.model !== "sonnet" && msg.model !== "opus" ? msg.model : undefined,
         // problema_avisar solo existe con Claude: aquí lo que falta se dice en la respuesta.
         preamble: `${SYSTEM_APPEND.replace(/usa la herramienta problema_avisar y para/, "dilo en tu respuesta y para").replace(/, sin problema_avisar/, "")}\nResponde siempre en español.`,
         send: (o) => {
@@ -141,7 +155,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       if (!current.signal.aborted) {
         const text = err instanceof Error ? err.message : String(err);
         send({ type: "engine_error", error: /no se pudo arrancar|ENOENT|not recognized|no se reconoce/i.test(text)
-          ? { kind: "motor", titulo: "Opencode no está instalado", queHacer: "Instala Opencode (opencode.ai) y conéctalo con «opencode auth login»; después pulsa Reintentar.", detalle: text }
+          ? { kind: "motor", titulo: `${engineName} no está instalado`, queHacer: INSTALL_HELP[msg.engine], detalle: text }
           : classifyEngineError({ text }) });
       }
       send({ type: "done" });
@@ -238,10 +252,9 @@ rl.on("line", (line) => {
   } else if (msg.type === "revoke_grant") {
     store.revoke(msg.folder);
     sendGrants();
-  } else if (msg.type === "list_models") {
-    opencode ??= new AcpEngine(OPENCODE);
-    opencode.listModels(tmpdir(), send).catch((err) =>
-      send({ type: "engine_error", error: { kind: "motor", titulo: "Opencode no responde", queHacer: "Comprueba que Opencode está instalado («opencode --version») y conectado («opencode auth login»).", detalle: String(err) } }),
+  } else if (msg.type === "list_models" && ACP_SPECS[msg.engine]) {
+    acpEngine(msg.engine).listModels(tmpdir(), send).catch((err) =>
+      send({ type: "engine_error", error: { kind: "motor", titulo: `${msg.engine === "opencode" ? "Opencode" : "Antigravity"} no responde`, queHacer: INSTALL_HELP[msg.engine], detalle: String(err) } }),
     );
   } else if (msg.type === "add_never") {
     store.addNever(msg.folder, msg.pattern);

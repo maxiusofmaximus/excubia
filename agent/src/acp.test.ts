@@ -29,4 +29,15 @@ describe("ACP: lo que pide Opencode pasa por la misma política", () => {
     const r = toToolRequest({ name: "read", rawInput: { filePath: "C:\\Users\\yo\\Downloads\\x.sql.gz" } });
     expect(decide(r.tool, r.input, folder, { never: ["C:\\Users\\yo\\Downloads\\*.sql.gz"] }).kind).toBe("deny");
   });
+
+  it("Antigravity: run_command (PowerShell) y write_file con argumentos en mayúsculas", () => {
+    const cmd = toToolRequest({ name: "run_command", kind: "execute", args: { CommandLine: "git --version; Get-ChildItem", Cwd: folder } });
+    expect(cmd).toEqual({ tool: "Bash", input: { command: `cd "${folder}" && git --version; Get-ChildItem` } });
+    expect(decide(cmd.tool, cmd.input, folder)).toEqual({ kind: "allow" });
+    const w = toToolRequest({ name: "write_file", kind: "edit", args: { Path: "C:\\otro\\nota.txt", Content: "hola" } });
+    expect(w).toEqual({ tool: "Write", input: { file_path: "C:\\otro\\nota.txt" } });
+    expect(decide(w.tool, w.input, folder).kind).toBe("ask");
+    const r = toToolRequest({ name: "view_file", args: { AbsolutePath: `${folder}\\.env` } });
+    expect(decide(r.tool, r.input, folder).kind).toBe("ask");
+  });
 });

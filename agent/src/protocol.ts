@@ -2,13 +2,13 @@
 import type { EngineError } from "./errors.ts";
 
 export type Inbound =
-  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" }
+  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" }
   | { type: "approval"; id: string; allow: boolean; always?: boolean }
   | { type: "stop" }
   | { type: "list_grants" }
   | { type: "grant"; folder: string }
   | { type: "revoke_grant"; folder: string }
-  | { type: "list_models"; engine: "opencode" }
+  | { type: "list_models"; engine: "opencode" | "antigravity" }
   | { type: "add_never"; folder: string; pattern: string }
   | { type: "remove_never"; folder: string; pattern: string };
 

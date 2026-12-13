@@ -32,7 +32,7 @@ struct State {
     model: Option<String>,
     /// Modo de permisos: `importante` (predeterminado) o `libre`.
     mode: Option<String>,
-    /// Motor: `claude` (predeterminado) u `opencode`.
+    /// Motor: `claude` (predeterminado), `opencode` o `antigravity`.
     engine: Option<String>,
 }
 
@@ -163,7 +163,7 @@ impl Hub {
 
     /// Motor para los próximos mensajes: `claude` u `opencode`.
     pub fn set_engine(&self, engine: Option<&str>) {
-        self.lock().engine = engine.filter(|e| *e == "claude" || *e == "opencode").map(str::to_owned);
+        self.lock().engine = engine.filter(|e| matches!(*e, "claude" | "opencode" | "antigravity")).map(str::to_owned);
     }
 
     pub fn engine(&self) -> String {

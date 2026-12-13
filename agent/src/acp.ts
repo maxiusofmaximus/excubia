@@ -2,6 +2,9 @@
 // (`agy acp`). Un proceso por motor, vivo entre mensajes, con una sesión por carpeta. Cada herramienta que
 // el motor quiere usar llega como `session/request_permission` y pasa por la misma política que Claude.
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
 import type { Outbound } from "./protocol.ts";
 
 export interface AcpSpec {
@@ -10,6 +13,8 @@ export interface AcpSpec {
   command: string;
   args: string[];
   env?: Record<string, string>;
+  /** Algo que preparar antes de arrancar (p. ej. los ajustes estrictos de Antigravity). */
+  prepare?: () => void;
 }
 
 /** Lo que el motor quiere hacer, traducido a las herramientas que entiende la política. */
@@ -28,19 +33,45 @@ export const OPENCODE: AcpSpec = {
   env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permissions: [{ action: "*", resource: "*", effect: "ask" }] }) },
 };
 
+/**
+ * Antigravity (`agy acp`) con su propia carpeta de ajustes (`excubia`) en «strict»: pregunta antes de cada
+ * acción, también leer y escribir, sin tocar la configuración global ni el inicio de sesión de la persona.
+ */
+export function antigravitySpec(): AcpSpec {
+  const installed = path.join(process.env.LOCALAPPDATA ?? path.join(homedir(), "AppData", "Local"), "agy", "bin", "agy.exe");
+  const command = process.env.EXCUBIA_AGY ?? (existsSync(installed) ? installed : "agy");
+  return { name: "Antigravity", command, args: ["acp", "--cli_dir_name", "excubia"], prepare: ensureAntigravityStrict };
+}
+
+function ensureAntigravityStrict(): void {
+  const dir = path.join(homedir(), ".gemini", "antigravity-cli", "excubia");
+  const file = path.join(dir, "settings.json");
+  let current: Record<string, unknown> = {};
+  try {
+    current = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+  } catch {
+    /* no existe todavía */
+  }
+  if (current.toolPermission === "strict") return;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, `${JSON.stringify({ ...current, toolPermission: "strict" }, null, 2)}\n`);
+}
+
 /** Traduce una petición ACP (nombre y rawInput de Opencode) a una herramienta de la política. */
-export function toToolRequest(toolCall: { name?: string; kind?: string; rawInput?: Record<string, unknown>; locations?: Array<{ path: string }> }): ToolRequest {
-  const raw = toolCall.rawInput ?? {};
+export function toToolRequest(toolCall: { name?: string; kind?: string; rawInput?: Record<string, unknown>; args?: Record<string, unknown>; locations?: Array<{ path: string }> }): ToolRequest {
+  // Opencode manda rawInput en minúsculas (command, cwd, path); Antigravity, args con mayúsculas (CommandLine, Cwd, Path).
+  const raw = { ...(toolCall.args ?? {}), ...(toolCall.rawInput ?? {}) };
   const name = (toolCall.name ?? "").toLowerCase();
-  const firstPath = (raw.path ?? raw.filePath ?? raw.file_path ?? toolCall.locations?.[0]?.path) as string | undefined;
-  if (name === "shell" || name === "bash" || toolCall.kind === "execute") {
-    const cmd = String(raw.command ?? "");
-    const cwd = raw.cwd ? String(raw.cwd) : undefined;
+  const pathKey = Object.keys(raw).find((k) => /^(path|filepath|file_path|absolutepath|targetfile|directorypath|searchpath|searchdirectory)$/i.test(k));
+  const firstPath = ((pathKey ? raw[pathKey] : undefined) ?? toolCall.locations?.[0]?.path) as string | undefined;
+  if (name === "shell" || name === "bash" || name === "run_command" || toolCall.kind === "execute") {
+    const cmd = String(raw.command ?? raw.CommandLine ?? raw.commandLine ?? "");
+    const cwd = raw.cwd ?? raw.Cwd ? String(raw.cwd ?? raw.Cwd) : undefined;
     return { tool: "Bash", input: { command: cwd ? `cd "${cwd}" && ${cmd}` : cmd } };
   }
-  if (["write", "edit", "patch", "multiedit"].includes(name) || toolCall.kind === "edit") return { tool: "Write", input: { file_path: firstPath ?? "" } };
-  if (["read", "list", "ls"].includes(name) || toolCall.kind === "read") return { tool: "Read", input: { file_path: firstPath ?? "" } };
-  if (["glob", "grep", "search"].includes(name) || toolCall.kind === "search") return { tool: "Grep", input: { path: firstPath ?? "" } };
+  if (["write", "edit", "patch", "multiedit", "write_file", "replace_file_content", "multi_replace_file_content"].includes(name) || toolCall.kind === "edit") return { tool: "Write", input: { file_path: firstPath ?? "" } };
+  if (["read", "list", "ls", "view_file", "list_dir", "view_file_outline"].includes(name) || toolCall.kind === "read") return { tool: "Read", input: { file_path: firstPath ?? "" } };
+  if (["glob", "grep", "search", "grep_search", "find_by_name", "codebase_search"].includes(name) || toolCall.kind === "search") return { tool: "Grep", input: { path: firstPath ?? "" } };
   if (["webfetch", "websearch", "fetch"].includes(name) || toolCall.kind === "fetch") return { tool: "WebFetch", input: raw };
   if (name === "todowrite" || name === "todoread") return { tool: "TodoWrite", input: raw };
   return { tool: `${toolCall.name ?? "herramienta"}`, input: raw };
@@ -56,6 +87,8 @@ export class AcpEngine {
   private ready?: Promise<void>;
   private onUpdate?: (u: Record<string, unknown>) => void;
   private onPermission?: (p: Record<string, unknown>) => Promise<unknown>;
+  /** Si el motor elige modelo con session/set_model (Antigravity) en vez de la opción «model» (Opencode). */
+  private usesSetModel = false;
 
   private spec: AcpSpec;
 
@@ -65,6 +98,7 @@ export class AcpEngine {
 
   private start(): Promise<void> {
     if (this.ready) return this.ready;
+    this.spec.prepare?.();
     const child = spawn(this.spec.command, this.spec.args, { env: { ...process.env, ...this.spec.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.child = child;
     let buf = "";
@@ -139,17 +173,18 @@ export class AcpEngine {
       const s = await this.request("session/new", { cwd: opts.folder, mcpServers: [] });
       sessionId = String(s.sessionId);
       this.sessions.set(opts.folder, sessionId);
-      this.announceModels(s?.configOptions, opts.send);
+      this.announceModels(s, opts.send);
     }
     if (opts.model) {
-      const r = await this.request("session/set_config_option", { sessionId, configId: "model", value: opts.model }).catch(() => undefined);
-      this.announceModels(r?.configOptions, opts.send);
+      if (this.usesSetModel) await this.request("session/set_model", { sessionId, modelId: opts.model }).catch(() => undefined);
+      else this.announceModels(await this.request("session/set_config_option", { sessionId, configId: "model", value: opts.model }).catch(() => undefined), opts.send);
     }
     send({ type: "session", sessionId });
 
     let text = "";
     let cost: number | undefined;
     let denied = 0;
+    let spokeAfterDeny = true;
     const shown = new Set<string>();
     // Las actualizaciones no repiten el nombre ni el tipo: se guardan del primer aviso de cada herramienta.
     const calls = new Map<string, Record<string, unknown>>();
@@ -161,9 +196,10 @@ export class AcpEngine {
       switch (u.sessionUpdate) {
         case "agent_message_chunk":
           text += (u.content as { text?: string } | undefined)?.text ?? "";
+          spokeAfterDeny = true;
           break;
         case "tool_call":
-          calls.set(String(u.toolCallId), { name: u.name, kind: u.kind });
+          calls.set(String(u.toolCallId), { name: u.name, kind: u.kind, args: u.args });
           break;
         case "tool_call_update": {
           const id = String(u.toolCallId);
@@ -187,7 +223,10 @@ export class AcpEngine {
       flush(); // lo que dijo antes de pedirlo acompaña a la tarjeta
       const req = toToolRequest(params.toolCall as never);
       const verdict = await gate(req);
-      if (verdict === "deny") denied++;
+      if (verdict === "deny") {
+        denied++;
+        spokeAfterDeny = false;
+      }
       const want = verdict === "allow" ? "allow_once" : "reject_once";
       const opt = params.options.find((o) => o.kind === want);
       return opt ? { outcome: { outcome: "selected", optionId: opt.optionId } } : { outcome: { outcome: "cancelled" } };
@@ -199,7 +238,7 @@ export class AcpEngine {
       const body = fresh && opts.preamble ? `<instrucciones>\n${opts.preamble}\n</instrucciones>\n\n${opts.text}` : opts.text;
       const r = await this.request("session/prompt", { sessionId, prompt: [{ type: "text", text: body }] });
       flush();
-      if (denied > 0 && r?.stopReason !== "end_turn")
+      if (denied > 0 && (!spokeAfterDeny || r?.stopReason !== "end_turn"))
         send({ type: "text", text: `${this.spec.name} paró el turno al rechazarse un paso. Dime cómo seguir.` });
       send({ type: "done", sessionId, result: r?.stopReason === "end_turn" ? "ok" : undefined, costUsd: cost });
     } finally {
@@ -213,12 +252,18 @@ export class AcpEngine {
   async listModels(cwd: string, send: (m: Outbound) => void): Promise<void> {
     await this.start();
     const s = await this.request("session/new", { cwd, mcpServers: [] });
-    this.announceModels(s?.configOptions, send);
+    this.announceModels(s, send);
   }
 
   /** Los modelos que ofrece el motor, para que la persona elija en la cabecera. */
-  private announceModels(configOptions: unknown, send: (m: Outbound) => void): void {
-    const model = (configOptions as Array<{ id: string; currentValue?: string; options?: Array<{ value: string; name: string }> }> | undefined)?.find((o) => o.id === "model");
+  private announceModels(result: unknown, send: (m: Outbound) => void): void {
+    const r = result as { models?: { availableModels?: Array<{ modelId: string; name: string }>; currentModelId?: string }; configOptions?: unknown } | undefined;
+    if (r?.models?.availableModels?.length) {
+      this.usesSetModel = true;
+      send({ type: "models", engine: this.spec.name.toLowerCase(), current: r.models.currentModelId, options: r.models.availableModels.map((m) => ({ value: m.modelId, name: m.name })) });
+      return;
+    }
+    const model = (r?.configOptions as Array<{ id: string; currentValue?: string; options?: Array<{ value: string; name: string }> }> | undefined)?.find((o) => o.id === "model");
     if (model?.options) send({ type: "models", engine: this.spec.name.toLowerCase(), current: model.currentValue, options: model.options.map((o) => ({ value: o.value, name: o.name })) });
   }
 
