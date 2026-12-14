@@ -111,7 +111,7 @@ class SavedAnswers extends StatelessWidget {
   Widget build(BuildContext context) {
     if (count == 0) return const SizedBox.shrink();
     final what = count == 1 ? '1 respuesta guardada' : '$count respuestas guardadas';
-    final when = working ? 'Alfred las recibe al terminar lo que está haciendo' : left > 0 ? 'Alfred las recibe juntas cuando contestes las $left que quedan' : 'Saliendo hacia Alfred…';
+    final when = working ? 'Alfred las recibe al terminar lo que está haciendo' : left == 1 ? 'Alfred las recibe juntas cuando contestes la que queda' : left > 0 ? 'Alfred las recibe juntas cuando contestes las $left que quedan' : 'Saliendo hacia Alfred…';
     return Container(
       key: const Key('respuestas-guardadas'),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

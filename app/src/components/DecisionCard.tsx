@@ -49,7 +49,7 @@ export function DecisionCard({ decision, position, total, onAnswer, onLater, onD
 export function SavedAnswers({ count, left, working, onSend }: { count: number; left: number; working: boolean; onSend: () => void }) {
   if (count === 0) return null;
   const what = count === 1 ? "1 respuesta guardada" : `${count} respuestas guardadas`;
-  const when = working ? "Alfred las recibe al terminar lo que está haciendo" : left > 0 ? `Alfred las recibe juntas cuando contestes las ${left} que quedan` : "Saliendo hacia Alfred…";
+  const when = working ? "Alfred las recibe al terminar lo que está haciendo" : left === 1 ? "Alfred las recibe juntas cuando contestes la que queda" : left > 0 ? `Alfred las recibe juntas cuando contestes las ${left} que quedan` : "Saliendo hacia Alfred…";
   return (
     <div className="flex items-center gap-3 border-l-4 border-primary bg-card px-4 py-2.5 text-sm">
       <span className="flex-1"><span className="font-semibold">{what}</span> <span className="text-muted-foreground">· {when}</span></span>
