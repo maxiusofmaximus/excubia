@@ -11,7 +11,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { GrantStore } from "./grants.ts";
 import { simulate } from "./simulated.ts";
-import { AcpEngine, OPENCODE, antigravitySpec, type AcpSpec, type Gate } from "./acp.ts";
+import { AcpEngine, opencodeSpec, antigravitySpec, type AcpSpec, type Gate } from "./acp.ts";
 import { CodexEngine } from "./codex.ts";
 import { extractDecisions } from "./decisions.ts";
 import { judgeEngine, judgePrompt, parseVerdict } from "./judge.ts";
@@ -47,11 +47,11 @@ const sendGrants = () => send({ type: "grants", grants: store.list() });
 /** Conversaciones trabajando ahora, cada una con su botón de parar. */
 const runs = new Map<string, AbortController>();
 const acpEngines = new Map<string, AcpEngine>();
-const ACP_SPECS: Record<string, () => AcpSpec> = { opencode: () => OPENCODE, antigravity: antigravitySpec };
+const ACP_SPECS: Record<string, () => AcpSpec> = { opencode: opencodeSpec, antigravity: antigravitySpec };
 const INSTALL_HELP: Record<string, string> = {
-  opencode: "Instala Opencode (opencode.ai) y conéctalo con «opencode auth login»; después pulsa Reintentar.",
-  antigravity: "Instala Antigravity (antigravity.google/download) y entra con tu cuenta ejecutando «agy» una vez; después pulsa Reintentar.",
-  chatgpt: "Instala Codex («npm i -g @openai/codex») y entra con tu cuenta de ChatGPT ejecutando «codex login»; después pulsa Reintentar.",
+  opencode: "Instálalo y conéctalo en Ajustes › Motores (sin consola); después pulsa Reintentar.",
+  antigravity: "Instala Antigravity desde Ajustes › Motores y conecta tu cuenta allí; después pulsa Reintentar.",
+  chatgpt: "Instálalo y conecta tu cuenta de ChatGPT en Ajustes › Motores (sin consola); después pulsa Reintentar.",
 };
 const ENGINE_NAME: Record<string, string> = { opencode: "Opencode", antigravity: "Antigravity", chatgpt: "ChatGPT" };
 let codex: CodexEngine | undefined;

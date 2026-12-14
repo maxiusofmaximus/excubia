@@ -5,6 +5,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import type { Outbound } from "./protocol.ts";
 import type { Gate } from "./acp.ts";
 import { unwrapShell } from "./policy.ts";
+import { managed } from "./acp.ts";
 
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void };
 
@@ -25,9 +26,12 @@ export class CodexEngine {
 
   private start(): Promise<void> {
     if (this.ready) return this.ready;
-    const exe = process.env.EXCUBIA_CODEX ?? "codex";
-    const child =
-      process.platform === "win32"
+    // El Codex que instaló Excubia va directo; el del PATH (lanzador .cmd de npm), por cmd.
+    const own = managed("EXCUBIA_CODEX");
+    const exe = own ?? "codex";
+    const child = own
+      ? spawn(own, ["app-server"], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true })
+      : process.platform === "win32"
         ? spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", exe, "app-server"], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true })
         : spawn(exe, ["app-server"], { stdio: ["pipe", "pipe", "pipe"] });
     this.child = child;

@@ -26,12 +26,24 @@ export interface ToolRequest {
 export type Gate = (req: ToolRequest) => Promise<"allow" | "deny">;
 
 /** Opencode pregunta por todo; así nada se salta la política de Excubia. Sin tocar su configuración global. */
-export const OPENCODE: AcpSpec = {
-  name: "Opencode",
-  command: process.platform === "win32" ? (process.env.ComSpec ?? "cmd.exe") : "opencode",
-  args: process.platform === "win32" ? ["/d", "/c", process.env.EXCUBIA_OPENCODE ?? "opencode", "acp"] : ["acp"],
-  env: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permissions: [{ action: "*", resource: "*", effect: "ask" }] }) },
-};
+/** El motor que instaló Excubia (su ruta viene en la variable), si existe; si no, el del PATH. */
+export function managed(variable: string): string | undefined {
+  const p = process.env[variable];
+  return p && existsSync(p) ? p : undefined;
+}
+
+/** Opencode: el que instaló Excubia, o el del PATH (en Windows es un lanzador .cmd de npm: va por cmd). */
+export function opencodeSpec(): AcpSpec {
+  const own = managed("EXCUBIA_OPENCODE");
+  const env = { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permissions: [{ action: "*", resource: "*", effect: "ask" }] }) };
+  if (own) return { name: "Opencode", command: own, args: ["acp"], env };
+  return {
+    name: "Opencode",
+    command: process.platform === "win32" ? (process.env.ComSpec ?? "cmd.exe") : "opencode",
+    args: process.platform === "win32" ? ["/d", "/c", "opencode", "acp"] : ["acp"],
+    env,
+  };
+}
 
 /**
  * Antigravity (`agy acp`) con su propia carpeta de ajustes (`excubia`) en «strict»: pregunta antes de cada

@@ -17,7 +17,7 @@ const MESSAGES: Record<EngineErrorKind, Omit<EngineError, "kind" | "detalle">> =
   },
   sin_sesion: {
     titulo: "El motor no tiene sesión iniciada",
-    queHacer: "Pulsa «Conectar con Claude» aquí debajo y después «Reintentar».",
+    queHacer: "Conecta la cuenta del motor aquí debajo (o en Ajustes › Motores) y pulsa «Reintentar».",
   },
   ocupado: {
     titulo: "El motor está saturado ahora mismo",

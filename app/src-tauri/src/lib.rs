@@ -2,6 +2,7 @@ mod agent;
 mod notify;
 mod claude_auth;
 mod engine;
+mod engines;
 mod firewall;
 
 use tauri::menu::{Menu, MenuItem};
@@ -80,6 +81,10 @@ pub fn run() {
             agent::costs_summary,
             agent::conversation_archive,
             agent::agent_notify,
+            agent::engines_status,
+            agent::engine_install,
+            agent::engine_login,
+            agent::opencode_key,
             agent::conversation_queue_clear,
             agent::conversation_bring_copy,
             agent::folder_is_git,

@@ -90,6 +90,9 @@ fn spawn_agent(data_dir: &Path, how: &Launch, hub: Arc<Hub>) -> Result<(Child, C
     let mut child = command
         // Datos propios del Excubia nuevo; nunca los del viejo (dev.excubia.desktop).
         .env("EXCUBIA_DATA_DIR", data_dir)
+        // Los motores que instala Excubia: el agente los usa si existen (si no, los del PATH).
+        .env("EXCUBIA_CODEX", crate::engines::managed_exe(data_dir, "chatgpt").unwrap_or_default())
+        .env("EXCUBIA_OPENCODE", crate::engines::managed_exe(data_dir, "opencode").unwrap_or_default())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -261,6 +264,64 @@ pub fn agent_model(state: State<'_, AgentState>, model: Option<String>) -> Resul
         }
     }
     Ok(hub.model().unwrap_or_else(|| "sonnet".to_owned()))
+}
+
+fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+/// Cada motor: si está instalado (y si lo instaló Excubia), si su cuenta está conectada y si Excubia puede
+/// instalarlo. Pregunta a cada motor, así que corre fuera de la ventana.
+#[tauri::command]
+pub async fn engines_status(app: AppHandle) -> Result<Vec<Value>, String> {
+    let dir = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut out = vec![json!({ "engine": "claude", "installed": true, "connected": crate::claude_auth::load().is_some(), "installable": false })];
+        for e in ["chatgpt", "opencode", "antigravity"] {
+            let exe = crate::engines::find(&dir, e);
+            let managed = crate::engines::managed_exe(&dir, e).is_some_and(|m| exe.as_ref() == Some(&m));
+            let connected = exe.as_ref().is_some_and(|x| crate::engines::connected(e, x));
+            out.push(json!({ "engine": e, "installed": exe.is_some(), "managed": managed, "connected": connected, "installable": crate::engines::package(e).is_some(),
+                "version": crate::engines::package(e).map(|p| p.version) }));
+        }
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Instalar un motor desde su publicación oficial (hash comprobado). Avisa del progreso con «engine_install».
+#[tauri::command]
+pub async fn engine_install(app: AppHandle, engine: String) -> Result<(), String> {
+    let dir = data_dir(&app)?;
+    let window = app.clone();
+    let name = engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::engines::install(&dir, &engine, |pct| {
+            let _ = window.emit("engine_install", json!({ "engine": name, "percent": pct }));
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(())
+}
+
+/// Conectar la cuenta de un motor: abre su inicio de sesión en el navegador.
+#[tauri::command]
+pub fn engine_login(app: AppHandle, engine: String) -> Result<(), String> {
+    let exe = crate::engines::find(&data_dir(&app)?, &engine).ok_or("Primero instala ese motor.")?;
+    let opener = app.clone();
+    crate::engines::login(&engine, &exe, move |url| {
+        use tauri_plugin_opener::OpenerExt;
+        let _ = opener.opener().open_url(url, None::<&str>);
+    })
+}
+
+/// Guardar en Opencode la clave de un proveedor (NVIDIA, OpenRouter…). La clave no se guarda en Excubia.
+#[tauri::command]
+pub async fn opencode_key(app: AppHandle, provider: String, key: String) -> Result<(), String> {
+    let exe = crate::engines::find(&data_dir(&app)?, "opencode").ok_or("Primero instala Opencode.")?;
+    tauri::async_runtime::spawn_blocking(move || crate::engines::opencode_key(&exe, &provider, &key)).await.map_err(|e| e.to_string())?
 }
 
 /// Mostrar un aviso si la persona no está mirando Excubia y no los apagó.

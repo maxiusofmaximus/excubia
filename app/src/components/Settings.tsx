@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { askYesNo } from "@/lib/confirm";
 import { invoke } from "@tauri-apps/api/core";
 import { cn } from "@/lib/utils";
+import { Engines } from "@/components/Engines";
 import { PALETTES, applyPalette, currentPalette, type PaletteId } from "@/lib/palette";
 
 const MODES = [
@@ -30,6 +31,13 @@ export function Settings() {
   };
   return (
     <section className="flex-1 space-y-8 overflow-y-auto px-6 py-5">
+      <div>
+        <h2 className="comic-title text-lg">Motores</h2>
+        <p className="mt-1 mb-3 max-w-3xl text-sm text-muted-foreground">
+          Con qué trabaja Alfred. Instala y conecta los que quieras, sin consola; el marcado es el que usa ahora (también se cambia junto al mensaje).
+        </p>
+        <Engines />
+      </div>
       <AboutYou />
       <Judge />
       <Notices />

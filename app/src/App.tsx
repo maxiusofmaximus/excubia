@@ -18,7 +18,7 @@ import { ModelSwitch } from "@/components/ModelSwitch";
 import { Settings } from "@/components/Settings";
 import { FileViewer } from "@/components/FileViewer";
 import { ModeLabel } from "@/components/PermissionSwitch";
-import { ConnectClaude } from "@/components/ConnectClaude";
+import { Engines } from "@/components/Engines";
 import { useAgent } from "@/lib/useAgent";
 import { useProjects } from "@/lib/useProjects";
 import { useConversations } from "@/lib/useConversations";
@@ -254,7 +254,8 @@ export default function App() {
                     <p className="text-sm">{session.engineError.queHacer}</p>
                   </div>
                 )}
-                {session.engineError?.kind === "sin_sesion" && <ConnectClaude onConnected={retry} />}
+                {/* Sin sesión o sin instalar: la tarjeta del motor elegido, para arreglarlo aquí mismo (no solo Claude). */}
+                {(session.engineError?.kind === "sin_sesion" || /no está instalado/.test(session.engineError?.titulo ?? "")) && <Engines only="current" onReady={retry} />}
                 {session.engineError && lastText && (
                   <Button onClick={retry}>Reintentar</Button>
                 )}
