@@ -37,6 +37,8 @@ const LINE = /VEREDICTO\s*:\s*\**\s*(bien|revisar|mal)\b/i;
 /** Saca el veredicto del texto del juez. Si no lo da, cuenta como «revisar» (mejor mirar que fiarse). */
 export function parseVerdict(text: string): Verdict {
   const m = LINE.exec(text);
-  const resumen = text.replace(/^.*VEREDICTO\s*:.*$/im, "").trim();
+  // Lo que dijo antes del veredicto («Voy a revisar…») no es el juicio: se queda lo de después.
+  const after = m ? text.slice((m.index ?? 0) + m[0].length) : text;
+  const resumen = after.replace(/^[\s*\-—:|.]+/, "").trim();
   return { veredicto: m ? (m[1].toLowerCase() as Veredicto) : "revisar", resumen: resumen || text.trim() };
 }

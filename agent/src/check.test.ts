@@ -35,3 +35,12 @@ describe("runCheck", () => {
     expect((await runCheck(ko))?.ok).toBe(false);
   });
 });
+
+describe("pruebas de Node sin package.json", () => {
+  it("usa node --test si hay archivos *.test.js", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "check-"));
+    expect(detectTestCommand(dir)).toBeUndefined();
+    writeFileSync(path.join(dir, "dias.test.js"), "");
+    expect(detectTestCommand(dir)).toBe("node --test");
+  });
+});

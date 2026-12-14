@@ -1,6 +1,6 @@
 // La comprobación final: al terminar, Excubia ejecuta las pruebas del proyecto y muestra el resultado.
 import { exec, execSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 const LOCKFILES: Array<[string, string]> = [
@@ -36,6 +36,12 @@ export function detectTestCommand(folder: string): string | undefined {
   if (existsSync(path.join(folder, "Cargo.toml"))) return "cargo test";
   if (existsSync(path.join(folder, "pyproject.toml")) || existsSync(path.join(folder, "pytest.ini"))) return "python -m pytest -q";
   if (existsSync(path.join(folder, "pubspec.yaml"))) return "flutter test";
+  // Sin package.json pero con pruebas de Node (*.test.js / *.test.mjs): el ejecutor de pruebas de Node.
+  try {
+    if (readdirSync(folder).some((f) => /\.test\.(c|m)?js$/.test(f))) return "node --test";
+  } catch {
+    return undefined;
+  }
   return undefined;
 }
 

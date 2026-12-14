@@ -25,3 +25,10 @@ describe("el juez", () => {
     expect(p).toContain("SOLO LECTURA");
   });
 });
+
+describe("el juez, lo que no es juicio", () => {
+  it("lo que dice antes del veredicto no entra en el resumen", () => {
+    expect(parseVerdict("Voy a revisar los cambios.\n\nVEREDICTO: bien\nHace lo pedido.").resumen).toBe("Hace lo pedido.");
+    expect(parseVerdict("VEREDICTO: revisar — falta la prueba de 0").resumen).toBe("falta la prueba de 0");
+  });
+});
