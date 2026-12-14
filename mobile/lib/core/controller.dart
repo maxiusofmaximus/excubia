@@ -79,6 +79,7 @@ class Conversation extends ChangeNotifier {
         }
         final cid = event['conversationId'];
         if (cid == null || cid == openId) session = reduce(session, event);
+        if (cid != null && cid == openId && event['type'] == 'done') unawaited(_loadCosts(cid));
         if (cid != null || event['type'] == 'conversation' || event['type'] == 'project') _scheduleRefresh();
         notifyListeners();
       },
@@ -126,6 +127,7 @@ class Conversation extends ChangeNotifier {
     viewingProject = null;
     openId = id;
     newFolder = null;
+    costs = null;
     session = Session(grants: session.grants);
     notifyListeners();
     try {
@@ -137,8 +139,45 @@ class Conversation extends ChangeNotifier {
       }
       session = s;
       notifyListeners();
+      unawaited(_loadCosts(id));
     } on Object catch (e) {
       lastError = e.toString();
+    }
+  }
+
+  /// Lo que costó la conversación abierta (null si aún no hay turnos con coste).
+  Map<String, dynamic>? costs;
+
+  Future<void> _loadCosts(String id) async {
+    try {
+      final c = await client.costs(id);
+      if (openId != id) return;
+      costs = c;
+      notifyListeners();
+    } on Object catch (_) {
+      // Sin coste no pasa nada: la línea simplemente no se muestra.
+    }
+  }
+
+  /// Archivar la conversación abierta y volver a la lista.
+  Future<String?> archiveOpen() async {
+    final id = openId;
+    if (id == null) return null;
+    try {
+      await client.archive(id);
+      close();
+      return 'Conversación archivada.';
+    } on Object catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<Map<String, String>?> profile([Map<String, String>? p]) async {
+    try {
+      return await client.profile(p);
+    } on Object catch (e) {
+      lastError = e.toString();
+      return null;
     }
   }
 

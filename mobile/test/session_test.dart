@@ -104,4 +104,20 @@ void main() {
     s = reduce(s, {'type': 'user', 'text': 'Mi decisión: …'});
     expect(s.ready, 0);
   });
+
+  test('el juez: revisando, veredicto en el hilo, y la cola se vacía al llegarle', () {
+    var s = run([
+      {'type': 'user', 'text': 'haz la tienda'},
+      {'type': 'queued', 'text': 'y un carrito'},
+      {'type': 'done'},
+      {'type': 'verdict_pending', 'juez': 'ChatGPT'},
+    ]);
+    expect(s.judging, 'ChatGPT');
+    expect(s.queued, ['y un carrito']);
+    s = reduce(s, {'type': 'verdict', 'juez': 'ChatGPT', 'veredicto': 'revisar', 'resumen': 'Falta el carrito'});
+    expect(s.judging, isNull);
+    expect((s.thread.last as VerdictEntry).veredicto, 'revisar');
+    s = reduce(s, {'type': 'user', 'text': 'y un carrito'});
+    expect(s.queued, isEmpty);
+  });
 }

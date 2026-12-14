@@ -252,6 +252,29 @@ class ExcubiaClient {
     if (a.status >= 300 && a.status != 409) throw ClientException('El PC respondió ${a.status}.');
   }
 
+  /// Archivar una conversación: sale de la lista; su archivo se guarda en el PC.
+  Future<void> archive(String conversationId) async {
+    final a = await _post('/v1/conversations/${Uri.encodeComponent(conversationId)}/archive', const <String, Object>{});
+    if (a.status == 409) throw const ClientException('Espera a que Alfred termine para archivarla.');
+    if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
+  }
+
+  /// Lo que costó el último turno, la conversación, hoy y este mes (precio de API equivalente).
+  Future<Map<String, dynamic>> costs(String conversationId) async {
+    final a = await _get('/v1/conversations/${Uri.encodeComponent(conversationId)}/costs');
+    if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
+    final d = jsonDecode(a.body);
+    return d is Map<String, dynamic> ? d : const {};
+  }
+
+  /// Lo que Alfred sabe de ti (país, ciudad, moneda, idioma, notas). Con `profile`, lo cambia.
+  Future<Map<String, String>> profile([Map<String, String>? profile]) async {
+    final a = profile == null ? await _get('/v1/profile') : await _post('/v1/profile', profile);
+    if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
+    final d = jsonDecode(a.body);
+    return d is Map ? {for (final e in d.entries) if (e.value is String) e.key as String: e.value as String} : {};
+  }
+
   /// Retirar lo que espera en cola (escrito mientras Alfred trabajaba).
   Future<void> clearQueue(String conversationId) async {
     final a = await _post('/v1/conversations/${Uri.encodeComponent(conversationId)}/queue/clear', const <String, Object>{});

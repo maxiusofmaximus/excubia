@@ -24,6 +24,17 @@ class ToolEntry extends Entry {
   final String summary;
 }
 
+/// El veredicto del juez (otro motor revisa el turno sin tocar nada).
+class VerdictEntry extends Entry {
+  const VerdictEntry(this.juez, this.veredicto, this.resumen, {this.error = false});
+  final String juez;
+  /// `bien`, `revisar` o `mal`.
+  final String veredicto;
+  final String resumen;
+  /// El juez no pudo revisar (no es un veredicto).
+  final bool error;
+}
+
 class Approval {
   const Approval({required this.id, required this.tool, required this.summary, required this.reason, required this.canAlways, this.context});
   final String id;
@@ -89,6 +100,7 @@ class Session {
     this.decisions = const [],
     this.ready = 0,
     this.queued = const [],
+    this.judging,
   });
 
   final Status status;
@@ -111,6 +123,9 @@ class Session {
   /// Lo escrito mientras Alfred trabajaba: le llega junto al terminar el turno.
   final List<String> queued;
 
+  /// El juez está revisando el último turno (nombre del motor que juzga).
+  final String? judging;
+
   Session copy({
     Status? status,
     List<Entry>? thread,
@@ -125,6 +140,8 @@ class Session {
     List<Decision>? decisions,
     int? ready,
     List<String>? queued,
+    String? judging,
+    bool clearJudging = false,
   }) =>
       Session(
         status: status ?? this.status,
@@ -138,6 +155,7 @@ class Session {
         decisions: decisions ?? this.decisions,
         ready: ready ?? this.ready,
         queued: queued ?? this.queued,
+        judging: clearJudging ? null : (judging ?? this.judging),
       );
 }
 
@@ -151,6 +169,10 @@ Session reduce(Session s, Map<String, dynamic> e) {
       return s.copy(decisions: [...s.decisions, Decision.fromJson(e)]);
     case 'decision_answered':
       return s.copy(decisions: s.decisions.where((d) => d.id != e['id']).toList(), ready: e['descartada'] == true ? s.ready : s.ready + 1);
+    case 'verdict_pending':
+      return s.copy(judging: _s(e, 'juez'));
+    case 'verdict':
+      return s.copy(clearJudging: true, thread: [...s.thread, VerdictEntry(_s(e, 'juez'), _s(e, 'veredicto'), _s(e, 'resumen'), error: e['error'] == true)]);
     case 'queued':
       return s.copy(queued: [...s.queued, _s(e, 'text')]);
     case 'queue_cleared':
@@ -163,6 +185,7 @@ Session reduce(Session s, Map<String, dynamic> e) {
         problems: const [], // un mensaje nuevo responde a lo que faltaba
         ready: 0, // y lleva las respuestas guardadas
         queued: const [], // y lo que esperaba en cola
+        clearJudging: true,
         folder: e['folder'] is String ? e['folder'] as String : null,
         thread: [...s.thread, UserEntry(_s(e, 'text'), fromPhone: e['origin'] == 'movil')],
       );

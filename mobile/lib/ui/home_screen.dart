@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/client.dart';
 import '../core/controller.dart';
 import 'decision_card.dart';
+import 'profile_screen.dart';
 import 'theme.dart';
 
 /// Inicio del móvil: lo que te necesita primero, lo que está en marcha y las conversaciones por proyecto.
@@ -133,8 +134,13 @@ class HomeScreen extends StatelessWidget {
                       style: TextStyle(fontSize: 12, color: c.link == Link.live ? Noche.done : Noche.muted),
                     ),
                     PopupMenuButton<String>(
-                      onSelected: (v) => v == 'olvidar' ? onUnpair() : c.reconnectNow(),
+                      onSelected: (v) => switch (v) {
+                        'olvidar' => onUnpair(),
+                        'perfil' => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ProfileScreen(conversation: c))),
+                        _ => c.reconnectNow(),
+                      },
                       itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'perfil', child: Text('Sobre ti')),
                         PopupMenuItem(value: 'reconectar', child: Text('Reconectar')),
                         PopupMenuItem(value: 'olvidar', child: Text('Olvidar este PC')),
                       ],

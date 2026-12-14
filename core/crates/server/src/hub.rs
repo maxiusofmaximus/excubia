@@ -140,6 +140,9 @@ fn unsent_answers(history: &[Value]) -> Vec<(String, String)> {
     out
 }
 
+/// Lo que Alfred puede saber de la persona (lo demás se ignora).
+const PROFILE_FIELDS: [&str; 5] = ["pais", "ciudad", "moneda", "idioma", "notas"];
+
 /// Lo que la persona escribió mientras Alfred trabajaba y aún no le llegó (en orden).
 fn queued_messages(history: &[Value]) -> Vec<String> {
     let mut out = Vec::new();
@@ -346,6 +349,7 @@ impl Hub {
         if let Some(p) = profile.and_then(Value::as_object) {
             let clean: serde_json::Map<String, Value> = p
                 .iter()
+                .filter(|(k, _)| PROFILE_FIELDS.contains(&k.as_str()))
                 .filter_map(|(k, v)| v.as_str().map(str::trim).filter(|v| !v.is_empty()).map(|v| (k.clone(), json!(v.chars().take(500).collect::<String>()))))
                 .collect();
             s.profile = Value::Object(clean);
@@ -1221,7 +1225,7 @@ mod tests {
         let id = hub.prompt("hola", None, Some("D:\\a"), "pc").unwrap();
         assert!(rx.try_recv().unwrap().get("profile").is_none(), "sin perfil no se manda nada");
         reply(&hub, &id, &[json!({ "type": "done" })]);
-        let saved = hub.profile(Some(&json!({ "pais": "Colombia", "moneda": " COP ", "notas": "", "x": 3 })));
+        let saved = hub.profile(Some(&json!({ "pais": "Colombia", "moneda": " COP ", "notas": "", "x": 3, "rol": "admin" })));
         assert_eq!(saved, json!({ "pais": "Colombia", "moneda": "COP" }));
         hub.prompt("sigue", Some(&id), None, "pc").unwrap();
         assert_eq!(rx.try_recv().unwrap()["profile"]["moneda"], "COP");

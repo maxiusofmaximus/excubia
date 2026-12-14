@@ -40,6 +40,11 @@ class _ChatScreenState extends State<ChatScreen> {
   final _text = TextEditingController();
   final _scroll = ScrollController();
 
+  /// Mientras Alfred trabaja, las decisiones esperan plegadas en una barra hasta que la tocas.
+  bool _showDecisions = false;
+
+  bool _busy(Session s) => s.status == Status.working || s.status == Status.blocked;
+
   Conversation get c => widget.conversation;
 
   void _toast(String? message) {
@@ -59,6 +64,7 @@ class _ChatScreenState extends State<ChatScreen> {
         listenable: c,
         builder: (context, _) {
           final s = c.session;
+          if (!_busy(s)) _showDecisions = false; // el próximo turno vuelve a empezar plegado
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
           });
@@ -84,6 +90,11 @@ class _ChatScreenState extends State<ChatScreen> {
                               textAlign: TextAlign.center, style: TextStyle(color: Noche.muted)),
                         ),
                       ..._thread(s),
+                      if (s.judging != null)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 52, top: 8),
+                          child: Text('${s.judging} está revisando el trabajo…', key: const Key('juzgando'), style: const TextStyle(fontSize: 12, color: Noche.muted)),
+                        ),
                       ..._nextDecision(s),
                       for (final a in s.approvals) _approval(a),
                       for (final p in s.problems) _note('A Alfred le falta algo: ${p.que}', p.porque, Noche.blocked),
@@ -98,6 +109,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             child: Text('${s.engineError!.titulo}\n${s.engineError!.queHacer}', style: const TextStyle(color: Noche.onAccent, fontWeight: FontWeight.w700)),
                           ),
                         ),
+                      if (!_busy(s)) ..._costLine(),
                     ],
                   ),
                 ),
@@ -132,6 +144,8 @@ class _ChatScreenState extends State<ChatScreen> {
               IconButton(key: const Key('ver-proyecto'), onPressed: () => c.viewProject(c.projectOf(s.folder)!.folder), icon: const Icon(Icons.view_kanban_outlined), tooltip: 'Ver el proyecto')
             else if (c.openId != null && s.status != Status.working && s.status != Status.blocked)
               IconButton(key: const Key('convertir'), onPressed: () => _convert(s), icon: const Icon(Icons.rocket_launch_outlined), tooltip: 'Convertir en proyecto'),
+            if (c.openId != null && !_busy(s))
+              IconButton(key: const Key('archivar'), onPressed: _archive, icon: const Icon(Icons.archive_outlined), tooltip: 'Archivar'),
             if (s.status == Status.working || s.status == Status.blocked)
               IconButton(
                 key: const Key('parar'),
@@ -142,6 +156,57 @@ class _ChatScreenState extends State<ChatScreen> {
           ]),
         ),
       );
+
+  /// Archivar: sale de la lista; su archivo se queda guardado en el PC.
+  Future<void> _archive() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Noche.surface,
+        title: const Text('¿Archivar esta conversación?'),
+        content: const Text('Sale de la lista. Su historial se queda guardado en el PC.', style: TextStyle(color: Noche.muted)),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+          FilledButton(key: const Key('confirmar-archivar'), onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Archivar')),
+        ],
+      ),
+    );
+    if (ok == true) _toast(await c.archiveOpen());
+  }
+
+  static String _usd(Object? n) {
+    final v = n is num ? n.toDouble() : 0.0;
+    return '${v.toStringAsFixed(v < 0.1 ? 3 : 2).replaceAll('.', ',')} US\$';
+  }
+
+  /// Lo que costó el último turno y la conversación; al tocarla, hoy y este mes.
+  Iterable<Widget> _costLine() sync* {
+    final k = c.costs;
+    if (k == null || k['turn'] == null) return;
+    yield Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: InkWell(
+        key: const Key('coste'),
+        onTap: () => showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: Noche.surface,
+            title: const Text('Gasto'),
+            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Hoy: ${_usd(k['today'])}'),
+              Text('Este mes: ${_usd(k['month'])}'),
+              const SizedBox(height: 10),
+              const Text('Precio de API equivalente. Con tu suscripción no se cobra aparte: indica cuánto cupo gasta cada turno.',
+                  style: TextStyle(fontSize: 12, color: Noche.muted)),
+            ]),
+            actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cerrar'))],
+          ),
+        ),
+        child: Text('Este turno ${_usd(k['turn'])} · conversación ${_usd(k['conversation'])} · ver más',
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Noche.muted)),
+      ),
+    );
+  }
 
   /// Convertir en proyecto: el objetivo con tus palabras (de entrada, tu primer mensaje).
   Future<void> _convert(Session s) async {
@@ -174,7 +239,28 @@ class _ChatScreenState extends State<ChatScreen> {
   /// De una en una, como una conversación: la siguiente aparece al responder.
   Iterable<Widget> _nextDecision(Session s) sync* {
     final queue = [...s.decisions.where((d) => !c.later.contains(d.id)), ...s.decisions.where((d) => c.later.contains(d.id))];
-    if (queue.isNotEmpty) yield _decision(queue.first, queue.length);
+    if (queue.isNotEmpty && _busy(s) && !_showDecisions) {
+      yield Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: InkWell(
+          key: const Key('ver-decisiones'),
+          onTap: () => setState(() => _showDecisions = true),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: const BoxDecoration(color: Noche.surface, border: Border(left: BorderSide(color: Noche.blocked, width: 4))),
+            child: Row(children: [
+              Expanded(
+                child: Text(queue.length == 1 ? '1 decisión te espera · puedes contestarla mientras Alfred trabaja' : '${queue.length} decisiones te esperan · puedes contestarlas mientras Alfred trabaja',
+                    style: const TextStyle(fontSize: 13)),
+              ),
+              const Text('Ver', style: TextStyle(fontWeight: FontWeight.w800, color: Noche.accent)),
+            ]),
+          ),
+        ),
+      );
+    } else if (queue.isNotEmpty) {
+      yield _decision(queue.first, queue.length);
+    }
     final cid = c.openId;
     if (s.queued.isNotEmpty && cid != null) {
       // Lo escrito mientras Alfred trabaja: le llega todo junto cuando termine el turno.
@@ -188,12 +274,12 @@ class _ChatScreenState extends State<ChatScreen> {
               Container(
                 margin: const EdgeInsets.only(bottom: 4),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(border: Border.all(color: Colors.white38)),
-                child: Text(q, style: const TextStyle(color: Colors.white70)),
+                decoration: BoxDecoration(border: Border.all(color: Noche.muted)),
+                child: Text(q, style: const TextStyle(color: Noche.muted)),
               ),
             Row(mainAxisSize: MainAxisSize.min, children: [
               Text(working ? 'En cola: le llega cuando Alfred termine' : 'En cola: le llega al contestar lo que falta',
-                  style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                  style: const TextStyle(fontSize: 12, color: Noche.muted)),
               TextButton(
                 key: const Key('retirar-cola'),
                 onPressed: () async => _toast(await c.clearQueue(cid)),
@@ -278,6 +364,25 @@ class _ChatScreenState extends State<ChatScreen> {
               style: const TextStyle(fontFamily: 'monospace', fontSize: 12, color: Noche.muted),
               overflow: TextOverflow.ellipsis,
             ),
+          );
+        case VerdictEntry(:final juez, :final veredicto, :final resumen, :final error):
+          final look = switch (veredicto) { 'bien' => ('✓ Bien', Noche.done), 'mal' => ('✕ Mal', Noche.blocked), _ => ('! Revisar', Noche.accent) };
+          final last = identical(e, s.thread.last);
+          yield Container(
+            margin: const EdgeInsets.only(left: 52, top: 10),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Noche.surface, border: Border(left: BorderSide(color: error ? Noche.muted : look.$2, width: 4))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(error ? 'El juez ($juez) no pudo revisar' : 'El juez ($juez): ${look.$1}', style: const TextStyle(fontFamily: 'monospace', fontSize: 12, color: Noche.muted)),
+              const SizedBox(height: 4),
+              Md(resumen),
+              if (!error && veredicto != 'bien' && last && !_busy(s))
+                TextButton(
+                  key: const Key('arreglar'),
+                  onPressed: () async => _toast(await c.send('El juez ($juez) revisó tu último trabajo y dice:\n\n«$resumen»\n\nCompruébalo. Si tiene razón, arréglalo; si no, explícame por qué.')),
+                  child: const Text('Pedir a Alfred que lo arregle'),
+                ),
+            ]),
           );
         case AgentEntry(:final text):
           final first = firstOfRun;

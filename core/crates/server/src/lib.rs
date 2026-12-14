@@ -121,6 +121,8 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/v1/conversations/{id}/plan", post(approve_plan))
         .route("/v1/conversations/{id}/archive", post(archive))
         .route("/v1/conversations/{id}/queue/clear", post(clear_queue))
+        .route("/v1/conversations/{id}/costs", get(costs))
+        .route("/v1/profile", get(profile).post(set_profile))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     Router::new()
         .route("/v1/health", get(|| async { Json(json!({ "ok": true, "app": "excubia" })) }))
@@ -484,6 +486,24 @@ async fn archive(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => hub_error(&e),
     }
+}
+
+/// Lo que costó el último turno, la conversación, hoy y este mes (precio de API equivalente).
+async fn costs(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> Json<Value> {
+    Json(state.hub.costs(Some(&id)))
+}
+
+/// Lo que Alfred sabe de la persona (país, ciudad, moneda, idioma, notas).
+async fn profile(State(state): State<Arc<AppState>>) -> Json<Value> {
+    Json(state.hub.profile(None))
+}
+
+async fn set_profile(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    let Ok(p) = serde_json::from_slice::<Value>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
+    if !p.is_object() {
+        return refuse(StatusCode::BAD_REQUEST, "invalid_body");
+    }
+    Json(state.hub.profile(Some(&p))).into_response()
 }
 
 /// Retirar lo que espera en cola (escrito mientras Alfred trabajaba).
