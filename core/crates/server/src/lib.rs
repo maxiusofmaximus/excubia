@@ -4,6 +4,7 @@
 //! (`excubia-old/core/crates/api`: `tls.rs`, `pake_slot.rs`, `routes/pake.rs`, `middleware.rs`).
 
 pub mod hub;
+pub mod preview;
 mod pake_slot;
 mod tls;
 

@@ -14,6 +14,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 #[derive(Default)]
 pub struct AgentState {
     hub: OnceLock<Arc<Hub>>,
+    /// Vista previa de páginas en 127.0.0.1 (solo este PC, solo lectura).
+    preview: OnceLock<excubia_server::preview::Preview>,
     server: OnceLock<ServerHandle>,
     last_folder: OnceLock<PathBuf>,
     model_file: OnceLock<PathBuf>,
@@ -110,6 +112,12 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let (hub, mut to_agent) = Hub::with_store(data_dir.join("conversacion.jsonl"));
     let hub = Arc::new(hub);
+    let preview_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Ok(p) = excubia_server::preview::Preview::start().await {
+            let _ = preview_app.state::<AgentState>().preview.set(p);
+        }
+    });
     let state = app.state::<AgentState>();
     let _ = state.hub.set(hub.clone());
     // La última carpeta usada: la que se propone para una conversación nueva.
@@ -439,6 +447,30 @@ pub fn project_file_read(state: State<'_, AgentState>, path: String, conversatio
     let text = String::from_utf8(std::fs::read(&full).map_err(|e| e.to_string())?).map_err(|_| "No es un archivo de texto.".to_owned())?;
     let shown = full.display().to_string().trim_start_matches(r"\\?\").to_owned();
     Ok(json!({ "path": shown, "text": text }))
+}
+
+/// Dirección de la vista previa de un archivo (una página web del proyecto), servida en 127.0.0.1 desde su
+/// carpeta concedida: así cargan sus estilos, scripts e imágenes.
+#[tauri::command]
+pub fn preview_url(state: State<'_, AgentState>, path: String, conversation_id: Option<String>) -> Result<String, String> {
+    let hub = hub(&state)?;
+    let wanted = PathBuf::from(path.trim().trim_matches('`'));
+    let full = if wanted.is_absolute() {
+        wanted
+    } else {
+        let base = conversation_id.as_deref().and_then(|c| hub.conversation_folder(c)).ok_or("No hay ninguna conversación abierta.")?;
+        PathBuf::from(base).join(wanted)
+    };
+    let full = std::fs::canonicalize(&full).map_err(|_| format!("No encuentro {}.", full.display()))?;
+    let root = hub
+        .granted_folders()
+        .into_iter()
+        .filter_map(|g| std::fs::canonicalize(g).ok())
+        .filter(|g| full.starts_with(g))
+        .max_by_key(|g| g.as_os_str().len())
+        .ok_or("Solo hay vista previa de las carpetas concedidas.")?;
+    let preview = state.preview.get().ok_or("La vista previa todavía está arrancando; prueba en un momento.")?;
+    preview.url(&root, &full).ok_or_else(|| "No se pudo preparar la vista previa.".to_owned())
 }
 
 /// La conversación hasta ahora (al abrir o recargar la ventana).

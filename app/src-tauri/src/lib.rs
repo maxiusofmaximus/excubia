@@ -78,6 +78,7 @@ pub fn run() {
             agent::costs_summary,
             agent::conversation_archive,
             agent::conversation_general,
+            agent::preview_url,
             agent::profile,
             agent::agent_judge,
             agent::project_remove,

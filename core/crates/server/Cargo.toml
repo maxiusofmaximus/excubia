@@ -13,6 +13,7 @@ excubia-pake = { path = "../pake" }
 excubia-pin = { path = "../pin" }
 futures-core = "0.3"
 hex.workspace = true
+rand_core.workspace = true
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "service"] }
 if-addrs = "0.13"
