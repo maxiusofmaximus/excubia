@@ -118,6 +118,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/v1/conversations/{id}/decisions/{decision}/dismiss", post(dismiss_decision))
         .route("/v1/conversations/{id}/answers", post(send_answers))
         .route("/v1/conversations/{id}/plan", post(approve_plan))
+        .route("/v1/conversations/{id}/archive", post(archive))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     Router::new()
         .route("/v1/health", get(|| async { Json(json!({ "ok": true, "app": "excubia" })) }))
@@ -470,6 +471,14 @@ async fn approve_plan(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<S
     let Some(folder) = state.hub.conversation_folder(&id) else { return refuse(StatusCode::NOT_FOUND, "no_conversation") };
     match state.hub.approve_plan(&folder, Some(&id), "movil") {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
+        Err(e) => hub_error(&e),
+    }
+}
+
+/// Archivar una conversación desde el móvil.
+async fn archive(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> Response {
+    match state.hub.archive(&id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => hub_error(&e),
     }
 }

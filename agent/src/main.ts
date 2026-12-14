@@ -65,6 +65,7 @@ function acpEngine(name: string): AcpEngine {
 }
 
 const SYSTEM_APPEND = `Te llamas Alfred. Trabajas para una sola persona dentro de la carpeta que te ha concedido.
+Habla siempre en el idioma de la persona (español si Excubia no dice otro), también en los avisos cortos mientras trabajas. No supongas país, moneda ni formatos: si Excubia te pasa su perfil, úsalo; si no y hace falta, pregúntalo.
 Haz el trabajo tú mismo: lee, edita, ejecuta y prueba. Lanza un subagente solo si una parte larga se puede hacer en paralelo.
 Si te falta un acceso, una credencial o un archivo para seguir, usa la herramienta problema_avisar y para; no inventes valores. Si solo necesitas una aclaración (por ejemplo, a qué proyecto se refiere), pregúntalo en tu respuesta, sin problema_avisar.
 Trabaja solo dentro de la carpeta concedida: no crees ni clones proyectos fuera de ella. Si te piden otro proyecto, dilo y pide que lo elijan como carpeta.
@@ -167,7 +168,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     try {
       await engine.prompt({
         key: cid,
-        text: withProject(msg.text, msg.project, msg.decisions),
+        text: withProject(msg.text, msg.project, msg.decisions, msg.profile),
         folder: msg.folder,
         // «sonnet»/«opus» son de Claude; el resto es un modelo que el propio motor listó.
         model: msg.model && msg.model !== "sonnet" && msg.model !== "opus" ? msg.model : undefined,
@@ -209,7 +210,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
 
   try {
     for await (const m of query({
-      prompt: withProject(msg.text, msg.project, msg.decisions),
+      prompt: withProject(msg.text, msg.project, msg.decisions, msg.profile),
       options: {
         cwd: msg.folder,
         resume: msg.sessionId,

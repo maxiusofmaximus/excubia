@@ -13,7 +13,7 @@ const COLUMNS: Array<{ state: TaskState; label: string }> = [
 
 // Un proyecto: el objetivo con tus palabras, cuánto falta y el tablero. «Para ti» son las decisiones que
 // esperan tu respuesta en cualquiera de sus conversaciones; el resto lo lleva Alfred con líneas TAREA.
-export function ProjectBoard({ project, onOpen, onNew, onChanged }: { project: Project; onOpen: (conversationId: string) => void; onNew: () => void; onChanged: () => void }) {
+export function ProjectBoard({ project, onOpen, onNew, onChanged, onRemoved }: { project: Project; onOpen: (conversationId: string) => void; onNew: () => void; onChanged: () => void; onRemoved: () => void }) {
   const [editing, setEditing] = useState(false);
   const [goal, setGoal] = useState(project.goal);
   const saveGoal = async () => {
@@ -110,6 +110,16 @@ export function ProjectBoard({ project, onOpen, onNew, onChanged }: { project: P
             </button>
           ))}
           <button onClick={onNew} className="flex items-center gap-2 px-3 py-2 text-sm font-semibold hover:bg-muted"><Plus className="size-4" /> Nueva conversación en este proyecto</button>
+        </div>
+
+        <div className="border-t pt-4">
+          <button
+            onClick={() => {
+              const n = project.conversations.length;
+              if (!window.confirm(`¿Quitar el proyecto «${project.project}» de Excubia? Se archivan sus ${n} conversaciones y se olvida su tablero. Los archivos de la carpeta no se tocan.`)) return;
+              void invoke("project_remove", { folder: project.folder }).then(onRemoved, (e) => window.alert(String(e)));
+            }}
+            className="text-xs text-muted-foreground underline hover:text-destructive">Quitar proyecto de Excubia</button>
         </div>
       </div>
     </section>

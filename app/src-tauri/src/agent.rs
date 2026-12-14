@@ -336,6 +336,24 @@ pub fn set_utc_offset(state: State<'_, AgentState>, secs: i64) -> Result<(), Str
     Ok(())
 }
 
+/// Lo que Alfred sabe de ti (país, ciudad, moneda, idioma, notas). Con `profile`, lo cambia.
+#[tauri::command]
+pub fn profile(state: State<'_, AgentState>, profile: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    Ok(hub(&state)?.profile(profile.as_ref()))
+}
+
+/// Archivar una conversación (sale de la lista; su archivo se guarda).
+#[tauri::command]
+pub fn conversation_archive(state: State<'_, AgentState>, conversation_id: String) -> Result<(), String> {
+    hub(&state)?.archive(&conversation_id).map_err(|e| e.to_string())
+}
+
+/// Quitar un proyecto: archiva sus conversaciones; la carpeta no se toca.
+#[tauri::command]
+pub fn project_remove(state: State<'_, AgentState>, folder: String) -> Result<usize, String> {
+    hub(&state)?.remove_project(&folder).map_err(|e| e.to_string())
+}
+
 /// Aprobar el plan de un proyecto; con conversación, Alfred empieza allí.
 #[tauri::command]
 pub fn project_approve_plan(state: State<'_, AgentState>, folder: String, conversation_id: Option<String>) -> Result<(), String> {

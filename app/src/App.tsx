@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, FolderOpen, Square } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, FolderOpen, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Nav, type Screen } from "@/components/Nav";
 import { Thread } from "@/components/Thread";
@@ -48,6 +48,8 @@ export default function App() {
   const [converting, setConverting] = useState(false);
   /** Decisiones que la persona dejó para después (van al final de la cola). */
   const [later, setLater] = useState<string[]>([]);
+  /** Mientras Alfred trabaja, las decisiones pendientes se pliegan en una barra; con esto se despliegan. */
+  const [showDecisions, setShowDecisions] = useState(false);
   const [picked, setFolder] = useState(import.meta.env.DEV && location.search.includes("demo") ? DEMO_FOLDER : "");
   // Una conversación abierta trabaja en su carpeta; una nueva, en la elegida (por defecto, la última usada).
   const folder = conversationId ? session.folder || "" : picked;
@@ -72,6 +74,10 @@ export default function App() {
 
   const submit = () => {
     if (!text.trim() || !folder) return;
+    // Dos conversaciones cambiando la misma carpeta a la vez pueden pisarse los archivos.
+    const same = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
+    const other = conversations.find((c) => c.running && c.id !== conversationId && same(c.folder, folder));
+    if (other && !window.confirm(`Alfred ya está trabajando en esta carpeta en «${other.title}». Si las dos conversaciones cambian los mismos archivos, una puede pisar el trabajo de la otra.\n\n¿Enviar igualmente?`)) return;
     void prompt(text.trim(), folder);
     setText("");
   };
@@ -103,6 +109,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastEntry, session.thread.length, session.decisions.length, session.ready, session.status, session.check]);
   useEffect(() => {
+    setShowDecisions(false);
     setAtBottom(true);
     requestAnimationFrame(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight }));
   }, [conversationId, screen]);
@@ -145,6 +152,14 @@ export default function App() {
                 className="shrink-0 border px-3 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-50">Convertir en proyecto</button>
             ))}
             {screen === "chat" && <StatusBadge status={session.status} />}
+            {screen === "chat" && conversationId && !busy && (
+              <button title="Archivar conversación (sale de la lista; no se borra)" aria-label="Archivar conversación"
+                onClick={() => {
+                  if (!window.confirm("¿Archivar esta conversación? Sale de la lista y de «Te necesita». No se borra nada.")) return;
+                  void invoke("conversation_archive", { conversationId }).then(() => { startNew(); setScreen("home"); setBump((b) => b + 1); }, (err) => window.alert(String(err)));
+                }}
+                className="shrink-0 p-1 text-muted-foreground hover:text-foreground"><Archive className="size-4" /></button>
+            )}
           </div>
 
         </header>
@@ -159,6 +174,7 @@ export default function App() {
             onNew={() => { startNew(); setScreen("chat"); }} onChanged={() => setBump((b) => b + 1)} />
         ) : screen === "project" && viewed ? (
           <ProjectBoard key={viewed.folder} project={viewed} onOpen={openConversation} onChanged={() => setBump((b) => b + 1)}
+            onRemoved={() => { startNew(); setScreen("home"); setBump((b) => b + 1); }}
             onNew={() => { startNew(); setFolder(viewed.folder); setScreen("chat"); }} />
         ) : screen === "chat" ? (
           <>
@@ -184,6 +200,13 @@ export default function App() {
                   const queue = [...session.decisions.filter((d) => !later.includes(d.id)), ...session.decisions.filter((d) => later.includes(d.id))];
                   const d = queue[0];
                   if (!d) return null;
+                  if (busy && !showDecisions)
+                    return (
+                      <button onClick={() => setShowDecisions(true)} className="flex w-full items-center gap-3 border-l-4 border-state-blocked bg-card px-4 py-2.5 text-left text-sm hover:bg-muted">
+                        <span className="flex-1"><span className="font-semibold">{queue.length === 1 ? "1 decisión te espera" : `${queue.length} decisiones te esperan`}</span> <span className="text-muted-foreground">· puedes contestarlas mientras Alfred trabaja</span></span>
+                        <span className="text-xs font-semibold">Ver</span>
+                      </button>
+                    );
                   return (
                     <DecisionCard key={d.id} decision={d} position={1} total={queue.length} onOpenFile={setViewing}
                       onAnswer={(text) => void decide(d.id, text).catch((err) => window.alert(String(err)))}

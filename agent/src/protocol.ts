@@ -20,8 +20,13 @@ export interface DecidedContext {
  * Lo que Alfred lee antes del mensaje: el proyecto (objetivo y tablero) y las decisiones vigentes de la
  * carpeta. Va en cada turno, así que siempre está al día sin reiniciar el motor ni la app.
  */
-export function withProject(text: string, p?: ProjectContext, decided: DecidedContext[] = []): string {
+export function withProject(text: string, p?: ProjectContext, decided: DecidedContext[] = [], profile?: Record<string, string>): string {
   const blocks: string[] = [];
+  const known = Object.entries(profile ?? {}).filter(([, v]) => v);
+  if (known.length) {
+    const label: Record<string, string> = { pais: "País", ciudad: "Ciudad", moneda: "Moneda", idioma: "Idioma", notas: "Más" };
+    blocks.push(`[Excubia] Sobre la persona (úsalo para no suponer: moneda, formatos, idioma, contexto): ${known.map(([k, v]) => `${label[k] ?? k}: ${v}`).join(" · ")}.`);
+  }
   if (p) {
     const board = p.tasks.length ? p.tasks.map((t) => `- [${t.estado}] ${t.titulo}`).join("\n") : "(todavía sin tareas)";
     blocks.push(`[Excubia] Este trabajo es un proyecto con tablero. Objetivo, con las palabras de la persona: «${p.goal}».\nTablero actual:\n${board}\nMantén el tablero con líneas TAREA cuando cambie algo.`);
@@ -38,7 +43,7 @@ export function withProject(text: string, p?: ProjectContext, decided: DecidedCo
 }
 
 export type Inbound =
-  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext; decisions?: DecidedContext[] }
+  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext; decisions?: DecidedContext[]; profile?: Record<string, string> }
   | { type: "approval"; id: string; allow: boolean; always?: boolean }
   | { type: "stop"; conversationId?: string }
   | { type: "list_grants" }

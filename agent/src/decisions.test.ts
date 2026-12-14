@@ -70,3 +70,11 @@ describe("renombrar y quitar tareas", () => {
     ]);
   });
 });
+
+describe("perfil de la persona", () => {
+  it("Alfred sabe país, moneda e idioma para no suponer", () => {
+    const t = withProject("Hazme una calculadora", undefined, [], { pais: "Colombia", moneda: "COP", idioma: "español" });
+    expect(t).toContain("País: Colombia · Moneda: COP · Idioma: español");
+    expect(withProject("Hola", undefined, [], {})).toBe("Hola");
+  });
+});

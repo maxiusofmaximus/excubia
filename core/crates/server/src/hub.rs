@@ -64,6 +64,8 @@ struct State {
     decided: HashMap<String, Vec<Value>>,
     /// Diferencia de la hora local con UTC, en segundos (la pone el escritorio): fechas y «hoy» locales.
     utc_offset: i64,
+    /// Lo que Alfred debe saber de la persona (país, ciudad, moneda, idioma, notas). Se guarda en `perfil.json`.
+    profile: Value,
 }
 
 pub struct Hub {
@@ -211,6 +213,9 @@ impl Hub {
                 }
             }
         }
+        if let Some(p) = std::fs::read_to_string(hub.profile_file().unwrap_or_default()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+            hub.lock().profile = p;
+        }
         if let Some(map) = std::fs::read_to_string(hub.decided_file().unwrap_or_default()).ok().and_then(|t| serde_json::from_str::<HashMap<String, Vec<Value>>>(&t).ok()) {
             hub.lock().decided = map;
         }
@@ -306,6 +311,26 @@ impl Hub {
 
     fn projects_file(&self) -> Option<PathBuf> {
         self.dir.as_ref().map(|d| d.with_file_name("proyectos.json"))
+    }
+
+    fn profile_file(&self) -> Option<PathBuf> {
+        self.dir.as_ref().map(|d| d.with_file_name("perfil.json"))
+    }
+
+    /// Lo que Alfred sabe de la persona. Con `profile`, lo cambia (solo textos, sin vacíos) y lo guarda.
+    pub fn profile(&self, profile: Option<&Value>) -> Value {
+        let mut s = self.lock();
+        if let Some(p) = profile.and_then(Value::as_object) {
+            let clean: serde_json::Map<String, Value> = p
+                .iter()
+                .filter_map(|(k, v)| v.as_str().map(str::trim).filter(|v| !v.is_empty()).map(|v| (k.clone(), json!(v.chars().take(500).collect::<String>()))))
+                .collect();
+            s.profile = Value::Object(clean);
+            if let Some(path) = self.profile_file() {
+                let _ = std::fs::write(path, serde_json::to_string_pretty(&s.profile).unwrap_or_default());
+            }
+        }
+        if s.profile.is_object() { s.profile.clone() } else { json!({}) }
     }
 
     fn decided_file(&self) -> Option<PathBuf> {
@@ -530,11 +555,15 @@ impl Hub {
                 (id, folder)
             }
         };
-        let (session_id, model, mode, engine, project, decided) = {
+        let (session_id, model, mode, engine, project, decided, profile) = {
             let mut s = self.lock();
             s.running.insert(id.clone());
-            (s.sessions.get(&id).cloned(), s.model.clone(), s.mode.clone(), s.engine.clone(), s.projects.get(&key(&folder)).cloned(), s.decided.get(&key(&folder)).cloned().unwrap_or_default())
+            (s.sessions.get(&id).cloned(), s.model.clone(), s.mode.clone(), s.engine.clone(), s.projects.get(&key(&folder)).cloned(), s.decided.get(&key(&folder)).cloned().unwrap_or_default(), s.profile.clone())
         };
+        let mut msg_profile = None;
+        if profile.as_object().is_some_and(|p| !p.is_empty()) {
+            msg_profile = Some(profile);
+        }
         self.publish(json!({ "type": "user", "text": shown.unwrap_or(text), "origin": origin, "folder": folder, "conversationId": id }));
         let mut msg = json!({ "type": "prompt", "text": text, "folder": folder, "conversationId": id });
         if let Some(sid) = session_id {
@@ -552,6 +581,9 @@ impl Hub {
         if let Some(p) = project {
             // Alfred trabaja sabiendo el objetivo (con las palabras de la persona) y el tablero.
             msg["project"] = json!({ "goal": p["goal"], "tasks": p["tasks"], "plan": p["plan"] == true });
+        }
+        if let Some(p) = msg_profile {
+            msg["profile"] = p;
         }
         if !decided.is_empty() {
             // Las vigentes, en cada turno: Alfred nunca trabaja con decisiones viejas. Las 40 últimas bastan.
@@ -771,6 +803,52 @@ impl Hub {
             self.prompt("Apruebo el plan. Empieza por la primera tarea y ve moviendo el tablero.", Some(c), None, origin)?;
         }
         Ok(())
+    }
+
+    /// Archivar una conversación: sale de la lista (y lo que pedía, de «Te necesita»). Su archivo se guarda en
+    /// `conversaciones/archivo/`, no se borra.
+    pub fn archive(&self, conversation: &str) -> Result<(), HubError> {
+        {
+            let mut s = self.lock();
+            if s.running.contains(conversation) {
+                return Err(HubError::Busy);
+            }
+            s.conversations.remove(conversation).ok_or(HubError::NoConversation)?;
+            s.sessions.remove(conversation);
+        }
+        if let (Some(from), Some(dir)) = (self.file(conversation), self.dir.as_ref()) {
+            let to = dir.join("archivo");
+            let _ = std::fs::create_dir_all(&to);
+            let _ = std::fs::rename(&from, to.join(format!("{conversation}.jsonl")));
+        }
+        let _ = self.events.send(json!({ "type": "conversation", "id": conversation, "archived": true }));
+        Ok(())
+    }
+
+    /// Quitar un proyecto de Excubia: se archivan sus conversaciones y se olvida su tablero. Los archivos de la
+    /// carpeta no se tocan. Devuelve cuántas conversaciones se archivaron.
+    pub fn remove_project(&self, folder: &str) -> Result<usize, HubError> {
+        let ids: Vec<String> = {
+            let s = self.lock();
+            if !s.projects.contains_key(&key(folder)) {
+                return Err(HubError::NoProject);
+            }
+            let ids: Vec<String> = s.conversations.iter().filter(|(_, m)| key(&m.folder) == key(folder)).map(|(id, _)| id.clone()).collect();
+            if ids.iter().any(|id| s.running.contains(id)) {
+                return Err(HubError::Busy);
+            }
+            ids
+        };
+        for id in &ids {
+            self.archive(id)?;
+        }
+        {
+            let mut s = self.lock();
+            s.projects.remove(&key(folder));
+            self.save_projects(&s);
+        }
+        let _ = self.events.send(json!({ "type": "project", "folder": folder, "removed": true }));
+        Ok(ids.len())
     }
 
     /// Cambiar el objetivo de un proyecto.
@@ -994,6 +1072,22 @@ mod tests {
     }
 
     #[test]
+    fn the_profile_travels_with_every_message_and_survives_a_restart() {
+        let path = temp_store("perfil");
+        let (hub, mut rx) = Hub::with_store(path.clone());
+        let id = hub.prompt("hola", None, Some("D:\\a"), "pc").unwrap();
+        assert!(rx.try_recv().unwrap().get("profile").is_none(), "sin perfil no se manda nada");
+        reply(&hub, &id, &[json!({ "type": "done" })]);
+        let saved = hub.profile(Some(&json!({ "pais": "Colombia", "moneda": " COP ", "notas": "", "x": 3 })));
+        assert_eq!(saved, json!({ "pais": "Colombia", "moneda": "COP" }));
+        hub.prompt("sigue", Some(&id), None, "pc").unwrap();
+        assert_eq!(rx.try_recv().unwrap()["profile"]["moneda"], "COP");
+        drop(hub);
+        let (again, _rx) = Hub::with_store(path);
+        assert_eq!(again.profile(None)["pais"], "Colombia");
+    }
+
+    #[test]
     fn answers_not_yet_sent_go_in_front_of_the_next_message() {
         let path = temp_store("front");
         let (hub, mut rx) = Hub::with_store(path);
@@ -1114,5 +1208,15 @@ mod tests {
         assert!(sent["text"].as_str().unwrap().starts_with("Apruebo el plan"));
         assert_eq!(sent["project"]["plan"], false);
         assert_eq!(hub.projects()[0]["plan"], false);
+        // Quitar el proyecto: sus conversaciones se archivan (no se borran) y desaparecen de la lista.
+        let before = hub.conversations().len();
+        assert_eq!(hub.remove_project("D:\\t"), Err(HubError::Busy), "no mientras Alfred trabaja");
+        reply(&hub, &cid, &[json!({ "type": "done" })]);
+        let n = hub.remove_project("D:\\t").unwrap();
+        assert!(n >= 1);
+        assert_eq!(hub.conversations().len(), before - n);
+        assert!(hub.projects().is_empty());
+        assert!(dir.join("conversaciones").join("archivo").join(format!("{cid}.jsonl")).exists());
+        assert_eq!(hub.archive(&cid), Err(HubError::NoConversation));
     }
 }

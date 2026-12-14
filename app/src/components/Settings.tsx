@@ -29,6 +29,7 @@ export function Settings() {
   };
   return (
     <section className="flex-1 space-y-8 overflow-y-auto px-6 py-5">
+      <AboutYou />
       <div>
         <h2 className="comic-title text-lg">Aspecto</h2>
         <div className="mt-3 flex flex-wrap gap-3">
@@ -57,5 +58,43 @@ export function Settings() {
         <p className="mt-3 text-xs text-muted-foreground">Las reglas «Nunca» de cada proyecto están en Carpetas.</p>
       </div>
     </section>
+  );
+}
+
+const FIELDS: Array<{ id: string; label: string; hint: string }> = [
+  { id: "pais", label: "País", hint: "Colombia" },
+  { id: "ciudad", label: "Ciudad", hint: "Medellín" },
+  { id: "moneda", label: "Moneda", hint: "COP (pesos colombianos)" },
+  { id: "idioma", label: "Idioma", hint: "español" },
+];
+
+// Lo que Alfred debe saber de ti para no suponer (moneda, formatos, idioma). Lo recibe en cada mensaje.
+function AboutYou() {
+  const [p, setP] = useState<Record<string, string>>({});
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    invoke<Record<string, string>>("profile", { profile: null }).then(setP).catch(() => undefined);
+  }, []);
+  const save = () => invoke<Record<string, string>>("profile", { profile: p }).then((x) => { setP(x); setSaved(true); }).catch((e) => window.alert(String(e)));
+  const set = (k: string, v: string) => { setP((o) => ({ ...o, [k]: v })); setSaved(false); };
+  return (
+    <div>
+      <h2 className="comic-title text-lg">Sobre ti</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Alfred lo recibe con cada mensaje, para no suponer moneda, formatos ni idioma.</p>
+      <div className="mt-3 grid max-w-3xl gap-3 sm:grid-cols-2">
+        {FIELDS.map((f) => (
+          <label key={f.id} className="text-sm">
+            <span className="mb-1 block font-medium">{f.label}</span>
+            <input value={p[f.id] ?? ""} onChange={(e) => set(f.id, e.target.value)} placeholder={f.hint} className="w-full border bg-background px-2 py-1.5" />
+          </label>
+        ))}
+        <label className="text-sm sm:col-span-2">
+          <span className="mb-1 block font-medium">Algo más que deba saber</span>
+          <textarea value={p.notas ?? ""} onChange={(e) => set("notas", e.target.value)} rows={2} placeholder="Por ejemplo: trabajo con Supabase y Vercel; prefiero respuestas cortas."
+            className="w-full border bg-background px-2 py-1.5" />
+        </label>
+      </div>
+      <button onClick={() => void save()} className="mt-3 border-2 border-foreground bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground">{saved ? "Guardado ✓" : "Guardar"}</button>
+    </div>
   );
 }
