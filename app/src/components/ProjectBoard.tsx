@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { askYesNo } from "@/lib/confirm";
 import { invoke } from "@tauri-apps/api/core";
 import { MessageSquare, Pencil, Plus } from "lucide-react";
 import type { Project, Task, TaskState } from "@/lib/useProjects";
@@ -114,9 +115,9 @@ export function ProjectBoard({ project, onOpen, onNew, onChanged, onRemoved }: {
 
         <div className="border-t pt-4">
           <button
-            onClick={() => {
+            onClick={async () => {
               const n = project.conversations.length;
-              if (!window.confirm(`¿Quitar el proyecto «${project.project}» de Excubia? Se archivan sus ${n} conversaciones y se olvida su tablero. Los archivos de la carpeta no se tocan.`)) return;
+              if (!(await askYesNo(`¿Quitar el proyecto «${project.project}» de Excubia? Se archivan sus ${n} conversaciones y se olvida su tablero. Los archivos de la carpeta no se tocan.`))) return;
               void invoke("project_remove", { folder: project.folder }).then(onRemoved, (e) => window.alert(String(e)));
             }}
             className="text-xs text-muted-foreground underline hover:text-destructive">Quitar proyecto de Excubia</button>

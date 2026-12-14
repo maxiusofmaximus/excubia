@@ -6,6 +6,7 @@ import { Thread } from "@/components/Thread";
 import { Waiting } from "@/components/Waiting";
 import { ApprovalBubble } from "@/components/ApprovalCard";
 import { CostLine } from "@/components/CostLine";
+import { askYesNo } from "@/lib/confirm";
 import { DecisionCard, SavedAnswers } from "@/components/DecisionCard";
 import { invoke } from "@tauri-apps/api/core";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -72,12 +73,12 @@ export default function App() {
     }
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (!text.trim() || !folder) return;
     // Dos conversaciones cambiando la misma carpeta a la vez pueden pisarse los archivos.
     const same = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
     const other = conversations.find((c) => c.running && c.id !== conversationId && same(c.folder, folder));
-    if (other && !window.confirm(`Alfred ya está trabajando en esta carpeta en «${other.title}». Si las dos conversaciones cambian los mismos archivos, una puede pisar el trabajo de la otra.\n\n¿Enviar igualmente?`)) return;
+    if (other && !(await askYesNo(`Alfred ya está trabajando en esta carpeta en «${other.title}». Si las dos conversaciones cambian los mismos archivos, una puede pisar el trabajo de la otra.\n\n¿Enviar igualmente?`))) return;
     void prompt(text.trim(), folder);
     setText("");
   };
@@ -154,8 +155,8 @@ export default function App() {
             {screen === "chat" && <StatusBadge status={session.status} />}
             {screen === "chat" && conversationId && !busy && (
               <button title="Archivar conversación (sale de la lista; no se borra)" aria-label="Archivar conversación"
-                onClick={() => {
-                  if (!window.confirm("¿Archivar esta conversación? Sale de la lista y de «Te necesita». No se borra nada.")) return;
+                onClick={async () => {
+                  if (!(await askYesNo("¿Archivar esta conversación? Sale de la lista y de «Te necesita». No se borra nada."))) return;
                   void invoke("conversation_archive", { conversationId }).then(() => { startNew(); setScreen("home"); setBump((b) => b + 1); }, (err) => window.alert(String(err)));
                 }}
                 className="shrink-0 p-1 text-muted-foreground hover:text-foreground"><Archive className="size-4" /></button>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { askYesNo } from "@/lib/confirm";
 import { invoke } from "@tauri-apps/api/core";
 import { cn } from "@/lib/utils";
 import { PALETTES, applyPalette, currentPalette, type PaletteId } from "@/lib/palette";
@@ -23,8 +24,8 @@ export function Settings() {
   useEffect(() => {
     invoke<string>("agent_mode", { mode: null }).then(setMode).catch(() => undefined);
   }, []);
-  const pickMode = (m: string) => {
-    if (m === "libre" && !window.confirm("Con «Sin preguntar», Alfred podrá escribir fuera de la carpeta, instalar programas y cambiar el sistema sin tarjeta. ¿Activarlo?")) return;
+  const pickMode = async (m: string) => {
+    if (m === "libre" && !(await askYesNo("Con «Sin preguntar», Alfred podrá escribir fuera de la carpeta, instalar programas y cambiar el sistema sin tarjeta. ¿Activarlo?"))) return;
     invoke<string>("agent_mode", { mode: m }).then(setMode).catch(() => undefined);
   };
   return (
