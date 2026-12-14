@@ -176,6 +176,34 @@ class _ChatScreenState extends State<ChatScreen> {
     final queue = [...s.decisions.where((d) => !c.later.contains(d.id)), ...s.decisions.where((d) => c.later.contains(d.id))];
     if (queue.isNotEmpty) yield _decision(queue.first, queue.length);
     final cid = c.openId;
+    if (s.queued.isNotEmpty && cid != null) {
+      // Lo escrito mientras Alfred trabaja: le llega todo junto cuando termine el turno.
+      final working = s.status == Status.working || s.status == Status.blocked;
+      yield Align(
+        alignment: Alignment.centerRight,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            for (final q in s.queued)
+              Container(
+                margin: const EdgeInsets.only(bottom: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(border: Border.all(color: Colors.white38)),
+                child: Text(q, style: const TextStyle(color: Colors.white70)),
+              ),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(working ? 'En cola: le llega cuando Alfred termine' : 'En cola: le llega al contestar lo que falta',
+                  style: const TextStyle(fontSize: 12, color: Colors.white60)),
+              TextButton(
+                key: const Key('retirar-cola'),
+                onPressed: () async => _toast(await c.clearQueue(cid)),
+                child: const Text('Retirar'),
+              ),
+            ]),
+          ]),
+        ),
+      );
+    }
     if (s.ready > 0 && cid != null) {
       yield Padding(
         padding: const EdgeInsets.only(top: 10),

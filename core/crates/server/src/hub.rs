@@ -140,6 +140,24 @@ fn unsent_answers(history: &[Value]) -> Vec<(String, String)> {
     out
 }
 
+/// Lo que la persona escribió mientras Alfred trabajaba y aún no le llegó (en orden).
+fn queued_messages(history: &[Value]) -> Vec<String> {
+    let mut out = Vec::new();
+    for e in history {
+        match kind(e) {
+            Some("user") | Some("queue_cleared") => out.clear(),
+            Some("queued") => out.extend(e.get("text").and_then(Value::as_str).map(str::to_owned)),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Los mensajes en cola delante de lo nuevo, separados como párrafos.
+fn with_queued(queued: &[String], text: &str) -> String {
+    queued.iter().map(String::as_str).chain([text]).filter(|t| !t.trim().is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
 /// El mensaje que lleva a Alfred las respuestas juntas, antes de lo que la persona escriba.
 fn with_answers(answers: &[(String, String)], text: &str) -> String {
     if answers.is_empty() {
@@ -571,19 +589,21 @@ impl Hub {
     /// Como `prompt`, pero en la conversación se ve `shown` (corto, con las palabras de la persona) en vez de
     /// las instrucciones completas que recibe Alfred.
     fn prompt_shown(&self, text: &str, shown: Option<&str>, conversation: Option<&str>, folder: Option<&str>, origin: &str) -> Result<String, HubError> {
-        // Las respuestas a decisiones que aún no le llegaron viajan delante de lo que escribas.
-        let text = &match conversation {
-            Some(c) => with_answers(&unsent_answers(&self.history(c).unwrap_or_default()), text),
-            None => text.to_owned(),
-        };
+        // Lo escrito mientras trabajaba y las respuestas a decisiones que aún no le llegaron viajan delante.
+        let history = conversation.map(|c| self.history(c).unwrap_or_default()).unwrap_or_default();
+        let queued = queued_messages(&history);
+        let text = &with_answers(&unsent_answers(&history), &with_queued(&queued, text));
+        let shown_text = shown.map(|s| with_queued(&queued, s));
+        let shown = shown_text.as_deref();
         let (id, folder) = match conversation {
             Some(id) => {
-                let s = self.lock();
-                let m = s.conversations.get(id).ok_or(HubError::NoConversation)?;
-                if s.running.contains(id) {
+                let mut s = self.lock();
+                let folder = s.conversations.get(id).ok_or(HubError::NoConversation)?.folder.clone();
+                // Comprobar y marcar a la vez: dos envíos simultáneos no arrancan dos turnos.
+                if !s.running.insert(id.to_owned()) {
                     return Err(HubError::Busy);
                 }
-                (id.to_owned(), m.folder.clone())
+                (id.to_owned(), folder)
             }
             None => {
                 // Sin carpeta: una conversación general, que trabaja en una carpeta propia de Excubia.
@@ -643,7 +663,11 @@ impl Hub {
             let recent = &decided[decided.len().saturating_sub(40)..];
             msg["decisions"] = json!(recent.iter().map(|d| json!({ "pregunta": d["pregunta"], "respuesta": d["respuesta"], "fecha": d["fecha"] })).collect::<Vec<_>>());
         }
-        self.inbound.send(msg).map_err(|_| HubError::AgentGone)?;
+        if self.inbound.send(msg).is_err() {
+            // Sin agente no hay turno: la conversación no se queda «trabajando» para siempre.
+            self.lock().running.remove(&id);
+            return Err(HubError::AgentGone);
+        }
         Ok(id)
     }
 
@@ -755,10 +779,35 @@ impl Hub {
     /// Si ya no queda ninguna decisión por contestar y Alfred está libre, le llegan las respuestas juntas.
     fn send_when_complete(&self, conversation: &str, origin: &str) -> bool {
         let Ok(history) = self.history(conversation) else { return false };
-        if !pending_decisions(&history).is_empty() || unsent_answers(&history).is_empty() || self.lock().running.contains(conversation) {
+        let nothing = unsent_answers(&history).is_empty() && queued_messages(&history).is_empty();
+        if !pending_decisions(&history).is_empty() || nothing || self.lock().running.contains(conversation) {
             return false;
         }
         self.prompt("", Some(conversation), None, origin).is_ok()
+    }
+
+    /// Escribir a Alfred desde una persona: si esa conversación está trabajando, el mensaje espera en cola y le
+    /// llega al terminar el turno (junto con lo demás que escribas mientras tanto), en vez de «ocupado».
+    pub fn send(&self, text: &str, conversation: Option<&str>, folder: Option<&str>, origin: &str) -> Result<String, HubError> {
+        let Some(c) = conversation else { return self.prompt(text, None, folder, origin) };
+        match self.prompt(text, Some(c), None, origin) {
+            Err(HubError::Busy) => {
+                self.publish(json!({ "type": "queued", "text": text, "origin": origin, "conversationId": c }));
+                // Si el turno terminó justo ahora, ya nadie vaciaría la cola: mandarla aquí.
+                self.send_when_complete(c, origin);
+                Ok(c.to_owned())
+            }
+            other => other,
+        }
+    }
+
+    /// Retirar lo que espera en cola sin mandárselo a Alfred.
+    pub fn clear_queue(&self, conversation: &str, origin: &str) -> Result<(), HubError> {
+        if queued_messages(&self.history(conversation)?).is_empty() {
+            return Err(HubError::NotPending);
+        }
+        self.publish(json!({ "type": "queue_cleared", "origin": origin, "conversationId": conversation }));
+        Ok(())
     }
 
     /// Quitar una decisión que sobra (ya decidida o que no procede) sin mandarle nada a Alfred.
@@ -1107,7 +1156,43 @@ mod tests {
     }
 
     #[test]
+    fn what_you_write_while_alfred_works_waits_and_arrives_together() {
+        let (hub, mut rx) = Hub::with_store(temp_store("cola"));
+        let id = hub.prompt("haz la tienda", None, Some("D:\\t"), "pc").unwrap();
+        while rx.try_recv().is_ok() {}
+        // Mientras trabaja: no da «ocupado»; espera en cola.
+        assert_eq!(hub.send("y añade un carrito", Some(&id), None, "escritorio"), Ok(id.clone()));
+        assert_eq!(hub.send("en pesos, no euros", Some(&id), None, "movil"), Ok(id.clone()));
+        assert!(rx.try_recv().is_err(), "nada le llega a medio turno");
+        assert_eq!(queued_messages(&hub.history(&id).unwrap()).len(), 2);
+        // Al terminar le llega todo junto, una sola vez.
+        reply(&hub, &id, &[json!({ "type": "done" })]);
+        assert_eq!(rx.try_recv().unwrap()["text"], json!("y añade un carrito\n\nen pesos, no euros"));
+        assert!(rx.try_recv().is_err());
+        assert!(queued_messages(&hub.history(&id).unwrap()).is_empty());
+        // Retirar lo que espera: no le llega.
+        hub.send("mejor no", Some(&id), None, "escritorio").unwrap();
+        hub.clear_queue(&id, "escritorio").unwrap();
+        reply(&hub, &id, &[json!({ "type": "done" })]);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(hub.clear_queue(&id, "escritorio"), Err(HubError::NotPending));
+        // Si Alfred dejó preguntas, la cola espera a las respuestas y viaja con ellas.
+        hub.prompt("sigue", Some(&id), None, "pc").unwrap();
+        hub.send("y el logo en azul", Some(&id), None, "escritorio").unwrap();
+        reply(&hub, &id, &[json!({ "type": "decision", "id": "d1", "pregunta": "¿Moneda?", "opciones": [] }), json!({ "type": "done" })]);
+        while rx.try_recv().is_ok() {}
+        assert_eq!(hub.decide(&id, "d1", "COP", "escritorio"), Ok(true));
+        assert_eq!(rx.try_recv().unwrap()["text"], json!("Mi decisión:\n- «¿Moneda?»: COP\n\ny el logo en azul"));
+        // Sin agente, la conversación no se queda «trabajando».
+        reply(&hub, &id, &[json!({ "type": "done" })]);
+        drop(rx);
+        assert_eq!(hub.prompt("otra", Some(&id), None, "pc"), Err(HubError::AgentGone));
+        assert!(!hub.conversations().iter().any(|c| c["running"] == json!(true)));
+    }
+
+    #[test]
     fn each_turn_costs_the_difference_with_the_previous_one_of_its_session() {
+
         let path = temp_store("costs");
         let (hub, _rx) = Hub::with_store(path);
         let id = hub.prompt("uno", None, Some("D:\\a"), "pc").unwrap();

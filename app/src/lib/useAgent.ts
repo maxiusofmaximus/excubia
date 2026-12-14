@@ -71,11 +71,12 @@ export function useAgent() {
 
   const stop = useCallback(() => (current.current ? invoke("conversation_stop", { id: current.current }) : Promise.resolve()), []);
   const decide = useCallback((id: string, text: string) => invoke("decision_answer", { conversationId: current.current, id, text }), []);
+  const clearQueue = useCallback(() => invoke("conversation_queue_clear", { conversationId: current.current }), []);
   const dismiss = useCallback((id: string) => invoke("decision_dismiss", { conversationId: current.current, id }), []);
   const grant = useCallback((folder: string) => send({ type: "grant", folder }), []);
   const revoke = useCallback((folder: string) => send({ type: "revoke_grant", folder }), []);
   const addNever = useCallback((folder: string, pattern: string) => send({ type: "add_never", folder, pattern }), []);
   const removeNever = useCallback((folder: string, pattern: string) => send({ type: "remove_never", folder, pattern }), []);
 
-  return { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, grant, revoke, addNever, removeNever };
+  return { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, clearQueue, grant, revoke, addNever, removeNever };
 }

@@ -16,6 +16,8 @@ export type AgentEvent =
   | { type: "decision_answered"; id: string; respuesta?: string; origin?: string; descartada?: boolean }
   | { type: "exited" }
   | { type: "user"; text: string; origin?: string; folder?: string }
+  | { type: "queued"; text: string; origin?: string }
+  | { type: "queue_cleared"; origin?: string }
   | { type: "device_paired"; deviceId: string }
   | { type: "context"; folder?: string | null }
   | { type: "engine_download"; percent: number }
@@ -60,6 +62,8 @@ export interface Session {
   decisions: Decision[];
   /** El juez está revisando el último turno (nombre del motor que juzga). */
   judging?: string;
+  /** Lo escrito mientras Alfred trabajaba: le llega junto al terminar el turno. */
+  queued: string[];
   /** Respuestas guardadas que Alfred aún no recibió (le llegan juntas). */
   ready: number;
   /** Sube cuando algo pudo cambiar la lista de proyectos (para refrescarla). */
@@ -68,7 +72,7 @@ export interface Session {
   models?: EngineModels;
 }
 
-export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [], grants: [], decisions: [], ready: 0, revision: 0 };
+export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [], grants: [], decisions: [], queued: [], ready: 0, revision: 0 };
 
 
 export function reduce(s0: Session, e: AgentEvent): Session {
@@ -88,7 +92,11 @@ export function reduce(s0: Session, e: AgentEvent): Session {
       return { ...s, decisions: s.decisions.filter((d) => d.id !== e.id), ready: e.descartada ? s.ready : s.ready + 1 };
     case "user":
       // Un mensaje nuevo responde a lo que faltaba: los avisos anteriores ya no bloquean.
-      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], ready: 0, thread: [...s.thread, { kind: "user", text: e.text }] };
+      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], ready: 0, queued: [], thread: [...s.thread, { kind: "user", text: e.text }] };
+    case "queued":
+      return { ...s, queued: [...s.queued, e.text] };
+    case "queue_cleared":
+      return { ...s, queued: [] };
     case "session":
       return { ...s, sessionId: e.sessionId, downloadPercent: undefined };
     case "text":

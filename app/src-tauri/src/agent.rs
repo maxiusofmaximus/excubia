@@ -305,7 +305,7 @@ pub fn conversation_send(state: State<'_, AgentState>, text: String, conversatio
     if let (Some(f), Some(path)) = (folder.as_deref().filter(|f| !f.trim().is_empty()), state.last_folder.get()) {
         let _ = std::fs::write(path, f);
     }
-    hub.prompt(text.trim(), conversation_id.as_deref(), folder.as_deref(), "escritorio").map_err(|e| e.to_string())
+    hub.send(text.trim(), conversation_id.as_deref(), folder.as_deref(), "escritorio").map_err(|e| e.to_string())
 }
 
 /// Todas las conversaciones (la más reciente primero), con sus decisiones pendientes.
@@ -381,7 +381,14 @@ pub fn conversation_archive(state: State<'_, AgentState>, conversation_id: Strin
     hub(&state)?.archive(&conversation_id).map_err(|e| e.to_string())
 }
 
-/// Quitar un proyecto: archiva sus conversaciones; la carpeta no se toca.
+/// Retirar lo que espera en cola sin mandárselo a Alfred.
+#[tauri::command]
+pub fn conversation_queue_clear(state: State<'_, AgentState>, conversation_id: String) -> Result<(), String> {
+    hub(&state)?.clear_queue(&conversation_id, "escritorio").map_err(|e| e.to_string())
+}
+
+/// Quitar un proyecto: archiva
+ sus conversaciones; la carpeta no se toca.
 #[tauri::command]
 pub fn project_remove(state: State<'_, AgentState>, folder: String) -> Result<usize, String> {
     hub(&state)?.remove_project(&folder).map_err(|e| e.to_string())

@@ -120,6 +120,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/v1/conversations/{id}/answers", post(send_answers))
         .route("/v1/conversations/{id}/plan", post(approve_plan))
         .route("/v1/conversations/{id}/archive", post(archive))
+        .route("/v1/conversations/{id}/queue/clear", post(clear_queue))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     Router::new()
         .route("/v1/health", get(|| async { Json(json!({ "ok": true, "app": "excubia" })) }))
@@ -394,7 +395,7 @@ async fn message(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
             None => return refuse(StatusCode::CONFLICT, "no_folder"),
         }
     }
-    match state.hub.prompt(m.text.trim(), m.conversation_id.as_deref(), m.folder.as_deref(), "movil") {
+    match state.hub.send(m.text.trim(), m.conversation_id.as_deref(), m.folder.as_deref(), "movil") {
         Ok(id) => (StatusCode::ACCEPTED, Json(json!({ "conversationId": id }))).into_response(),
         Err(e) => hub_error(&e),
     }
@@ -485,7 +486,16 @@ async fn archive(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String
     }
 }
 
+/// Retirar lo que espera en cola (escrito mientras Alfred trabajaba).
+async fn clear_queue(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> Response {
+    match state.hub.clear_queue(&id, "movil") {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => hub_error(&e),
+    }
+}
+
 /// Quitar una decisión que sobra.
+
 async fn dismiss_decision(State(state): State<Arc<AppState>>, UrlPath((id, decision)): UrlPath<(String, String)>) -> Response {
     match state.hub.dismiss(&id, &decision, "movil") {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),

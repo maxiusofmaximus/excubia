@@ -126,3 +126,16 @@ describe("el juez", () => {
     expect(s.thread[s.thread.length - 1]).toMatchObject({ kind: "verdict", veredicto: "revisar" });
   });
 });
+
+describe("cola", () => {
+  it("lo escrito mientras Alfred trabaja espera hasta que le llega o se retira", () => {
+    const run = (events: AgentEvent[]) => events.reduce(reduce, initialSession);
+    let s = run([{ type: "user", text: "haz la tienda" }, { type: "queued", text: "y un carrito" }, { type: "queued", text: "en pesos" }]);
+    expect(s.queued).toEqual(["y un carrito", "en pesos"]);
+    expect(s.thread).toHaveLength(1);
+    s = reduce(s, { type: "user", text: "y un carrito\n\nen pesos" });
+    expect(s.queued).toEqual([]);
+    s = reduce(reduce(s, { type: "queued", text: "mejor no" }), { type: "queue_cleared" });
+    expect(s.queued).toEqual([]);
+  });
+});

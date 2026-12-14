@@ -230,6 +230,15 @@ class Conversation extends ChangeNotifier {
     }
   }
 
+  Future<String?> clearQueue(String conversationId) async {
+    try {
+      await client.clearQueue(conversationId);
+      return null;
+    } on Object catch (e) {
+      return e.toString();
+    }
+  }
+
   /// Decisiones dejadas para después: van al final de la cola.
   final List<String> later = [];
 

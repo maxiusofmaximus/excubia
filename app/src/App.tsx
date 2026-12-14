@@ -38,7 +38,7 @@ function ago(secs: number): string {
 }
 
 export default function App() {
-  const { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, grant, revoke, addNever, removeNever } = useAgent();
+  const { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, clearQueue, grant, revoke, addNever, removeNever } = useAgent();
   // Se abre en el inicio: lo que te necesita y cómo van los proyectos.
   const [screen, setScreen] = useState<Screen>("home");
   const [bump, setBump] = useState(0);
@@ -256,6 +256,18 @@ export default function App() {
                 {session.engineError && lastText && (
                   <Button onClick={retry}>Reintentar</Button>
                 )}
+                {session.queued.length > 0 && (
+                  // Lo escrito mientras Alfred trabaja: le llega todo junto cuando termine el turno.
+                  <div className="ml-auto flex w-fit max-w-[80%] flex-col items-end gap-1">
+                    {session.queued.map((q, i) => (
+                      <div key={i} className="border-2 border-dashed border-foreground/40 bg-card px-4 py-2 text-sm text-muted-foreground whitespace-pre-wrap">{q}</div>
+                    ))}
+                    <p className="text-xs text-muted-foreground">
+                      {busy ? "En cola: le llega cuando Alfred termine" : "En cola: le llega cuando contestes lo que falta"} ·{" "}
+                      <button onClick={() => void clearQueue().catch((err) => window.alert(String(err)))} className="font-semibold underline">Retirar</button>
+                    </p>
+                  </div>
+                )}
                 {!busy && <CostLine conversationId={conversationId} version={listVersion} />}
               </div>
             </section>
@@ -278,9 +290,15 @@ export default function App() {
                       submit();
                     }
                   }}
-                  placeholder={folder || isGeneral ? "Mensaje a Alfred" : "Primero elige la carpeta en la que puede trabajar"}
+                  placeholder={busy ? "Escribe: le llega cuando Alfred termine" : folder || isGeneral ? "Mensaje a Alfred" : "Primero elige la carpeta en la que puede trabajar"}
                   className="max-h-40 min-h-9 flex-1 py-1.5 text-sm"
                 />
+                {busy && text.trim() && (
+                  <button onClick={submit} aria-label="Poner en cola" title="Le llega cuando Alfred termine este turno"
+                    className="comic-slab grid size-10 shrink-0 place-items-center text-primary-foreground">
+                    <ArrowUp className="size-5" />
+                  </button>
+                )}
                 {busy ? (
                   <button onClick={() => void stop()} aria-label="Parar" title="Parar"
                     className="comic-slab grid size-10 shrink-0 place-items-center text-primary-foreground"

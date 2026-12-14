@@ -88,6 +88,7 @@ class Session {
     this.grants = const [],
     this.decisions = const [],
     this.ready = 0,
+    this.queued = const [],
   });
 
   final Status status;
@@ -107,6 +108,9 @@ class Session {
   /// Respuestas guardadas que Alfred aún no recibió (le llegan juntas).
   final int ready;
 
+  /// Lo escrito mientras Alfred trabajaba: le llega junto al terminar el turno.
+  final List<String> queued;
+
   Session copy({
     Status? status,
     List<Entry>? thread,
@@ -120,6 +124,7 @@ class Session {
     List<String>? grants,
     List<Decision>? decisions,
     int? ready,
+    List<String>? queued,
   }) =>
       Session(
         status: status ?? this.status,
@@ -132,6 +137,7 @@ class Session {
         grants: grants ?? this.grants,
         decisions: decisions ?? this.decisions,
         ready: ready ?? this.ready,
+        queued: queued ?? this.queued,
       );
 }
 
@@ -145,6 +151,10 @@ Session reduce(Session s, Map<String, dynamic> e) {
       return s.copy(decisions: [...s.decisions, Decision.fromJson(e)]);
     case 'decision_answered':
       return s.copy(decisions: s.decisions.where((d) => d.id != e['id']).toList(), ready: e['descartada'] == true ? s.ready : s.ready + 1);
+    case 'queued':
+      return s.copy(queued: [...s.queued, _s(e, 'text')]);
+    case 'queue_cleared':
+      return s.copy(queued: const []);
     case 'user':
       return s.copy(
         status: Status.working,
@@ -152,6 +162,7 @@ Session reduce(Session s, Map<String, dynamic> e) {
         clearCheck: true,
         problems: const [], // un mensaje nuevo responde a lo que faltaba
         ready: 0, // y lleva las respuestas guardadas
+        queued: const [], // y lo que esperaba en cola
         folder: e['folder'] is String ? e['folder'] as String : null,
         thread: [...s.thread, UserEntry(_s(e, 'text'), fromPhone: e['origin'] == 'movil')],
       );

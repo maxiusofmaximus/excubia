@@ -100,9 +100,19 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
   const ctl = new AbortController();
   runs.get(cid)?.abort();
   runs.set(cid, ctl);
-  const emit: Emit = (o) => send(Object.assign({}, o, { conversationId: cid }));
+  const emit: Emit = (o) => {
+    // Con «done» el turno acabó para Excubia, que puede mandar ya el siguiente (la cola): este turno deja
+    // de ser el que se cancela, para que el siguiente no lo corte mientras el juez revisa.
+    if (o.type === "done" && runs.get(cid) === ctl) runs.delete(cid);
+    send(Object.assign({}, o, { conversationId: cid }));
+  };
+  const release = () => {
+    if (runs.get(cid) === ctl) runs.delete(cid);
+  };
+
   if (!existsSync(msg.folder)) {
     emit({ type: "engine_error", error: { kind: "motor", titulo: "Esa carpeta no existe", queHacer: "Elige una carpeta que exista y vuelve a enviar el mensaje.", detalle: msg.folder } });
+    emit({ type: "done" });
     return;
   }
   // Sin carpeta: la carpeta es de Excubia y no hace falta concederla.
@@ -117,6 +127,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       store.grant(msg.folder);
     } catch (err) {
       emit({ type: "engine_error", error: { kind: "motor", titulo: "No se pudo conceder la carpeta", queHacer: "Comprueba que la ruta existe y vuelve a intentarlo.", detalle: String(err) } });
+      emit({ type: "done" });
       return;
     }
     sendGrants();
@@ -208,7 +219,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       }
       emit({ type: "done" });
     } finally {
-      runs.delete(cid);
+      release();
     }
     return;
   }
@@ -216,7 +227,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
   if (process.env.EXCUBIA_ENGINE === "simulado") {
     const ask = async (tool: string, input: Record<string, unknown>) => (await canUseTool(tool, input)).behavior === "allow";
     await simulate(msg.text, emit, ask, Number(process.env.EXCUBIA_SIM_DELAY_MS ?? 400));
-    runs.delete(cid);
+    release();
     return;
   }
 
@@ -270,7 +281,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     if (!ctl.signal.aborted)
       emit({ type: "engine_error", error: classifyEngineError({ text: err instanceof Error ? err.message : String(err) }) });
   } finally {
-    runs.delete(cid);
+    release();
   }
   maybeJudge();
 }

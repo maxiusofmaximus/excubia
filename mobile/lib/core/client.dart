@@ -252,6 +252,12 @@ class ExcubiaClient {
     if (a.status >= 300 && a.status != 409) throw ClientException('El PC respondió ${a.status}.');
   }
 
+  /// Retirar lo que espera en cola (escrito mientras Alfred trabajaba).
+  Future<void> clearQueue(String conversationId) async {
+    final a = await _post('/v1/conversations/${Uri.encodeComponent(conversationId)}/queue/clear', const <String, Object>{});
+    if (a.status >= 300 && a.status != 409) throw ClientException('El PC respondió ${a.status}.');
+  }
+
   /// Quitar una decisión que sobra. Devuelve false si ya no estaba pendiente.
   Future<bool> dismiss(String conversationId, String id) async {
     final a = await _post('/v1/conversations/${Uri.encodeComponent(conversationId)}/decisions/${Uri.encodeComponent(id)}/dismiss', const <String, Object>{});
