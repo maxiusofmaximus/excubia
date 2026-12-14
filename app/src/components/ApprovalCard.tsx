@@ -1,26 +1,36 @@
+import { useState } from "react";
 import { motion } from "motion/react";
+import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Approval } from "@/lib/session";
 
-export function ApprovalCard({ approval, onAnswer }: { approval: Approval; onAnswer: (allow: boolean, always?: boolean) => void }) {
+// Globo de permiso: flota justo encima del cuadro de escribir, mínimo, para contestar sin buscarlo en el
+// hilo. Lo que pide va en una línea; el detalle (lo que dijo Alfred, el comando entero) se despliega.
+export function ApprovalBubble({ approvals, onAnswer }: { approvals: Approval[]; onAnswer: (id: string, allow: boolean, always?: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const a = approvals[0];
+  if (!a) return null;
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="border-2 border-foreground bg-card shadow-[var(--comic-shadow)]">
-      <div className="comic-halftone flex items-center justify-between border-b-2 border-foreground px-4 py-2">
-        <span className="comic-title text-sm">¿Lo permites?</span>
-        <span className="font-mono text-xs text-muted-foreground">{approval.tool}</span>
+    <motion.div key={a.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} role="alertdialog" aria-label="Alfred pide permiso"
+      className="absolute inset-x-0 bottom-full mb-2 border-2 border-foreground bg-card px-3 py-2 shadow-[var(--comic-shadow)]">
+      <div className="flex items-center gap-2 text-sm">
+        <ShieldAlert className="size-4 shrink-0 text-state-blocked" />
+        <button onClick={() => setOpen((o) => !o)} title="Ver el detalle" className="min-w-0 flex-1 truncate text-left">
+          <span className="font-semibold">{a.reason}</span>
+          {a.summary && <span className="ml-2 font-mono text-xs text-muted-foreground">{a.summary}</span>}
+        </button>
+        {approvals.length > 1 && <span className="font-mono text-xs text-muted-foreground">1 de {approvals.length}</span>}
+        <Button size="sm" onClick={() => onAnswer(a.id, true)}>Permitir</Button>
+        {a.canAlways && <Button size="sm" variant="secondary" title="Permitir siempre en este proyecto" onClick={() => onAnswer(a.id, true, true)}>Siempre</Button>}
+        <Button size="sm" variant="ghost" onClick={() => onAnswer(a.id, false)}>No</Button>
       </div>
-      <div className="space-y-2 px-4 py-3">
-        {approval.context && <p className="border-l-2 border-[var(--accent)] pl-3 text-sm italic text-muted-foreground">Alfred: {approval.context}</p>}
-        <p className="text-sm">{approval.reason}</p>
-        <pre className="overflow-x-auto rounded-sm bg-muted px-3 py-2 font-mono text-xs">{approval.summary}</pre>
-        <div className="flex gap-2 pt-1">
-          <Button onClick={() => onAnswer(true)}>Permitir</Button>
-          {approval.canAlways && (
-            <Button variant="secondary" onClick={() => onAnswer(true, true)}>Permitir siempre en este proyecto</Button>
-          )}
-          <Button variant="ghost" onClick={() => onAnswer(false)}>Rechazar</Button>
+      {open && (
+        <div className="mt-2 space-y-2 border-t pt-2">
+          {a.context && <p className="border-l-2 border-[var(--accent)] pl-3 text-sm italic text-muted-foreground">Alfred: {a.context}</p>}
+          <p className="font-mono text-xs text-muted-foreground">{a.tool}</p>
+          {a.summary && <pre className="max-h-40 overflow-auto rounded-sm bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap">{a.summary}</pre>}
         </div>
-      </div>
+      )}
     </motion.div>
   );
 }

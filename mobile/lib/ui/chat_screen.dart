@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import '../core/controller.dart';
 import '../core/session.dart';
@@ -119,7 +120,9 @@ class _ChatScreenState extends State<ChatScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('ALFRED', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Noche.text)),
+                // El título de la conversación: con varias abiertas, sabes en cuál estás.
+                Text(c.list.where((x) => x.id == c.openId).firstOrNull?.title ?? 'ALFRED',
+                    key: const Key('titulo'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Noche.text)),
                 Text(_base(s.folder ?? c.newFolder) ?? 'Carpeta del PC', key: const Key('carpeta'),
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Noche.muted)),
               ]),
@@ -226,10 +229,13 @@ class _ChatScreenState extends State<ChatScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 const AuthorTag('Tú', color: Noche.accent, ink: Noche.onAccent),
                 const SizedBox(height: 4),
-                Bubble(color: Noche.pale, mirror: true, child: Text(text, style: const TextStyle(color: Noche.onPale, fontWeight: FontWeight.w600))),
+                Bubble(color: Noche.pale, mirror: true, child: Md(text, color: Noche.onPale, bold: true)),
               ]),
             ),
           );
+        // Herramientas internas del motor que no dicen nada a la persona.
+        case ToolEntry(:final name) when name == 'ToolSearch' || name == 'TodoWrite':
+          break;
         case ToolEntry(:final name, :final summary):
           yield Padding(
             padding: const EdgeInsets.only(left: 52, top: 6),
@@ -253,7 +259,7 @@ class _ChatScreenState extends State<ChatScreen> {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   if (first) ...[const AuthorTag('Alfred'), const SizedBox(height: 4)],
-                  Bubble(child: Text(text)),
+                  Bubble(child: Md(text)),
                 ]),
               ),
             ]),
@@ -337,4 +343,36 @@ class _ChatScreenState extends State<ChatScreen> {
           ]),
         ),
       );
+}
+
+/// Texto con formato (negritas, listas, tablas, código), como en el PC. Se puede seleccionar para copiar.
+class Md extends StatelessWidget {
+  const Md(this.text, {super.key, this.color = Noche.text, this.bold = false});
+  final String text;
+  final Color color;
+  final bool bold;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = TextStyle(color: color, fontWeight: bold ? FontWeight.w600 : FontWeight.w400, height: 1.45);
+    final mono = TextStyle(fontFamily: 'monospace', fontSize: 13, color: color, backgroundColor: Noche.raised);
+    return MarkdownBody(
+      data: text,
+      selectable: true,
+      styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+        p: base,
+        listBullet: base,
+        strong: base.copyWith(fontWeight: FontWeight.w800),
+        h1: base.copyWith(fontSize: 20, fontWeight: FontWeight.w900),
+        h2: base.copyWith(fontSize: 18, fontWeight: FontWeight.w900),
+        h3: base.copyWith(fontSize: 16, fontWeight: FontWeight.w800),
+        code: mono,
+        codeblockDecoration: const BoxDecoration(color: Noche.raised),
+        tableHead: base.copyWith(fontWeight: FontWeight.w800),
+        tableBody: base,
+        tableBorder: TableBorder.all(color: Noche.muted, width: 0.5),
+        blockquoteDecoration: const BoxDecoration(border: Border(left: BorderSide(color: Noche.muted, width: 3))),
+      ),
+    );
+  }
 }

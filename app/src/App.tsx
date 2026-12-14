@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
-import { ArrowUp, FolderOpen, Square } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, FolderOpen, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Nav, type Screen } from "@/components/Nav";
 import { Thread } from "@/components/Thread";
 import { Waiting } from "@/components/Waiting";
-import { ApprovalCard } from "@/components/ApprovalCard";
+import { ApprovalBubble } from "@/components/ApprovalCard";
 import { DecisionCard, SavedAnswers } from "@/components/DecisionCard";
 import { invoke } from "@tauri-apps/api/core";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -25,6 +25,15 @@ import { MakeProject, ProjectBoard } from "@/components/ProjectBoard";
 import { DEMO_FOLDER } from "@/lib/demo";
 
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+
+/** «hace 5 min», «hace 2 h», «ayer»… a partir de segundos Unix. */
+function ago(secs: number): string {
+  const d = Math.max(0, Date.now() / 1000 - secs);
+  if (d < 60) return "hace un momento";
+  if (d < 3600) return `hace ${Math.floor(d / 60)} min`;
+  if (d < 86400) return `hace ${Math.floor(d / 3600)} h`;
+  return d < 172800 ? "ayer" : `hace ${Math.floor(d / 86400)} días`;
+}
 
 export default function App() {
   const { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, grant, revoke, addNever, removeNever } = useAgent();
@@ -79,6 +88,21 @@ export default function App() {
     setScreen("chat");
   };
   const firstMessage = session.thread.find((e) => e.kind === "user")?.text ?? "";
+  const current = conversations.find((c) => c.id === conversationId);
+
+  // El hilo baja solo mientras estás al final; si subes a leer, no te mueve y aparece «Ir al final».
+  const scroller = useRef<HTMLElement>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const toBottom = () => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
+  const lastEntry = session.thread[session.thread.length - 1];
+  useEffect(() => {
+    if (atBottom) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastEntry, session.thread.length, session.decisions.length, session.ready, session.status, session.check]);
+  useEffect(() => {
+    setAtBottom(true);
+    requestAnimationFrame(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight }));
+  }, [conversationId, screen]);
 
   return (
     <div className="flex h-screen bg-background text-foreground">
@@ -89,7 +113,7 @@ export default function App() {
           <div className="comic-slab flex flex-1 items-center gap-3 px-6 py-2.5" style={{ "--slab-bg": "var(--secondary)" } as React.CSSProperties}>
             <AlfredFace status={session.status} size={44} />
             <div className="min-w-0 flex-1">
-              <p className="comic-title text-base leading-tight">Alfred</p>
+              <p className="comic-title truncate text-base leading-tight" title={screen === "chat" ? current?.title : undefined}>{screen === "chat" && current ? current.title : "Alfred"}</p>
               {screen === "home" ? (
                 <p className="font-mono text-xs text-muted-foreground">{needsYou > 0 ? `Inicio · ${needsYou} ${needsYou === 1 ? "cosa te necesita" : "cosas te necesitan"}` : "Inicio · nada pendiente"}</p>
               ) : screen === "project" && viewed ? (
@@ -101,6 +125,7 @@ export default function App() {
                   className="flex max-w-full items-center gap-1.5 truncate font-mono text-xs text-muted-foreground hover:text-foreground">
                   <FolderOpen className="size-3.5 shrink-0" />
                   <span className="truncate">{folder ? base(folder) : "Sin carpeta: elige una"}</span>
+                  {screen === "chat" && current && !busy && <span className="shrink-0">· {session.status === "done" ? "terminó" : "última vez"} {ago(current.updated)}</span>}
                 </button>
               )}
             </div>
@@ -134,7 +159,8 @@ export default function App() {
             onNew={() => { startNew(); setFolder(viewed.folder); setScreen("chat"); }} />
         ) : screen === "chat" ? (
           <>
-            <section className="app-backdrop flex-1 overflow-y-auto px-6 py-6">
+            <section ref={scroller} onScroll={(e) => { const el = e.currentTarget; setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 120); }}
+              className="app-backdrop flex-1 overflow-y-auto px-6 pt-6 pb-10">
               <div className="mx-auto max-w-3xl space-y-5">
                 {empty ? (
                   <EmptyState folder={folder} grants={session.grants} onPick={() => void choose()} onUseFolder={setFolder} onSuggest={setText} />
@@ -164,9 +190,6 @@ export default function App() {
                 })()}
                 <SavedAnswers count={session.ready} left={session.decisions.length} working={session.status === "working" || session.status === "blocked"}
                   onSend={() => void invoke("decisions_send", { conversationId }).catch((err) => window.alert(String(err)))} />
-                {session.approvals.map((a) => (
-                  <ApprovalCard key={a.id} approval={a} onAnswer={(allow, always) => void answer(a.id, allow, always)} />
-                ))}
                 {session.problems.map((p, i) => (
                   <div key={i} className="border-l-4 border-state-blocked bg-card px-4 py-3 text-sm">
                     <p className="font-semibold">A Alfred le falta algo: {p.que}</p>
@@ -199,7 +222,13 @@ export default function App() {
               </div>
             </section>
             <footer className="bg-background px-6 pt-2 pb-3">
-              <div className="mx-auto max-w-3xl">
+              <div className="relative mx-auto max-w-3xl">
+                <ApprovalBubble approvals={session.approvals} onAnswer={(id, allow, always) => void answer(id, allow, always)} />
+                {!atBottom && session.approvals.length === 0 && (
+                  <button onClick={toBottom} className="absolute right-0 bottom-full mb-2 flex items-center gap-1 border-2 border-foreground bg-card px-3 py-1 text-xs font-semibold shadow-[var(--comic-shadow)] hover:bg-muted">
+                    <ArrowDown className="size-3.5" /> Ir al final
+                  </button>
+                )}
               <div className="composer flex items-end gap-3 py-2.5 pr-4 pl-7">
                 <textarea
                   rows={1}

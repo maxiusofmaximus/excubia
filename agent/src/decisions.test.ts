@@ -1,4 +1,4 @@
-import { withProject } from "./protocol.ts";
+import { summarize, withProject } from "./protocol.ts";
 import { describe, expect, it } from "vitest";
 import { extractDecisions } from "./decisions.ts";
 
@@ -50,5 +50,13 @@ describe("decisiones en el texto de Alfred", () => {
     expect(withProject("Hola", { goal: "Tienda", tasks: [], plan: true })).toContain("MODO PLAN");
     expect(withProject("Hola", { goal: "Tienda", tasks: [] })).not.toContain("MODO PLAN");
     expect(withProject("Hola", { goal: "Tienda", tasks: [] }, [{ pregunta: "p", respuesta: "r", fecha: "f" }])).toContain("con una línea TAREA");
+  });
+});
+
+describe("resumen de herramientas", () => {
+  it("dice qué busca y dónde, no solo la carpeta", () => {
+    expect(summarize({ pattern: "anon", path: "docs", glob: "*.md" })).toBe("«anon» en docs (*.md)");
+    expect(summarize({ command: "git status" })).toBe("git status");
+    expect(summarize({ query: "select:mcp__excubia__problema_avisar" })).toBe("select:mcp__excubia__problema_avisar");
   });
 });

@@ -106,18 +106,19 @@ class _BubblePainter extends CustomPainter {
   final Color color;
   final bool mirror;
 
+  // Esquinas en píxeles fijos: con porcentajes, una burbuja larga se comía el texto de los bordes.
   Path _shape(Size s) => mirror
       ? (Path()
-        ..moveTo(s.width * 0.02, s.height * 0.03)
+        ..moveTo(8, 5)
         ..lineTo(s.width, 0)
-        ..lineTo(s.width * 0.985, s.height * 0.97)
+        ..lineTo(s.width - 6, s.height - 5)
         ..lineTo(0, s.height)
         ..close())
       : (Path()
         ..moveTo(0, 0)
-        ..lineTo(s.width, s.height * 0.03)
-        ..lineTo(s.width * 0.98, s.height)
-        ..lineTo(s.width * 0.015, s.height * 0.97)
+        ..lineTo(s.width, 6)
+        ..lineTo(s.width - 8, s.height)
+        ..lineTo(6, s.height - 5)
         ..close());
 
   @override
