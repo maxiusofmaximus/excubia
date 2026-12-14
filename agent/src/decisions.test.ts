@@ -60,3 +60,13 @@ describe("resumen de herramientas", () => {
     expect(summarize({ query: "select:mcp__excubia__problema_avisar" })).toBe("select:mcp__excubia__problema_avisar");
   });
 });
+
+describe("renombrar y quitar tareas", () => {
+  it("lee el título anterior y el estado quitar", () => {
+    const r = extractDecisions("TAREA: Dividir el total entre N || pendiente || antes: Dividir la cuenta\nTAREA: Blog || quitar");
+    expect(r.tasks).toEqual([
+      { titulo: "Dividir el total entre N", estado: "pendiente", antes: "Dividir la cuenta" },
+      { titulo: "Blog", estado: "quitar" },
+    ]);
+  });
+});

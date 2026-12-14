@@ -162,3 +162,27 @@ describe("modo plan", () => {
       expect(planAllows(tool, input), `${tool} ${JSON.stringify(input)}`).toBe(false);
   });
 });
+
+describe("redirecciones", () => {
+  const folder = "D:\\Documentos\\Projects\\excubia-pruebas\\propinas";
+  it("mandar la salida a la nada no cuenta como escribir fuera", () => {
+    const cmd = `cd "D:/Documentos/Projects/excubia-pruebas/propinas" && node --version; python --version 2>&1 | head -1; ls "/c/Program Files/Google/Chrome/Application/chrome.exe" "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" 2>/dev/null`;
+    expect(decide("Bash", { command: cmd }, folder).kind).toBe("allow");
+    expect(decide("PowerShell", { command: 'Get-ChildItem "C:\\Program Files" 2>$null' }, folder).kind).toBe("allow");
+  });
+  it("una redirección a un archivo de fuera sigue preguntando", () => {
+    expect(decide("Bash", { command: 'ls "C:/Program Files" > "C:/Program Files/lista.txt"' }, folder).kind).toBe("ask");
+  });
+});
+
+describe("lo irreversible", () => {
+  const folder = "D:\\p";
+  it("para cuando es una orden", () => {
+    for (const command of ["format D: /q", "ls && diskpart", "shutdown /s /t 0", "bcdedit /set x", "rm -rf /"])
+      expect(decide("Bash", { command }, folder, { mode: "libre" }).kind, command).toBe("ask");
+  });
+  it("no salta por palabras dentro de un script", () => {
+    const command = `node -e "const f = new Intl.NumberFormat('es-CO'); console.log(f.format(1000)); server.shutdown()"`;
+    expect(decide("Bash", { command }, folder).kind).toBe("allow");
+  });
+});

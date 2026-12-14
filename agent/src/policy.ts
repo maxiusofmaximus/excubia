@@ -33,7 +33,8 @@ const ALWAYS_ASK: Rule[] = [
   ["desplegar", /\bvercel\b(?![^|;&]*\b(ls|list|logs|inspect|whoami|env\s+ls)\b)|\b(netlify|firebase|fly|flyctl|wrangler)\s+(deploy|publish)\b|\bterraform\s+(apply|destroy)\b|\bkubectl\s+(apply|delete|create)\b|\bamplify(gen\d*)?\s+(deploy|publish|push)\b/i, "despliega en un servidor"],
   ["remoto", /\bsupabase\b[^|;&]*(\bdb\s+push\b|\bfunctions\s+deploy\b|\bsecrets\s+set\b|--linked\b|--db-url\b|\blink\b)|\baws\s+\S+\s+(create|delete|put|update|deploy|run|start|terminate)\S*/i, "escribe en un servicio remoto"],
   ["descarga", /\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^|]*\|\s*(sh|bash|iex|pwsh|powershell|python)\b/i, "ejecuta código descargado de internet"],
-  ["irreversible", /\b(format|diskpart|bcdedit)\b|\bshutdown\b|\brm\s+-[a-z]*r[a-z]*\s+(\/|~|\$HOME|C:[\\/]?)(\s|$)/i, "hace algo en el sistema que no tiene vuelta atrás"],
+  // Solo como orden (al principio o tras ; && | ( ), no dentro de código: «.format(» o «shutdown()» en un script no lo son.
+  ["irreversible", /(^|[;&|(]\s*|\n\s*)(format(\.com)?\s+[a-z]:|diskpart|bcdedit|shutdown(\.exe)?\s+[/-])|\brm\s+-[a-z]*r[a-z]*\s+(\/|~|\$HOME|C:[\\/]?)(\s|$)/i, "hace algo en el sistema que no tiene vuelta atrás"],
 ];
 
 /** Solo en «Solo lo importante»: cambian el PC o deshacen trabajo. */
@@ -58,6 +59,9 @@ const SECRET =
 
 const slash = (p: string) => p.replace(/\\/g, "/").toLowerCase();
 
+const HARMLESS_REDIRECT = /\d?>>?\s*(\/dev\/null|\$null|nul)(?=\s|$|[;|&)])|\d?>&\d/gi;
+const NULL_DEVICE = /^(\/dev\/null|\$null|nul)$/i;
+
 /** En modo plan los comandos solo pueden mirar: sin los intérpretes ni lo que arranca programas. */
 const PLAN_COMMANDS = new Set([...READ_ONLY].filter((v) => !["node", "python", "python3", "docker", "supabase", "start-process", "start", "invoke-item"].includes(v)));
 const PLAN_TOOLS = new Set(["Read", "Glob", "Grep", "LS", "TodoWrite", "ToolSearch", "Skill", "Task", "Agent", "WebFetch", "WebSearch", "mcp__excubia__problema_avisar"]);
@@ -71,7 +75,7 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
   if (PLAN_TOOLS.has(toolName)) return true;
   if (toolName !== "Bash" && toolName !== "PowerShell") return false;
   // Quitadas las redirecciones inocuas, cualquier «>» escribe un archivo.
-  const command = String(input.command ?? "").replace(/\d?>\s*(\/dev\/null|\$null|nul)\b|\d?>&\d/gi, "");
+  const command = String(input.command ?? "").replace(HARMLESS_REDIRECT, "");
   if (/>/.test(command)) return false;
   for (const part of command.replace(/\$\(|`/g, ";").split(/&&|\|\||;|\n|\|/)) {
     const ws = words(part.trim());
@@ -183,10 +187,17 @@ export function commandPaths(command: string, folder: string, tempDirs: string[]
       if (p) all.push(p);
       continue;
     }
-    const readOnly = READ_ONLY.has(verb) && !(verb === "git" && GIT_WRITES.test(ws[1] ?? "")) && !/(^|\s)\d?>>?\s*\S/.test(part);
+    // Mandar la salida a la nada (2>/dev/null, 2>&1, >$null) no escribe ningún archivo.
+    const realRedirect = /(^|\s)\d?>>?\s*\S/.test(part.replace(HARMLESS_REDIRECT, ""));
+    const readOnly = READ_ONLY.has(verb) && !(verb === "git" && GIT_WRITES.test(ws[1] ?? "")) && !realRedirect;
     // Tras un `cd` fuera, un comando que no solo lee escribe ahí aunque no nombre ninguna ruta (git clone, npm init…).
     if (!readOnly && !isInside(folder, cwd) && !inTemp(cwd)) writesOutside.push(cwd);
     for (let i = 1; i < ws.length; i++) {
+      if (/^\d?>>?&?\d?$/.test(ws[i]) && NULL_DEVICE.test(ws[i + 1] ?? "")) {
+        i++;
+        continue;
+      }
+      if (NULL_DEVICE.test(ws[i].replace(/^\d?>>?/, ""))) continue;
       const p = pathOf(ws[i], cwd);
       if (!p) continue;
       all.push(p);

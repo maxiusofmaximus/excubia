@@ -166,6 +166,8 @@ Session reduce(Session s, Map<String, dynamic> e) {
       // Una regla «Nunca» de la carpeta lo rechazó sin preguntar.
       return s.copy(thread: [...s.thread, ToolEntry('Bloqueado', '${_s(e, 'reason')} (${_s(e, 'summary')})')]);
     case 'approval_request':
+      // Puede llegar dos veces (en directo y al cargar el historial): una tarjeta por id.
+      if (s.approvals.any((x) => x.id == e['id'])) return s;
       return s.copy(status: Status.blocked, approvals: [
         ...s.approvals,
         Approval(

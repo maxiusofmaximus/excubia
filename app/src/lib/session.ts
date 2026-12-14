@@ -98,7 +98,8 @@ export function reduce(s0: Session, e: AgentEvent): Session {
       return { ...s, thread: [...s.thread, { kind: "tool", name: e.name, summary: e.summary }] };
     case "approval_request": {
       const { type: _t, ...a } = e;
-      return { ...s, status: "blocked", approvals: [...s.approvals, a] };
+      // Puede llegar dos veces (en directo y al cargar el historial): una tarjeta por id.
+      return { ...s, status: "blocked", approvals: s.approvals.some((x) => x.id === a.id) ? s.approvals : [...s.approvals, a] };
     }
     case "approval_answered": {
       const approvals = s.approvals.filter((a) => a.id !== e.id);

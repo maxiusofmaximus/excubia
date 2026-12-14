@@ -23,10 +23,13 @@ const LINE = /^\s*(?:[-*]\s*)?\**DECISI[OÓ]N\**\s*:\s*\**\s*(.+)$/i;
 export type TaskState = "pendiente" | "en curso" | "para revisar" | "hecho";
 export interface Task {
   titulo: string;
-  estado: TaskState;
+  /** «quitar»: la tarea ya no forma parte del plan. */
+  estado: TaskState | "quitar";
+  /** El título que tenía, si se renombra. */
+  antes?: string;
 }
 const TASK = /^\s*(?:[-*]\s*)?\**TAREA\**\s*:\s*\**\s*(.+)$/i;
-const STATES: Record<string, TaskState> = { pendiente: "pendiente", "en curso": "en curso", "para revisar": "para revisar", revisar: "para revisar", hecho: "hecho", hecha: "hecho" };
+const STATES: Record<string, TaskState | "quitar"> = { quitar: "quitar", quitada: "quitar", descartada: "quitar", eliminar: "quitar", pendiente: "pendiente", "en curso": "en curso", "para revisar": "para revisar", revisar: "para revisar", hecho: "hecho", hecha: "hecho" };
 
 /** Separa las decisiones y las tareas del resto del texto. */
 export function extractDecisions(text: string): { text: string; decisions: Decision[]; tasks: Task[] } {
@@ -37,9 +40,11 @@ export function extractDecisions(text: string): { text: string; decisions: Decis
     const t = TASK.exec(line);
     if (t) {
       // Vale en los dos órdenes («título || estado» o «estado || título»): los modelos los mezclan.
-      let [titulo, estado] = t[1].split("||").map((s) => s.trim().replace(/\*\*$/, "").replace(/^\[(.+)\]$/, "$1"));
+      const parts = t[1].split("||").map((s) => s.trim().replace(/\*\*$/, "").replace(/^\[(.+)\]$/, "$1"));
+      const antes = parts.find((p) => /^antes\s*:/i.test(p))?.replace(/^antes\s*:\s*/i, "");
+      let [titulo, estado] = parts.filter((p) => !/^antes\s*:/i.test(p));
       if (STATES[(titulo ?? "").toLowerCase()] && !STATES[(estado ?? "").toLowerCase()] && estado) [titulo, estado] = [estado, titulo];
-      if (titulo && !STATES[titulo.toLowerCase()]) tasks.push({ titulo, estado: STATES[(estado ?? "").toLowerCase()] ?? "pendiente" });
+      if (titulo && !STATES[titulo.toLowerCase()]) tasks.push({ titulo, estado: STATES[(estado ?? "").toLowerCase()] ?? "pendiente", ...(antes ? { antes } : {}) });
       continue;
     }
     const m = LINE.exec(line);

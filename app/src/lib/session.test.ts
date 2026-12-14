@@ -108,3 +108,11 @@ describe("conversaciones y decisiones", () => {
     expect(s.ready).toBe(0);
   });
 });
+
+describe("tarjetas de permiso", () => {
+  it("una tarjeta que llega dos veces (en directo y con el historial) se ve una vez", () => {
+    const a = { type: "approval_request" as const, id: "a1", tool: "Carpeta", summary: "D:\\x", reason: "r", canAlways: false };
+    const s = reduce(reduce(initialSession, a), a);
+    expect(s.approvals).toHaveLength(1);
+  });
+});

@@ -16,8 +16,15 @@ export function ApprovalBubble({ approvals, onAnswer }: { approvals: Approval[];
       <div className="flex items-center gap-2 text-sm">
         <ShieldAlert className="size-4 shrink-0 text-state-blocked" />
         <button onClick={() => setOpen((o) => !o)} title="Ver el detalle" className="min-w-0 flex-1 truncate text-left">
-          <span className="font-semibold">{a.reason}</span>
-          {a.summary && <span className="ml-2 font-mono text-xs text-muted-foreground">{a.summary}</span>}
+          {a.tool === "Carpeta" ? (
+            // Lo que importa es qué carpeta; la explicación larga va en el detalle.
+            <span className="font-semibold">Alfred pide trabajar en «{a.summary.split(/[\\/]/).filter(Boolean).pop()}»</span>
+          ) : (
+            <>
+              <span className="font-semibold">{a.reason}</span>
+              {a.summary && <span className="ml-2 font-mono text-xs text-muted-foreground">{a.summary}</span>}
+            </>
+          )}
         </button>
         {approvals.length > 1 && <span className="font-mono text-xs text-muted-foreground">1 de {approvals.length}</span>}
         <Button size="sm" onClick={() => onAnswer(a.id, true)}>Permitir</Button>
@@ -26,6 +33,7 @@ export function ApprovalBubble({ approvals, onAnswer }: { approvals: Approval[];
       </div>
       {open && (
         <div className="mt-2 space-y-2 border-t pt-2">
+          {a.tool === "Carpeta" && <p className="text-sm">{a.reason}</p>}
           {a.context && <p className="border-l-2 border-[var(--accent)] pl-3 text-sm italic text-muted-foreground">Alfred: {a.context}</p>}
           <p className="font-mono text-xs text-muted-foreground">{a.tool}</p>
           {a.summary && <pre className="max-h-40 overflow-auto rounded-sm bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap">{a.summary}</pre>}

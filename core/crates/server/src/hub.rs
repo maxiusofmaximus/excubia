@@ -384,13 +384,25 @@ impl Hub {
                 Some("task") => {
                     let folder = cid.as_ref().and_then(|c| s.conversations.get(c)).map(|m| key(&m.folder));
                     let titulo = event.get("titulo").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
-                    let estado = event.get("estado").and_then(Value::as_str).filter(|e| TASK_STATES.contains(e)).unwrap_or("pendiente");
+                    let raw = event.get("estado").and_then(Value::as_str).unwrap_or_default();
+                    let estado = Some(raw).filter(|e| TASK_STATES.contains(e)).unwrap_or("pendiente");
+                    // «antes»: el título que tenía (renombrar sin dejar la vieja). «quitar»: ya no forma parte del plan.
+                    let before = event.get("antes").and_then(Value::as_str).map(str::trim).filter(|b| !b.is_empty()).map(str::to_owned);
                     if let Some(p) = folder.and_then(|f| s.projects.get_mut(&f)).filter(|_| !titulo.is_empty()) {
                         let tasks = p["tasks"].as_array_mut().expect("tasks es una lista");
-                        let entry = json!({ "titulo": titulo, "estado": estado, "conversationId": cid, "updated": now() });
-                        match tasks.iter_mut().find(|t| t["titulo"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(&titulo))) {
-                            Some(t) => *t = entry,
-                            None => tasks.push(entry),
+                        let same = |t: &Value, name: &str| t["titulo"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(name));
+                        if raw == "quitar" {
+                            tasks.retain(|t| !same(t, &titulo));
+                        } else {
+                            let entry = json!({ "titulo": titulo, "estado": estado, "conversationId": cid, "updated": now() });
+                            let at = tasks.iter().position(|t| same(t, &titulo)).or_else(|| before.as_deref().and_then(|b| tasks.iter().position(|t| same(t, b))));
+                            match at {
+                                Some(i) => tasks[i] = entry,
+                                None => tasks.push(entry),
+                            }
+                            if let Some(b) = before.as_deref().filter(|b| !b.eq_ignore_ascii_case(&titulo)) {
+                                tasks.retain(|t| !same(t, b));
+                            }
                         }
                         self.save_projects(&s);
                     }
@@ -486,6 +498,12 @@ impl Hub {
     /// Pedir algo al agente: en una conversación que ya existe, o en una nueva dentro de `folder`.
     /// Devuelve el id de la conversación. Varias conversaciones pueden trabajar a la vez.
     pub fn prompt(&self, text: &str, conversation: Option<&str>, folder: Option<&str>, origin: &str) -> Result<String, HubError> {
+        self.prompt_shown(text, None, conversation, folder, origin)
+    }
+
+    /// Como `prompt`, pero en la conversación se ve `shown` (corto, con las palabras de la persona) en vez de
+    /// las instrucciones completas que recibe Alfred.
+    fn prompt_shown(&self, text: &str, shown: Option<&str>, conversation: Option<&str>, folder: Option<&str>, origin: &str) -> Result<String, HubError> {
         // Las respuestas a decisiones que aún no le llegaron viajan delante de lo que escribas.
         let text = &match conversation {
             Some(c) => with_answers(&unsent_answers(&self.history(c).unwrap_or_default()), text),
@@ -517,7 +535,7 @@ impl Hub {
             s.running.insert(id.clone());
             (s.sessions.get(&id).cloned(), s.model.clone(), s.mode.clone(), s.engine.clone(), s.projects.get(&key(&folder)).cloned(), s.decided.get(&key(&folder)).cloned().unwrap_or_default())
         };
-        self.publish(json!({ "type": "user", "text": text, "origin": origin, "folder": folder, "conversationId": id }));
+        self.publish(json!({ "type": "user", "text": shown.unwrap_or(text), "origin": origin, "folder": folder, "conversationId": id }));
         let mut msg = json!({ "type": "prompt", "text": text, "folder": folder, "conversationId": id });
         if let Some(sid) = session_id {
             msg["sessionId"] = json!(sid);
@@ -726,8 +744,9 @@ impl Hub {
             self.save_projects(&s);
         }
         let _ = self.events.send(json!({ "type": "project", "folder": folder, "goal": goal }));
-        self.prompt(
+        self.prompt_shown(
             &format!("Convertí esto en un proyecto. El objetivo, con mis palabras: «{goal}». Empezamos en modo plan: propón el tablero con las tareas para llegar a él (líneas TAREA, todas «pendiente» salvo lo que ya esté hecho) y pregunta juntas, con líneas DECISIÓN, las cosas que haya que definir antes de empezar. Dime en dos o tres frases cómo lo ves."),
+            Some(&format!("Convertí esto en un proyecto. Objetivo: «{goal}»")),
             Some(conversation),
             None,
             origin,
@@ -1048,9 +1067,20 @@ mod tests {
         assert_eq!(sent["project"]["goal"], "Quiero una tienda para vender mis cuadros");
         assert_eq!(sent["project"]["plan"], true, "un proyecto nuevo empieza en modo plan");
         assert!(sent["text"].as_str().unwrap().contains("modo plan"));
+        // En la conversación se ve corto, con tus palabras; las instrucciones completas son para Alfred.
+        let shown = hub.history(&cid).unwrap().into_iter().rev().find(|e| e["type"] == "user").unwrap();
+        assert_eq!(shown["text"], "Convertí esto en un proyecto. Objetivo: «Quiero una tienda para vender mis cuadros»");
         hub.publish(json!({ "type": "task", "titulo": "Catálogo", "estado": "pendiente", "conversationId": cid }));
         hub.publish(json!({ "type": "task", "titulo": "Pagos", "estado": "pendiente", "conversationId": cid }));
         hub.publish(json!({ "type": "task", "titulo": "catálogo", "estado": "hecho", "conversationId": cid }));
+        // Renombrar sin dejar la vieja, y quitar lo que ya no está en el plan.
+        hub.publish(json!({ "type": "task", "titulo": "Envíos", "estado": "pendiente", "conversationId": cid }));
+        hub.publish(json!({ "type": "task", "titulo": "Envíos a toda Colombia", "estado": "pendiente", "antes": "envíos", "conversationId": cid }));
+        hub.publish(json!({ "type": "task", "titulo": "Blog", "estado": "pendiente", "conversationId": cid }));
+        hub.publish(json!({ "type": "task", "titulo": "blog", "estado": "quitar", "conversationId": cid }));
+        let titles: Vec<String> = hub.projects()[0]["tasks"].as_array().unwrap().iter().map(|t| t["titulo"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(titles, ["catálogo", "Pagos", "Envíos a toda Colombia"]);
+        hub.publish(json!({ "type": "task", "titulo": "Envíos a toda Colombia", "estado": "quitar", "conversationId": cid }));
         hub.publish(json!({ "type": "decision", "id": "d1", "pregunta": "¿Stripe o PayPal?", "opciones": [], "conversationId": cid }));
         assert_eq!(hub.conversations()[0]["approvals"], 0);
         hub.publish(json!({ "type": "approval_request", "id": "a9", "tool": "Bash", "conversationId": cid }));
