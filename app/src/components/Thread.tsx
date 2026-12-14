@@ -2,6 +2,30 @@ import type { Status, ThreadEntry } from "@/lib/session";
 import { Md } from "@/components/Markdown";
 import { AlfredFace } from "@/components/Alfred";
 
+type VerdictEntry = Extract<ThreadEntry, { kind: "verdict" }>;
+const LOOK: Record<VerdictEntry["veredicto"], { icon: string; label: string; border: string }> = {
+  bien: { icon: "✓", label: "Bien", border: "border-[var(--state-done,#4ade80)]" },
+  revisar: { icon: "!", label: "Revisar", border: "border-state-blocked" },
+  mal: { icon: "✕", label: "Mal", border: "border-destructive" },
+};
+
+// La segunda opinión de otro motor sobre el turno. Si ve algo, un botón se lo pide a Alfred.
+function Verdict({ v, onFix }: { v: VerdictEntry; onFix?: (text: string) => void }) {
+  const look = LOOK[v.veredicto];
+  return (
+    <div className={`msg-new ml-[52px] border-l-4 ${v.error ? "border-muted" : look.border} bg-card px-4 py-3 text-sm`}>
+      <p className="mb-1 font-mono text-xs text-muted-foreground">
+        Juez · {v.juez}{v.error ? "" : <> · <span className="font-semibold text-foreground">{look.icon} {look.label}</span></>}
+      </p>
+      <Md text={v.resumen} />
+      {!v.error && v.veredicto !== "bien" && onFix && (
+        <button onClick={() => onFix(`El juez (${v.juez}) revisó tu último trabajo y dice:\n\n«${v.resumen}»\n\nCompruébalo. Si tiene razón, arréglalo; si no, explícame por qué.`)}
+          className="mt-2 border px-3 py-1 text-xs font-semibold hover:bg-muted">Pedir a Alfred que lo arregle</button>
+      )}
+    </div>
+  );
+}
+
 type ToolEntry = Extract<ThreadEntry, { kind: "tool" }>;
 
 // Herramientas internas del motor que no dicen nada a la persona.
@@ -38,7 +62,7 @@ function ToolLine({ t }: { t: ToolEntry }) {
 }
 
 // Burbujas Comic para lo que se dice; lo que hace va en una línea sobria que se despliega.
-export function Thread({ entries, status, onOpenFile }: { entries: ThreadEntry[]; status: Status; onOpenFile?: (path: string) => void }) {
+export function Thread({ entries, status, onOpenFile, onFix, judging }: { entries: ThreadEntry[]; status: Status; onOpenFile?: (path: string) => void; onFix?: (text: string) => void; judging?: string }) {
   // Las herramientas seguidas se juntan en un grupo; lo bloqueado se ve siempre aparte.
   const items: Array<{ i: number; e: ThreadEntry } | { i: number; tools: ToolEntry[] }> = [];
   entries.forEach((e, i) => {
@@ -67,6 +91,7 @@ export function Thread({ entries, status, onOpenFile }: { entries: ThreadEntry[]
         }
         const { e, i } = it;
         if (e.kind === "tool") return <div key={i} className="msg-new ml-[52px]"><ToolLine t={e} /></div>;
+        if (e.kind === "verdict") return <Verdict key={i} v={e} onFix={n === items.length - 1 ? onFix : undefined} />;
         if (e.kind === "user") {
           firstOfRun = true;
           return (
@@ -89,6 +114,7 @@ export function Thread({ entries, status, onOpenFile }: { entries: ThreadEntry[]
           </div>
         );
       })}
+      {judging && <p className="ml-[52px] animate-pulse font-mono text-xs text-muted-foreground">El juez ({judging}) está revisando el trabajo…</p>}
     </div>
   );
 }

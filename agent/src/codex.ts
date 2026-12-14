@@ -108,6 +108,11 @@ export class CodexEngine {
     send({ type: "models", engine: "chatgpt", options: data.filter((d) => !d.hidden).map((d) => ({ value: d.model ?? d.id, name: d.displayName ?? d.model })) });
   }
 
+  /** Olvidar el hilo de una clave (el juez empieza limpio cada vez). */
+  forget(key: string): void {
+    this.threads.delete(key);
+  }
+
   async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
     const { send, gate } = opts;
     await this.start();

@@ -43,7 +43,7 @@ export function withProject(text: string, p?: ProjectContext, decided: DecidedCo
 }
 
 export type Inbound =
-  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext; decisions?: DecidedContext[]; profile?: Record<string, string> }
+  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext; decisions?: DecidedContext[]; profile?: Record<string, string>; judge?: "auto" | "no" }
   | { type: "approval"; id: string; allow: boolean; always?: boolean }
   | { type: "stop"; conversationId?: string }
   | { type: "list_grants" }
@@ -67,7 +67,9 @@ export type Outbound =
   | { type: "problem"; que: string; porque: string }
   | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number }
   | { type: "engine_error"; error: EngineError }
-  | { type: "check"; command: string; ok: boolean; output: string };
+  | { type: "check"; command: string; ok: boolean; output: string }
+  | { type: "verdict_pending"; juez: string }
+  | { type: "verdict"; juez: string; veredicto: "bien" | "revisar" | "mal"; resumen: string; error?: boolean };
 
 /** Cada evento de una conversación lleva su identificador: varias pueden trabajar a la vez. */
 export function send(msg: Outbound & { conversationId?: string }): void {

@@ -1,0 +1,42 @@
+// El juez: al terminar un turno que cambió algo, un motor de OTRA familia revisa el trabajo en solo lectura
+// (lo pedido, la respuesta de Alfred, las pruebas y los cambios reales) y da un veredicto corto.
+// Es la base del copiloto: una segunda opinión que no se deja llevar por lo que Alfred dice de sí mismo.
+
+export type Veredicto = "bien" | "revisar" | "mal";
+export interface Verdict {
+  veredicto: Veredicto;
+  resumen: string;
+}
+
+/** Qué motor juzga: siempre de otra familia que el que trabajó. */
+export function judgeEngine(worker: string | undefined): "chatgpt" | "claude" {
+  return worker === "chatgpt" ? "claude" : "chatgpt";
+}
+
+export function judgePrompt(o: { request: string; reply: string; check?: { command: string; ok: boolean; output: string } }): string {
+  const check = o.check ? `Las pruebas del proyecto (${o.check.command}) ${o.check.ok ? "pasan" : "FALLAN"}:\n${o.check.output.slice(-1500)}` : "El proyecto no tiene pruebas que Excubia sepa ejecutar.";
+  return [
+    "Eres el juez de Excubia. Otro agente (Alfred) acaba de trabajar en esta carpeta. Revisa su trabajo con ojo crítico y en SOLO LECTURA: no cambies nada.",
+    "Mira los cambios reales (git status y git diff si es un repositorio; si no, los archivos recientes), compáralos con lo que pidió la persona y comprueba que lo que Alfred dice es verdad.",
+    "",
+    `Lo que pidió la persona:\n«${o.request.slice(0, 3000)}»`,
+    "",
+    `Lo que respondió Alfred:\n«${o.reply.slice(0, 3000)}»`,
+    "",
+    check,
+    "",
+    "Responde en español, así y nada más:",
+    "VEREDICTO: bien | revisar | mal",
+    "Después, como mucho 4 frases: qué está bien, qué falta o está mal (con el archivo), y si algo de lo que dice Alfred no es cierto.",
+    "«bien» = hace lo pedido y funciona; «revisar» = funciona pero falta algo o hay un riesgo; «mal» = no hace lo pedido, rompe algo o Alfred afirma algo falso.",
+  ].join("\n");
+}
+
+const LINE = /VEREDICTO\s*:\s*\**\s*(bien|revisar|mal)\b/i;
+
+/** Saca el veredicto del texto del juez. Si no lo da, cuenta como «revisar» (mejor mirar que fiarse). */
+export function parseVerdict(text: string): Verdict {
+  const m = LINE.exec(text);
+  const resumen = text.replace(/^.*VEREDICTO\s*:.*$/im, "").trim();
+  return { veredicto: m ? (m[1].toLowerCase() as Veredicto) : "revisar", resumen: resumen || text.trim() };
+}

@@ -18,6 +18,7 @@ pub struct AgentState {
     last_folder: OnceLock<PathBuf>,
     model_file: OnceLock<PathBuf>,
     mode_file: OnceLock<PathBuf>,
+    judge_file: OnceLock<PathBuf>,
     engine_file: OnceLock<PathBuf>,
     movil_dir: OnceLock<PathBuf>,
     starting: tokio::sync::Mutex<()>,
@@ -119,6 +120,9 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let mode_file = data_dir.join("permisos.txt");
     hub.set_mode(std::fs::read_to_string(&mode_file).ok().as_deref().map(str::trim));
     let _ = state.mode_file.set(mode_file);
+    let judge_file = data_dir.join("juez.txt");
+    hub.set_judge(std::fs::read_to_string(&judge_file).ok().as_deref().map(str::trim));
+    let _ = state.judge_file.set(judge_file);
     let engine_file = data_dir.join("motor-elegido.txt");
     hub.set_engine(std::fs::read_to_string(&engine_file).ok().as_deref().map(str::trim));
     let _ = state.engine_file.set(engine_file);
@@ -234,6 +238,20 @@ pub fn agent_model(state: State<'_, AgentState>, model: Option<String>) -> Resul
         }
     }
     Ok(hub.model().unwrap_or_else(|| "sonnet".to_owned()))
+}
+
+/// El juez: `auto` (otro motor revisa cada turno que cambia algo) o `no`. Se guarda.
+#[tauri::command]
+pub fn agent_judge(state: State<'_, AgentState>, judge: Option<String>) -> Result<String, String> {
+    let hub = hub(&state)?;
+    if let Some(j) = judge {
+        let j = if j == "no" { "no" } else { "auto" };
+        hub.set_judge(Some(j));
+        if let Some(path) = state.judge_file.get() {
+            let _ = std::fs::write(path, j);
+        }
+    }
+    Ok(hub.judge())
 }
 
 /// Modo de permisos de Alfred: `importante` (pregunta solo lo importante, predeterminado) o `libre`

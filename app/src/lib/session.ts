@@ -28,6 +28,8 @@ export type AgentEvent =
   | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number }
   | { type: "engine_error"; error: EngineError }
   | { type: "check"; command: string; ok: boolean; output: string }
+  | { type: "verdict_pending"; juez: string }
+  | { type: "verdict"; juez: string; veredicto: "bien" | "revisar" | "mal"; resumen: string; error?: boolean }
   | { type: "grants"; grants: Grant[] }
   | { type: "denied"; tool: string; summary: string; reason: string }
   | ({ type: "models" } & EngineModels);
@@ -35,7 +37,8 @@ export type AgentEvent =
 export type ThreadEntry =
   | { kind: "user"; text: string }
   | { kind: "agent"; text: string }
-  | { kind: "tool"; name: string; summary: string };
+  | { kind: "tool"; name: string; summary: string }
+  | { kind: "verdict"; juez: string; veredicto: "bien" | "revisar" | "mal"; resumen: string; error?: boolean };
 
 export type Status = "idle" | "working" | "blocked" | "done" | "failed";
 
@@ -55,6 +58,8 @@ export interface Session {
   downloadPercent?: number;
   /** Decisiones del proyecto que esperan a la persona. */
   decisions: Decision[];
+  /** El juez está revisando el último turno (nombre del motor que juzga). */
+  judging?: string;
   /** Respuestas guardadas que Alfred aún no recibió (le llegan juntas). */
   ready: number;
   /** Sube cuando algo pudo cambiar la lista de proyectos (para refrescarla). */
@@ -116,6 +121,12 @@ export function reduce(s0: Session, e: AgentEvent): Session {
       return { ...s, downloadPercent: e.percent < 100 ? e.percent : undefined };
     case "context":
       return { ...s, folder: e.folder ?? s.folder };
+    case "verdict_pending":
+      return { ...s, judging: e.juez };
+    case "verdict": {
+      const { type: _t, ...v } = e;
+      return { ...s, judging: undefined, thread: [...s.thread, { kind: "verdict", ...v }] };
+    }
     case "check": {
       const { type: _t, ...check } = e;
       return { ...s, check };

@@ -116,3 +116,13 @@ describe("tarjetas de permiso", () => {
     expect(s.approvals).toHaveLength(1);
   });
 });
+
+describe("el juez", () => {
+  it("mientras revisa se sabe, y su veredicto queda en el hilo", () => {
+    let s = reduce(initialSession, { type: "verdict_pending", juez: "ChatGPT" });
+    expect(s.judging).toBe("ChatGPT");
+    s = reduce(s, { type: "verdict", juez: "ChatGPT", veredicto: "revisar", resumen: "Falta la prueba de 0." });
+    expect(s.judging).toBeUndefined();
+    expect(s.thread[s.thread.length - 1]).toMatchObject({ kind: "verdict", veredicto: "revisar" });
+  });
+});

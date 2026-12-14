@@ -58,6 +58,8 @@ struct State {
     mode: Option<String>,
     /// Motor: `claude` (predeterminado), `opencode`, `antigravity` o `chatgpt`.
     engine: Option<String>,
+    /// El juez (otro motor revisa cada turno que cambia algo): `auto` (predeterminado) o `no`.
+    judge: Option<String>,
     /// Proyectos por carpeta (clave normalizada): `{folder, goal, created, tasks: [{titulo, estado, conversationId, updated}]}`.
     projects: HashMap<String, Value>,
     /// Decisiones vigentes por carpeta (clave normalizada): `[{pregunta, respuesta, fecha, conversationId}]`.
@@ -79,7 +81,7 @@ pub struct Hub {
 
 /// Eventos que no forman parte de ninguna conversación guardada.
 fn is_noise(kind: Option<&str>) -> bool {
-    matches!(kind, Some("ready") | Some("grants") | Some("device_paired") | Some("models") | Some("conversation") | Some("context") | Some("project"))
+    matches!(kind, Some("ready") | Some("grants") | Some("device_paired") | Some("models") | Some("conversation") | Some("context") | Some("project") | Some("verdict_pending"))
 }
 
 fn kind(e: &Value) -> Option<&str> {
@@ -490,6 +492,15 @@ impl Hub {
         self.lock().mode.clone().unwrap_or_else(|| "importante".to_owned())
     }
 
+    /// El juez para los próximos turnos: `auto` o `no`.
+    pub fn set_judge(&self, judge: Option<&str>) {
+        self.lock().judge = judge.filter(|j| *j == "auto" || *j == "no").map(str::to_owned);
+    }
+
+    pub fn judge(&self) -> String {
+        self.lock().judge.clone().unwrap_or_else(|| "auto".to_owned())
+    }
+
     /// Motor para los próximos mensajes: `claude`, `opencode`, `antigravity` o `chatgpt`.
     pub fn set_engine(&self, engine: Option<&str>) {
         self.lock().engine = engine.filter(|e| matches!(*e, "claude" | "opencode" | "antigravity" | "chatgpt")).map(str::to_owned);
@@ -578,6 +589,7 @@ impl Hub {
         if let Some(e) = engine {
             msg["engine"] = json!(e);
         }
+        msg["judge"] = json!(self.judge());
         if let Some(p) = project {
             // Alfred trabaja sabiendo el objetivo (con las palabras de la persona) y el tablero.
             msg["project"] = json!({ "goal": p["goal"], "tasks": p["tasks"], "plan": p["plan"] == true });

@@ -185,7 +185,8 @@ export default function App() {
                 {empty ? (
                   <EmptyState folder={folder} grants={session.grants} onPick={() => void choose()} onUseFolder={setFolder} onSuggest={setText} />
                 ) : (
-                  <Thread entries={session.thread} status={session.status} onOpenFile={setViewing} />
+                  <Thread entries={session.thread} status={session.status} onOpenFile={setViewing} judging={session.judging}
+                    onFix={busy ? undefined : (t) => { if (folder) void prompt(t, folder); }} />
                 )}
                 {session.downloadPercent !== undefined && (
                   <div className="border bg-card px-4 py-3 text-sm">

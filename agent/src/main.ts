@@ -14,6 +14,7 @@ import { simulate } from "./simulated.ts";
 import { AcpEngine, OPENCODE, antigravitySpec, type AcpSpec, type Gate } from "./acp.ts";
 import { CodexEngine } from "./codex.ts";
 import { extractDecisions } from "./decisions.ts";
+import { judgeEngine, judgePrompt, parseVerdict } from "./judge.ts";
 
 /** Manda texto de Alfred; las líneas DECISIÓN salen como decisiones pendientes del proyecto. */
 type Emit = (o: Outbound) => void;
@@ -124,6 +125,14 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
   const before = workSnapshot(msg.folder);
   let mayHaveWritten = false;
   const changed = () => (before !== undefined ? workSnapshot(msg.folder) !== before : mayHaveWritten);
+  // El juez revisa después del turno, sin hacer esperar a la persona, si el turno cambió algo.
+  let lastCheck: { command: string; ok: boolean; output: string } | undefined;
+  let judged = false;
+  const maybeJudge = () => {
+    if (judged || ctl.signal.aborted || msg.judge === "no" || lastText === undefined || !changed()) return;
+    judged = true;
+    void runJudge(cid, msg.folder, msg.engine, msg.text, lastText, lastCheck, emit);
+  };
   const canUseTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
     if (msg.project?.plan && !planAllows(toolName, input)) {
       const reason = "Modo plan: hasta que apruebes el plan, Alfred solo lee y pregunta.";
@@ -185,8 +194,9 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
         signal: ctl.signal,
       });
       const check = changed() ? await runCheck(msg.folder) : undefined;
-      if (check) emit({ type: "check", ...check });
+      if (check) emit({ type: "check", ...(lastCheck = check) });
       emit(done ?? { type: "done" });
+      maybeJudge();
     } catch (err) {
       if (!ctl.signal.aborted) {
         const text = err instanceof Error ? err.message : String(err);
@@ -242,7 +252,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       } else if (m.type === "result") {
         if (m.subtype === "success") {
           const check = changed() ? await runCheck(msg.folder) : undefined;
-          if (check) emit({ type: "check", ...check });
+          if (check) emit({ type: "check", ...(lastCheck = check) });
         } else
           emit({ type: "engine_error", error: classifyEngineError({ text: m.errors?.join("\n") ?? m.subtype }) });
         emit({
@@ -259,6 +269,51 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       emit({ type: "engine_error", error: classifyEngineError({ text: err instanceof Error ? err.message : String(err) }) });
   } finally {
     runs.delete(cid);
+  }
+  maybeJudge();
+}
+
+/** El juez: otro motor revisa el turno en solo lectura y deja su veredicto en la conversación. */
+async function runJudge(cid: string, folder: string, worker: string | undefined, request: string, reply: string, check: { command: string; ok: boolean; output: string } | undefined, emit: Emit): Promise<void> {
+  const juez = judgeEngine(worker);
+  const name = juez === "chatgpt" ? "ChatGPT" : "Claude";
+  emit({ type: "verdict_pending", juez: name });
+  const prompt = judgePrompt({ request, reply, check });
+  let text = "";
+  try {
+    if (juez === "chatgpt") {
+      const engine = (codex ??= new CodexEngine());
+      const key = `juez:${cid}`;
+      engine.forget(key); // cada juicio empieza limpio: no arrastra lo que pensó la vez anterior
+      await engine.prompt({
+        key, text: prompt, folder, signal: new AbortController().signal,
+        send: (o) => { if (o.type === "text") text += (text ? "\n" : "") + o.text; },
+        gate: async ({ tool, input }) => (planAllows(tool, input) ? "allow" : "deny"),
+      });
+      engine.forget(key);
+    } else {
+      const readOnly = async (tool: string, input: Record<string, unknown>): Promise<PermissionResult> =>
+        planAllows(tool, input) ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "El juez solo lee." };
+      for await (const m of query({
+        prompt,
+        options: {
+          cwd: folder,
+          canUseTool: readOnly,
+          hooks: { PreToolUse: [{ hooks: [async (i) => { const pre = i as PreToolUseHookInput; const r = await readOnly(pre.tool_name, (pre.tool_input ?? {}) as Record<string, unknown>); return { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: r.behavior === "allow" ? ("allow" as const) : ("deny" as const) } }; }] }] },
+          settingSources: [],
+          maxTurns: 15,
+          model: "sonnet",
+          ...(process.env.EXCUBIA_CLAUDE_EXE ? { pathToClaudeCodeExecutable: process.env.EXCUBIA_CLAUDE_EXE, settingsDelivery: "initialize" as const } : {}),
+        },
+      })) {
+        if (m.type === "result" && m.subtype === "success") text = m.result;
+      }
+    }
+    emit({ type: "verdict", juez: name, ...parseVerdict(text) });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    const missing = /no se pudo arrancar|ENOENT|not recognized|no se reconoce/i.test(detail);
+    emit({ type: "verdict", juez: name, veredicto: "revisar", resumen: missing ? `El juez (${name}) no está disponible. ${INSTALL_HELP.chatgpt}` : `El juez no pudo revisar: ${detail.slice(0, 300)}`, error: true });
   }
 }
 
