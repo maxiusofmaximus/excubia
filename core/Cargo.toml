@@ -5,7 +5,8 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "LicenseRef-Proprietary"
+publish = false
 
 # Copiado de excubia-old/core: solo lo que usan los crates del emparejado.
 [workspace.dependencies]

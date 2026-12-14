@@ -3,6 +3,7 @@ name = "excubia-pake"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 description = "SPAKE2 pairing core with key confirmation bound to the TLS channel (PAIRING-F2A); no network, no host dependencies"
 
 [dependencies]

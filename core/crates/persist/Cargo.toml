@@ -3,6 +3,7 @@ name = "excubia-persist"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 description = "Atomic file persistence, one implementation for the whole Excubia core"
 
 [dependencies]

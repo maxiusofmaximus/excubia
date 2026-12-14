@@ -3,6 +3,7 @@ name = "excubia-auth"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 description = "Pairing, request authentication and authorization for Excubia core (contracts: pairing.md, auth.md, errors.md)"
 
 [dependencies]

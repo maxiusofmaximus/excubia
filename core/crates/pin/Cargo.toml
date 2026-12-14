@@ -3,6 +3,7 @@ name = "excubia-pin"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 description = "Host TLS identity, SPKI pinning verifier and pairing link for Excubia clients and host (CORE11)"
 
 [dependencies]

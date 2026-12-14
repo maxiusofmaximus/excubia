@@ -4,6 +4,7 @@ description = "Servidor del móvil dentro de la app de escritorio: TLS fijado, e
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [dependencies]
 axum = { version = "0.8", features = ["macros"] }
