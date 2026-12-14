@@ -429,6 +429,18 @@ pub fn conversation_archive(state: State<'_, AgentState>, conversation_id: Strin
     hub(&state)?.archive(&conversation_id).map_err(|e| e.to_string())
 }
 
+/// Traer a la carpeta lo que Alfred hizo en su copia separada. `false`: chocaba; Alfred lo resuelve en su copia.
+#[tauri::command]
+pub fn conversation_bring_copy(state: State<'_, AgentState>, conversation_id: String) -> Result<bool, String> {
+    hub(&state)?.bring_copy(&conversation_id, "escritorio").map_err(|e| e.to_string())
+}
+
+/// Si la carpeta es un repositorio git (entonces dos conversaciones a la vez trabajan en copias separadas).
+#[tauri::command]
+pub fn folder_is_git(folder: String) -> bool {
+    excubia_server::worktree::repo_root(Path::new(&folder)).is_some()
+}
+
 /// Retirar lo que espera en cola sin mandárselo a Alfred.
 #[tauri::command]
 pub fn conversation_queue_clear(state: State<'_, AgentState>, conversation_id: String) -> Result<(), String> {
@@ -475,6 +487,13 @@ fn is_secret(path: &Path) -> bool {
 }
 
 /// Un archivo de un proyecto para verlo dentro de Excubia (los que nombran Alfred o sus decisiones).
+/// Lo que se puede abrir: las carpetas concedidas y, si la tiene, la copia separada de la conversación
+/// (sale de una carpeta concedida). Rutas canónicas.
+fn allowed_roots(hub: &Hub, conversation_id: Option<&str>) -> Vec<PathBuf> {
+    let copy = conversation_id.and_then(|c| hub.conversation_copy(c)).map(|(path, _)| path);
+    hub.granted_folders().into_iter().chain(copy).filter_map(|g| std::fs::canonicalize(g).ok()).collect()
+}
+
 /// Ruta relativa al proyecto que se mira, o absoluta; solo dentro de carpetas concedidas, nunca claves.
 #[tauri::command]
 pub fn project_file_read(state: State<'_, AgentState>, path: String, conversation_id: Option<String>) -> Result<Value, String> {
@@ -483,11 +502,13 @@ pub fn project_file_read(state: State<'_, AgentState>, path: String, conversatio
     let full = if wanted.is_absolute() {
         wanted
     } else {
-        let base = conversation_id.as_deref().and_then(|c| hub.conversation_folder(c)).ok_or("No hay ninguna conversación abierta.")?;
+        // Si trabaja en una copia separada, las rutas relativas son de la copia.
+        let copy = conversation_id.as_deref().and_then(|c| hub.conversation_copy(c)).map(|(_, cwd)| cwd);
+        let base = copy.or_else(|| conversation_id.as_deref().and_then(|c| hub.conversation_folder(c))).ok_or("No hay ninguna conversación abierta.")?;
         PathBuf::from(base).join(wanted)
     };
     let full = std::fs::canonicalize(&full).map_err(|_| format!("No encuentro {}.", full.display()))?;
-    let inside = hub.granted_folders().iter().any(|g| std::fs::canonicalize(g).is_ok_and(|g| full.starts_with(g)));
+    let inside = allowed_roots(&hub, conversation_id.as_deref()).iter().any(|g| full.starts_with(g));
     if !inside {
         return Err("Solo se abren archivos de las carpetas concedidas.".to_owned());
     }
@@ -512,14 +533,14 @@ pub fn preview_url(state: State<'_, AgentState>, path: String, conversation_id: 
     let full = if wanted.is_absolute() {
         wanted
     } else {
-        let base = conversation_id.as_deref().and_then(|c| hub.conversation_folder(c)).ok_or("No hay ninguna conversación abierta.")?;
+        // Si trabaja en una copia separada, las rutas relativas son de la copia.
+        let copy = conversation_id.as_deref().and_then(|c| hub.conversation_copy(c)).map(|(_, cwd)| cwd);
+        let base = copy.or_else(|| conversation_id.as_deref().and_then(|c| hub.conversation_folder(c))).ok_or("No hay ninguna conversación abierta.")?;
         PathBuf::from(base).join(wanted)
     };
     let full = std::fs::canonicalize(&full).map_err(|_| format!("No encuentro {}.", full.display()))?;
-    let root = hub
-        .granted_folders()
+    let root = allowed_roots(&hub, conversation_id.as_deref())
         .into_iter()
-        .filter_map(|g| std::fs::canonicalize(g).ok())
         .filter(|g| full.starts_with(g))
         .max_by_key(|g| g.as_os_str().len())
         .ok_or("Solo hay vista previa de las carpetas concedidas.")?;

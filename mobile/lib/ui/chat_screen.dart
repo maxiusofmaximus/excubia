@@ -95,6 +95,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           padding: const EdgeInsets.only(left: 52, top: 8),
                           child: Text('${s.judging} está revisando el trabajo…', key: const Key('juzgando'), style: const TextStyle(fontSize: 12, color: Noche.muted)),
                         ),
+                      if (s.copyBranch != null) _copyBanner(s),
                       ..._nextDecision(s),
                       for (final a in s.approvals) _approval(a),
                       for (final p in s.problems) _note('A Alfred le falta algo: ${p.que}', p.porque, Noche.blocked),
@@ -164,6 +165,22 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
           ]),
         ),
+      );
+
+  /// Alfred trabaja en una copia separada: tu carpeta no cambia hasta que traes los cambios.
+  Widget _copyBanner(Session s) => Container(
+        margin: const EdgeInsets.only(top: 12),
+        padding: const EdgeInsets.all(12),
+        decoration: const BoxDecoration(color: Noche.surface, border: Border(left: BorderSide(color: Noche.accent, width: 4))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Alfred trabaja en una copia separada (rama ${s.copyBranch}) porque otra conversación estaba cambiando la misma carpeta. Tu carpeta no cambia hasta que traigas los cambios.',
+              style: const TextStyle(fontSize: 13)),
+          TextButton(
+            key: const Key('traer-copia'),
+            onPressed: _busy(s) ? null : () async => _toast(await c.bringCopy()),
+            child: const Text('Traer los cambios a tu carpeta'),
+          ),
+        ]),
       );
 
   /// Archivar: sale de la lista; su archivo se queda guardado en el PC.

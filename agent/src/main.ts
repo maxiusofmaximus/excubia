@@ -115,16 +115,20 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     emit({ type: "done" });
     return;
   }
+  // En una copia separada, los permisos son los de la carpeta de la persona (la copia sale de ella).
+  const root = msg.copy?.root ?? msg.folder;
+  if (msg.copy)
+    msg.text = `(Trabajas en una copia separada de ${root}, en la rama «${msg.copy.branch}», porque otra conversación está cambiando esa carpeta. Sale del último commit: si faltan dependencias, como node_modules, instálalas aquí. No hagas push ni cambies de rama; la persona traerá estos cambios a su carpeta cuando termines.)\n\n${msg.text}`;
   // Sin carpeta: la carpeta es de Excubia y no hace falta concederla.
   if (msg.general) mkdirSync(msg.folder, { recursive: true });
-  else if (!store.isGranted(msg.folder)) {
-    const [allow] = await ask(emit, "Carpeta", msg.folder, "El agente pide trabajar en esta carpeta. Podrá leer, editar y ejecutar comandos dentro de ella.", false);
+  else if (!store.isGranted(root)) {
+    const [allow] = await ask(emit, "Carpeta", root, "El agente pide trabajar en esta carpeta. Podrá leer, editar y ejecutar comandos dentro de ella.", false);
     if (!allow) {
       emit({ type: "done", result: "No se concedió la carpeta; no he hecho nada." });
       return;
     }
     try {
-      store.grant(msg.folder);
+      store.grant(root);
     } catch (err) {
       emit({ type: "engine_error", error: { kind: "motor", titulo: "No se pudo conceder la carpeta", queHacer: "Comprueba que la ruta existe y vuelve a intentarlo.", detalle: String(err) } });
       emit({ type: "done" });
@@ -153,16 +157,16 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       return { behavior: "deny", message: `${reason} No lo intentes por otro camino: deja el paso en el plan (TAREA) y sigue planificando.` };
     }
     if (!["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "TodoWrite"].includes(toolName)) mayHaveWritten = true;
-    const d = decide(toolName, input, msg.folder, { mode: msg.mode, never: store.never(msg.folder) });
+    const d = decide(toolName, input, msg.folder, { mode: msg.mode, never: store.never(root) });
     if (d.kind === "deny") {
       emit({ type: "denied", tool: toolName, summary: summarize(input), reason: d.reason });
       return { behavior: "deny", message: `${d.reason} No lo intentes por otro camino; dilo en tu respuesta.` };
     }
-    if (d.kind === "allow" || (d.rule && store.isAllowedAlways(msg.folder, d.rule))) return { behavior: "allow", updatedInput: input };
+    if (d.kind === "allow" || (d.rule && store.isAllowedAlways(root, d.rule))) return { behavior: "allow", updatedInput: input };
     const [allow, always] = await ask(emit, toolName, summarize(input), d.reason, d.rule !== undefined, lastText);
     if (!allow) return { behavior: "deny", message: "La persona lo rechazó." };
     if (always && d.rule) {
-      store.allowAlways(msg.folder, d.rule);
+      store.allowAlways(root, d.rule);
       sendGrants();
     }
     return { behavior: "allow", updatedInput: input };
@@ -189,7 +193,8 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     let done: Extract<Outbound, { type: "done" }> | undefined;
     try {
       await engine.prompt({
-        key: cid,
+        // La sesión del motor es de una carpeta: la copia tiene la suya.
+        key: msg.copy ? `${cid}:copia` : cid,
         text: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general),
         folder: msg.folder,
         // «sonnet»/«opus» son de Claude; el resto es un modelo que el propio motor listó.

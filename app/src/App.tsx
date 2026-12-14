@@ -80,7 +80,9 @@ export default function App() {
     // Dos conversaciones cambiando la misma carpeta a la vez pueden pisarse los archivos.
     const same = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
     const other = general && !conversationId ? undefined : conversations.find((c) => c.running && c.id !== conversationId && same(c.folder, folder));
-    if (other && !(await askYesNo(`Alfred ya está trabajando en esta carpeta en «${other.title}». Si las dos conversaciones cambian los mismos archivos, una puede pisar el trabajo de la otra.\n\n¿Enviar igualmente?`))) return;
+    // En un repositorio git no hace falta avisar: la segunda conversación trabaja en su propia copia.
+    const git = other ? await invoke<boolean>("folder_is_git", { folder }).catch(() => false) : false;
+    if (other && !git && !(await askYesNo(`Alfred ya está trabajando en esta carpeta en «${other.title}». Si las dos conversaciones cambian los mismos archivos, una puede pisar el trabajo de la otra.\n\n¿Enviar igualmente?`))) return;
     void prompt(text.trim(), general && !conversationId ? "" : folder);
     setText("");
   };
@@ -256,6 +258,22 @@ export default function App() {
                 {session.engineError && lastText && (
                   <Button onClick={retry}>Reintentar</Button>
                 )}
+                {session.copy && (
+                  // Trabaja en una copia separada: la carpeta de la persona no cambia hasta que trae los cambios.
+                  <div className="border-l-4 border-[var(--accent-text)] bg-card px-4 py-3 text-sm">
+                    <p>
+                      Alfred trabaja en <span className="font-semibold">una copia separada</span> (rama <span className="font-mono text-xs">{session.copy.branch}</span>) porque otra conversación estaba cambiando la misma carpeta. Tu carpeta no cambia hasta que traigas los cambios.
+                    </p>
+                    <button disabled={busy} title={busy ? "Espera a que Alfred termine" : "Junta la rama con la rama actual de tu carpeta. No hace push."}
+                      onClick={() => void invoke<boolean>("conversation_bring_copy", { conversationId })
+                        .then((merged) => { if (!merged) window.alert("Los cambios chocan con los de tu carpeta. No se tocó nada: Alfred los resuelve en su copia y luego vuelves a intentarlo."); })
+                        .catch((err) => window.alert(String(err)))}
+                      className="mt-2 border-2 border-foreground px-3 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-50">
+                      Traer los cambios a tu carpeta
+                    </button>
+                  </div>
+                )}
+                {session.copyBrought && <p className="px-1 text-xs text-muted-foreground">✓ Cambios traídos a tu carpeta; la copia se quitó.</p>}
                 {session.queued.length > 0 && (
                   // Lo escrito mientras Alfred trabaja: le llega todo junto cuando termine el turno.
                   <div className="ml-auto flex w-fit max-w-[80%] flex-col items-end gap-1">

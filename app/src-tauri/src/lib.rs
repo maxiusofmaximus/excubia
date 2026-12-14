@@ -81,6 +81,8 @@ pub fn run() {
             agent::conversation_archive,
             agent::agent_notify,
             agent::conversation_queue_clear,
+            agent::conversation_bring_copy,
+            agent::folder_is_git,
             agent::conversation_general,
             agent::preview_url,
             agent::profile,

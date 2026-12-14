@@ -18,6 +18,8 @@ export type AgentEvent =
   | { type: "user"; text: string; origin?: string; folder?: string }
   | { type: "queued"; text: string; origin?: string }
   | { type: "queue_cleared"; origin?: string }
+  | { type: "worktree"; branch: string; root: string; cwd: string; path: string }
+  | { type: "worktree_done"; merged?: boolean }
   | { type: "device_paired"; deviceId: string }
   | { type: "context"; folder?: string | null }
   | { type: "engine_download"; percent: number }
@@ -62,6 +64,10 @@ export interface Session {
   decisions: Decision[];
   /** El juez está revisando el último turno (nombre del motor que juzga). */
   judging?: string;
+  /** La copia separada en la que trabaja Alfred (otra conversación cambiaba la misma carpeta). */
+  copy?: { branch: string; root: string };
+  /** Los cambios de la copia acaban de llegar a la carpeta de la persona. */
+  copyBrought?: boolean;
   /** Lo escrito mientras Alfred trabajaba: le llega junto al terminar el turno. */
   queued: string[];
   /** Respuestas guardadas que Alfred aún no recibió (le llegan juntas). */
@@ -92,9 +98,13 @@ export function reduce(s0: Session, e: AgentEvent): Session {
       return { ...s, decisions: s.decisions.filter((d) => d.id !== e.id), ready: e.descartada ? s.ready : s.ready + 1 };
     case "user":
       // Un mensaje nuevo responde a lo que faltaba: los avisos anteriores ya no bloquean.
-      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], ready: 0, queued: [], thread: [...s.thread, { kind: "user", text: e.text }] };
+      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], ready: 0, queued: [], copyBrought: false, thread: [...s.thread, { kind: "user", text: e.text }] };
     case "queued":
       return { ...s, queued: [...s.queued, e.text] };
+    case "worktree":
+      return { ...s, copy: { branch: e.branch, root: e.root }, copyBrought: false };
+    case "worktree_done":
+      return { ...s, copy: undefined, copyBrought: e.merged === true };
     case "queue_cleared":
       return { ...s, queued: [] };
     case "session":

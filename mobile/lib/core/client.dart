@@ -252,6 +252,18 @@ class ExcubiaClient {
     if (a.status >= 300 && a.status != 409) throw ClientException('El PC respondió ${a.status}.');
   }
 
+  /// Traer a la carpeta lo que Alfred hizo en su copia separada. false: chocaba y Alfred lo resuelve.
+  Future<bool> bringCopy(String conversationId) async {
+    final a = await _post('/v1/conversations/${Uri.encodeComponent(conversationId)}/copy/bring', const <String, Object>{});
+    if (a.status == 409) {
+      final d = jsonDecode(a.body);
+      throw ClientException(d is Map && d['message'] is String ? d['message'] as String : 'Espera a que Alfred termine.');
+    }
+    if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
+    final d = jsonDecode(a.body);
+    return d is Map && d['merged'] == true;
+  }
+
   /// Archivar una conversación: sale de la lista; su archivo se guarda en el PC.
   Future<void> archive(String conversationId) async {
     final a = await _post('/v1/conversations/${Uri.encodeComponent(conversationId)}/archive', const <String, Object>{});

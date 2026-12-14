@@ -5,6 +5,7 @@
 
 pub mod hub;
 pub mod preview;
+pub mod worktree;
 mod pake_slot;
 mod tls;
 
@@ -122,6 +123,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/v1/conversations/{id}/archive", post(archive))
         .route("/v1/conversations/{id}/queue/clear", post(clear_queue))
         .route("/v1/conversations/{id}/costs", get(costs))
+        .route("/v1/conversations/{id}/copy/bring", post(bring_copy))
         .route("/v1/profile", get(profile).post(set_profile))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     Router::new()
@@ -381,6 +383,7 @@ fn hub_error(e: &HubError) -> Response {
         HubError::Busy => refuse(StatusCode::CONFLICT, "busy"),
         HubError::AgentGone => refuse(StatusCode::SERVICE_UNAVAILABLE, "agent_gone"),
         HubError::NoProject => refuse(StatusCode::NOT_FOUND, "no_project"),
+        HubError::Copy(m) => (StatusCode::CONFLICT, Json(json!({ "error": "copy", "message": m }))).into_response(),
     }
 }
 
@@ -484,6 +487,14 @@ async fn approve_plan(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<S
 async fn archive(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> Response {
     match state.hub.archive(&id) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => hub_error(&e),
+    }
+}
+
+/// Traer a la carpeta lo que Alfred hizo en su copia separada. `merged: false`: chocaba y Alfred lo resuelve.
+async fn bring_copy(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> Response {
+    match state.hub.bring_copy(&id, "movil") {
+        Ok(merged) => Json(json!({ "merged": merged })).into_response(),
         Err(e) => hub_error(&e),
     }
 }

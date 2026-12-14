@@ -139,3 +139,14 @@ describe("cola", () => {
     expect(s.queued).toEqual([]);
   });
 });
+
+describe("copia separada", () => {
+  it("se ve mientras existe y avisa al traer los cambios", () => {
+    let s = [{ type: "user", text: "carrito" }, { type: "worktree", branch: "excubia/carrito-1", root: "D:\\t", cwd: "x", path: "x" }].reduce((a, e) => reduce(a, e as AgentEvent), initialSession);
+    expect(s.copy?.branch).toBe("excubia/carrito-1");
+    s = reduce(s, { type: "worktree_done", merged: true });
+    expect(s.copy).toBeUndefined();
+    expect(s.copyBrought).toBe(true);
+    expect(reduce(s, { type: "user", text: "otra" }).copyBrought).toBe(false);
+  });
+});

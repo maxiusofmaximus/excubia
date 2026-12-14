@@ -159,6 +159,18 @@ class Conversation extends ChangeNotifier {
     }
   }
 
+  Future<String?> bringCopy() async {
+    final id = openId;
+    if (id == null) return null;
+    try {
+      return await client.bringCopy(id)
+          ? 'Cambios traídos a tu carpeta; la copia se quitó.'
+          : 'Chocan con los cambios de tu carpeta. No se tocó nada: Alfred los resuelve en su copia.';
+    } on Object catch (e) {
+      return e.toString();
+    }
+  }
+
   /// Archivar la conversación abierta y volver a la lista.
   Future<String?> archiveOpen() async {
     final id = openId;

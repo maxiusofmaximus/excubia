@@ -101,6 +101,7 @@ class Session {
     this.ready = 0,
     this.queued = const [],
     this.judging,
+    this.copyBranch,
   });
 
   final Status status;
@@ -126,6 +127,9 @@ class Session {
   /// El juez está revisando el último turno (nombre del motor que juzga).
   final String? judging;
 
+  /// La rama de la copia separada en la que trabaja Alfred (otra conversación cambiaba la carpeta).
+  final String? copyBranch;
+
   Session copy({
     Status? status,
     List<Entry>? thread,
@@ -142,6 +146,8 @@ class Session {
     List<String>? queued,
     String? judging,
     bool clearJudging = false,
+    String? copyBranch,
+    bool clearCopy = false,
   }) =>
       Session(
         status: status ?? this.status,
@@ -156,6 +162,7 @@ class Session {
         ready: ready ?? this.ready,
         queued: queued ?? this.queued,
         judging: clearJudging ? null : (judging ?? this.judging),
+        copyBranch: clearCopy ? null : (copyBranch ?? this.copyBranch),
       );
 }
 
@@ -169,6 +176,10 @@ Session reduce(Session s, Map<String, dynamic> e) {
       return s.copy(decisions: [...s.decisions, Decision.fromJson(e)]);
     case 'decision_answered':
       return s.copy(decisions: s.decisions.where((d) => d.id != e['id']).toList(), ready: e['descartada'] == true ? s.ready : s.ready + 1);
+    case 'worktree':
+      return s.copy(copyBranch: _s(e, 'branch'));
+    case 'worktree_done':
+      return s.copy(clearCopy: true);
     case 'verdict_pending':
       return s.copy(judging: _s(e, 'juez'));
     case 'verdict':

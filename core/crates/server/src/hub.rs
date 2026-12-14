@@ -13,6 +13,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc};
 
+use crate::worktree;
+
 const HISTORY_LIMIT: usize = 1000;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -29,6 +31,9 @@ pub enum HubError {
     Busy,
     #[error("esa carpeta no es un proyecto")]
     NoProject,
+    /// Algo con la copia separada (git) que la persona debe saber, ya explicado.
+    #[error("{0}")]
+    Copy(String),
 }
 
 /// Estados del tablero, en orden.
@@ -103,6 +108,91 @@ fn base(folder: &str) -> String {
 }
 
 /// Título de una conversación: el principio de su primer mensaje.
+fn str_of(v: &Value, k: &str) -> String {
+    v.get(k).and_then(Value::as_str).unwrap_or_default().to_owned()
+}
+
+/// La copia separada en la que trabaja ahora la conversación (si tiene una).
+fn active_copy(history: &[Value]) -> Option<Value> {
+    let mut out = None;
+    for e in history {
+        match kind(e) {
+            Some("worktree") => out = Some(e.clone()),
+            Some("worktree_done") => out = None,
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Si la conversación cambió de carpeta de trabajo (entró en una copia o volvió) después de su última sesión:
+/// el motor guarda la sesión por carpeta, así que no se puede retomar y Alfred recibe un resumen.
+fn moved_since_session(history: &[Value]) -> bool {
+    let last = |f: &dyn Fn(&Value) -> bool| history.iter().rposition(|e| f(e));
+    match (last(&|e| matches!(kind(e), Some("worktree") | Some("worktree_done"))), last(&|e| e.get("sessionId").is_some())) {
+        (Some(moved), Some(session)) => moved > session,
+        _ => false,
+    }
+}
+
+/// Lo último que se habló (para seguir sin la sesión del motor): hasta 6 intervenciones, recortadas.
+fn recap(history: &[Value]) -> String {
+    let mut turns: Vec<(&str, String)> = Vec::new();
+    for e in history {
+        let (who, text) = match kind(e) {
+            Some("user") => ("Tú", e.get("text").and_then(Value::as_str).unwrap_or_default()),
+            Some("text") => ("Alfred", e.get("text").and_then(Value::as_str).unwrap_or_default()),
+            _ => continue,
+        };
+        match turns.last_mut() {
+            Some((w, t)) if *w == who && who == "Alfred" => {
+                t.push('\n');
+                t.push_str(text);
+            }
+            _ => turns.push((who, text.to_owned())),
+        }
+    }
+    let start = turns.len().saturating_sub(6);
+    turns[start..]
+        .iter()
+        .map(|(w, t)| {
+            let short: String = t.chars().take(400).collect();
+            format!("{w}: {short}{}", if t.chars().count() > 400 { "…" } else { "" })
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// Un trozo de rama legible a partir del título: «Añade el carrito» → «anade-el-carrito».
+fn slug(title: &str) -> String {
+    let plain: String = title
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' => 'a',
+            'é' | 'è' | 'ë' => 'e',
+            'í' | 'ì' | 'ï' => 'i',
+            'ó' | 'ò' | 'ö' => 'o',
+            'ú' | 'ù' | 'ü' => 'u',
+            'ñ' => 'n',
+            c if c.is_ascii_alphanumeric() => c,
+            _ => '-',
+        })
+        .collect();
+    let words: Vec<&str> = plain.split('-').filter(|w| !w.is_empty()).collect();
+    let mut out = String::new();
+    for w in words {
+        if out.len() + w.len() > 30 {
+            break;
+        }
+        if !out.is_empty() {
+            out.push('-');
+        }
+        out.push_str(w);
+    }
+    out
+}
+
 fn title_from(text: &str) -> String {
     let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut t: String = one_line.chars().take(48).collect();
@@ -589,6 +679,12 @@ impl Hub {
         self.granted_folders().iter().any(|f| key(f) == key(folder))
     }
 
+    /// La copia separada de una conversación: (carpeta de la copia, donde trabaja Alfred dentro de ella).
+    pub fn conversation_copy(&self, id: &str) -> Option<(String, String)> {
+        let c = active_copy(&self.history(id).ok()?)?;
+        Some((str_of(&c, "path"), str_of(&c, "cwd")))
+    }
+
     /// La carpeta de trabajo de una conversación.
     pub fn conversation_folder(&self, id: &str) -> Option<String> {
         self.lock().conversations.get(id).map(|m| m.folder.clone())
@@ -638,6 +734,18 @@ impl Hub {
             }
         };
         let general = self.lock().conversations.get(&id).is_some_and(|m| m.general);
+        // Si otra conversación ya trabaja en esta carpeta, esta trabaja en su propia copia (si es git).
+        let copy = if general { None } else { self.copy_for(&id, &folder) };
+        let past = self.history(&id).unwrap_or_default();
+        let moved = moved_since_session(&past);
+        // Lo que recibe Alfred: con un resumen de lo hablado si su sesión quedó en otra carpeta.
+        let mut for_alfred = text.to_owned();
+        if moved {
+            let before = recap(&past); // el mensaje de ahora aún no está en el historial
+            if !before.is_empty() {
+                for_alfred = format!("(Seguimos esta conversación en otra carpeta de trabajo; esto es lo último que hablamos.)\n\n{before}\n\n---\n\n{text}");
+            }
+        }
         let (session_id, model, mode, engine, project, decided, profile) = {
             let mut s = self.lock();
             s.running.insert(id.clone());
@@ -648,8 +756,8 @@ impl Hub {
             msg_profile = Some(profile);
         }
         self.publish(json!({ "type": "user", "text": shown.unwrap_or(text), "origin": origin, "folder": folder, "conversationId": id }));
-        let mut msg = json!({ "type": "prompt", "text": text, "folder": folder, "conversationId": id });
-        if let Some(sid) = session_id {
+        let mut msg = json!({ "type": "prompt", "text": for_alfred, "folder": folder, "conversationId": id });
+        if let Some(sid) = session_id.filter(|_| !moved) {
             msg["sessionId"] = json!(sid);
         }
         if let Some(m) = model {
@@ -664,6 +772,10 @@ impl Hub {
         msg["judge"] = json!(self.judge());
         if general {
             msg["general"] = json!(true);
+        }
+        if let Some(c) = &copy {
+            msg["folder"] = c["cwd"].clone();
+            msg["copy"] = json!({ "root": folder, "branch": c["branch"] });
         }
         if let Some(p) = project {
             // Alfred trabaja sabiendo el objetivo (con las palabras de la persona) y el tablero.
@@ -815,6 +927,70 @@ impl Hub {
         }
     }
 
+    /// La copia separada de la conversación: la que ya tiene, o una nueva si otra conversación trabaja ahora
+    /// mismo en la misma carpeta (no en una copia suya). Sin git, ninguna: se trabaja como siempre.
+    fn copy_for(&self, id: &str, folder: &str) -> Option<Value> {
+        if let Some(c) = active_copy(&self.history(id).unwrap_or_default()) {
+            return Some(c);
+        }
+        let (others, title) = {
+            let s = self.lock();
+            let others: Vec<String> = s.running.iter().filter(|c| c.as_str() != id && s.conversations.get(c.as_str()).is_some_and(|m| key(&m.folder) == key(folder))).cloned().collect();
+            (others, s.conversations.get(id).map(|m| m.title.clone()).unwrap_or_default())
+        };
+        if !others.iter().any(|c| active_copy(&self.history(c).unwrap_or_default()).is_none()) {
+            return None;
+        }
+        let dest = self.dir.as_ref()?.with_file_name("copias").join(id);
+        let name = slug(&title);
+        let branch = if name.is_empty() { format!("excubia/{id}") } else { format!("excubia/{name}-{id}") };
+        let c = worktree::create(Path::new(folder), &dest, &branch).ok()?;
+        let event = json!({
+            "type": "worktree", "conversationId": id, "branch": c.branch,
+            "path": c.path.to_string_lossy(), "cwd": c.cwd.to_string_lossy(), "root": c.root.to_string_lossy(),
+        });
+        self.publish(event.clone());
+        Some(event)
+    }
+
+    /// Traer a la carpeta de la persona lo que Alfred hizo en su copia. `Ok(true)`: traído y copia quitada.
+    /// `Ok(false)`: chocaba con cambios de la carpeta; no se tocó nada y Alfred los resuelve en su copia.
+    pub fn bring_copy(&self, conversation: &str, origin: &str) -> Result<bool, HubError> {
+        let (title, folder, busy_folder) = {
+            let s = self.lock();
+            let m = s.conversations.get(conversation).ok_or(HubError::NoConversation)?;
+            if s.running.contains(conversation) {
+                return Err(HubError::Busy);
+            }
+            let others: Vec<String> = s.running.iter().filter(|c| s.conversations.get(c.as_str()).is_some_and(|o| key(&o.folder) == key(&m.folder))).cloned().collect();
+            (m.title.clone(), m.folder.clone(), others)
+        };
+        let c = active_copy(&self.history(conversation)?).ok_or(HubError::NotPending)?;
+        // Traer mientras otra conversación cambia esa misma carpeta le movería los archivos bajo los pies.
+        if busy_folder.iter().any(|o| active_copy(&self.history(o).unwrap_or_default()).is_none()) {
+            return Err(HubError::Copy("Otra conversación está trabajando ahora en tu carpeta. Trae los cambios cuando termine.".to_owned()));
+        }
+        let (path, root, branch) = (str_of(&c, "path"), str_of(&c, "root"), str_of(&c, "branch"));
+        worktree::save(Path::new(&path), &format!("Excubia: {title}")).map_err(HubError::Copy)?;
+        match worktree::merge(Path::new(&root), &branch, &format!("Traer «{title}» (Excubia)")) {
+            Ok(()) => {
+                let _ = worktree::remove(Path::new(&root), Path::new(&path), &branch, true);
+                self.publish(json!({ "type": "worktree_done", "merged": true, "origin": origin, "conversationId": conversation }));
+                Ok(true)
+            }
+            Err(worktree::MergeError::Conflict) => {
+                let base = worktree::current_branch(Path::new(&root)).unwrap_or_else(|| "la rama actual".to_owned());
+                let ask = format!("Quiero traer tus cambios a mi carpeta ({folder}), pero chocan con cambios hechos allí en la rama «{base}». En tu copia, haz `git merge {base}`, resuelve los choques conservando lo de las dos partes, comprueba que todo funciona y deja el resultado en un commit. No hagas push.");
+                self.prompt_shown(&ask, Some("Traer los cambios: chocan con los de tu carpeta. Que Alfred los resuelva en su copia y vuelvo a intentarlo."), Some(conversation), None, origin)?;
+                Ok(false)
+            }
+            Err(worktree::MergeError::Other(e)) if e.contains("overwritten") || e.contains("sobrescrit") => Err(HubError::Copy(
+                "Tu carpeta tiene cambios sin guardar en los mismos archivos. Guárdalos en un commit (o deja que termine la otra conversación) y vuelve a intentarlo.".to_owned(),
+            )),
+            Err(worktree::MergeError::Other(e)) => Err(HubError::Copy(format!("git no pudo traer los cambios: {e}"))),
+        }
+    }
+
     /// Retirar lo que espera en cola sin mandárselo a Alfred.
     pub fn clear_queue(&self, conversation: &str, origin: &str) -> Result<(), HubError> {
         if queued_messages(&self.history(conversation)?).is_empty() {
@@ -929,6 +1105,14 @@ impl Hub {
     /// Archivar una conversación: sale de la lista (y lo que pedía, de «Te necesita»). Su archivo se guarda en
     /// `conversaciones/archivo/`, no se borra.
     pub fn archive(&self, conversation: &str) -> Result<(), HubError> {
+        // Su copia separada se quita; lo hecho allí queda guardado en su rama (no se pierde).
+        if !self.lock().running.contains(conversation) {
+            if let Some(c) = self.history(conversation).ok().as_deref().and_then(active_copy) {
+                let (path, root, branch) = (str_of(&c, "path"), str_of(&c, "root"), str_of(&c, "branch"));
+                let _ = worktree::save(Path::new(&path), "Excubia: trabajo sin traer (conversación archivada)");
+                let _ = worktree::remove(Path::new(&root), Path::new(&path), &branch, false);
+            }
+        }
         {
             let mut s = self.lock();
             if s.running.contains(conversation) {
@@ -1167,6 +1351,88 @@ mod tests {
         drop(hub);
         let (again, _rx) = Hub::with_store(path);
         assert_eq!(again.decided("D:\\ie").len(), 3);
+    }
+
+    fn git_repo(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("excubia-hub-repo-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "uno\n").unwrap();
+        let run = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&dir).args(args).output().unwrap().status.success(), "git {args:?}");
+        run(&["init", "-q", "-b", "main"]);
+        run(&["config", "user.name", "t"]);
+        run(&["config", "user.email", "t@t"]);
+        run(&["config", "core.autocrlf", "false"]);
+        run(&["add", "-A"]);
+        run(&["commit", "-q", "-m", "inicio"]);
+        dir
+    }
+
+    #[test]
+    fn a_second_conversation_in_the_same_repo_works_in_its_own_copy() {
+        let repo = git_repo("copia");
+        let folder = repo.to_string_lossy().into_owned();
+        let (hub, mut rx) = Hub::with_store(temp_store("copia"));
+        let a = hub.prompt("haz la portada", None, Some(&folder), "pc").unwrap();
+        let first = rx.try_recv().unwrap();
+        assert_eq!(first["folder"], json!(folder), "la primera trabaja en la carpeta");
+        assert!(first.get("copy").is_none());
+        reply(&hub, &a, &[json!({ "type": "session", "sessionId": "sa" })]);
+        // Mientras A trabaja, B (en la misma carpeta) va a su copia y rama.
+        let b = hub.prompt("añade el carrito", None, Some(&folder), "pc").unwrap();
+        let msg = rx.try_recv().unwrap();
+        let cwd = msg["folder"].as_str().unwrap().to_owned();
+        assert_ne!(cwd, folder);
+        assert_eq!(msg["copy"]["root"], json!(folder));
+        assert!(msg["copy"]["branch"].as_str().unwrap().starts_with("excubia/anade-el-carrito-"));
+        std::fs::write(Path::new(&cwd).join("carrito.txt"), "carrito\n").unwrap();
+        assert!(!repo.join("carrito.txt").exists());
+        reply(&hub, &b, &[json!({ "type": "session", "sessionId": "sb" }), json!({ "type": "text", "text": "Hecho el carrito" }), json!({ "type": "done", "sessionId": "sb" })]);
+        // Su siguiente turno sigue en la copia y retoma su sesión.
+        hub.prompt("y el total", Some(&b), None, "pc").unwrap();
+        let again = rx.try_recv().unwrap();
+        assert_eq!(again["folder"], json!(cwd));
+        assert_eq!(again["sessionId"], json!("sb"));
+        reply(&hub, &b, &[json!({ "type": "done", "sessionId": "sb" })]);
+        // Traer mientras A sigue cambiando la carpeta: no.
+        assert!(matches!(hub.bring_copy(&b, "pc"), Err(HubError::Copy(_))));
+        reply(&hub, &a, &[json!({ "type": "done", "sessionId": "sa" })]);
+        assert_eq!(hub.bring_copy(&b, "pc"), Ok(true));
+        assert_eq!(std::fs::read_to_string(repo.join("carrito.txt")).unwrap().trim(), "carrito");
+        assert!(!Path::new(&cwd).exists(), "la copia se quita al traerla");
+        assert_eq!(hub.bring_copy(&b, "pc"), Err(HubError::NotPending));
+        // De vuelta en la carpeta: la sesión era de la copia, así que va un resumen en vez de retomarla.
+        hub.prompt("gracias", Some(&b), None, "pc").unwrap();
+        let back = rx.try_recv().unwrap();
+        assert_eq!(back["folder"], json!(folder));
+        assert!(back.get("sessionId").is_none());
+        assert!(back["text"].as_str().unwrap().contains("Alfred: Hecho el carrito"));
+        assert!(back["text"].as_str().unwrap().ends_with("gracias"));
+        assert!(!hub.history(&b).unwrap().iter().any(|e| e["type"] == "user" && e["text"].as_str().unwrap().contains("Seguimos")), "el resumen no se ve como mensaje tuyo");
+    }
+
+    #[test]
+    fn if_the_copy_clashes_alfred_resolves_it_and_archiving_keeps_the_branch() {
+        let repo = git_repo("choque");
+        let folder = repo.to_string_lossy().into_owned();
+        let (hub, mut rx) = Hub::with_store(temp_store("choque"));
+        let a = hub.prompt("uno", None, Some(&folder), "pc").unwrap();
+        let b = hub.prompt("dos", None, Some(&folder), "pc").unwrap();
+        while rx.try_recv().is_ok() {}
+        let copy = active_copy(&hub.history(&b).unwrap()).unwrap();
+        std::fs::write(Path::new(copy["cwd"].as_str().unwrap()).join("a.txt"), "copia\n").unwrap();
+        std::fs::write(repo.join("a.txt"), "carpeta\n").unwrap();
+        worktree::save(&repo, "carpeta").unwrap();
+        reply(&hub, &a, &[json!({ "type": "done" })]);
+        reply(&hub, &b, &[json!({ "type": "done" })]);
+        assert_eq!(hub.bring_copy(&b, "pc"), Ok(false));
+        assert!(rx.try_recv().unwrap()["text"].as_str().unwrap().contains("git merge main"), "Alfred recibe cómo resolverlo");
+        assert_eq!(std::fs::read_to_string(repo.join("a.txt")).unwrap().trim(), "carpeta", "la carpeta no se tocó");
+        reply(&hub, &b, &[json!({ "type": "done" })]);
+        hub.archive(&b).unwrap();
+        assert!(!Path::new(copy["path"].as_str().unwrap()).exists());
+        let branch = copy["branch"].as_str().unwrap();
+        assert!(std::process::Command::new("git").arg("-C").arg(&repo).args(["rev-parse", "--verify", "-q", branch]).output().unwrap().status.success(), "la rama queda con el trabajo");
     }
 
     #[test]
