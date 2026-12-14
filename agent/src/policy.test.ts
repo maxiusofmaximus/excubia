@@ -186,3 +186,10 @@ describe("lo irreversible", () => {
     expect(decide("Bash", { command }, folder).kind).toBe("allow");
   });
 });
+
+describe("modificadores de Windows en Git Bash", () => {
+  it("«//FI» no es una carpeta", () => {
+    const command = `(tasklist //FI "IMAGENAME eq msedge.exe" 2>/dev/null | grep -c msedge); (netstat -ano | grep -E ":(8765|9333) " | head -3)`;
+    expect(decide("Bash", { command }, "D:\\p").kind).toBe("allow");
+  });
+});

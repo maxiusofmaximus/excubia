@@ -46,7 +46,7 @@ const ASK_WHEN_CAREFUL: Rule[] = [
 
 /** Comandos que solo miran: una ruta fuera de la carpeta en ellos no necesita permiso. */
 const READ_ONLY = new Set(
-  "ls dir cat type head tail less more grep rg egrep fgrep find fd wc stat file du df tree which where whereis echo printf pwd test realpath readlink basename dirname sort uniq cut awk diff cmp sha256sum md5sum certutil node python python3 git docker supabase get-childitem get-content select-string test-path get-item get-itemproperty resolve-path measure-object start-process start invoke-item".split(
+  "ls dir cat type head tail less more grep rg egrep fgrep find fd wc stat file du df tree which where whereis echo printf pwd test realpath readlink basename dirname sort uniq cut awk diff cmp sha256sum md5sum certutil node python python3 git docker supabase get-childitem get-content select-string test-path get-item get-itemproperty resolve-path measure-object start-process start invoke-item tasklist netstat findstr sleep ps get-process".split(
     " ",
   ),
 );
@@ -115,6 +115,8 @@ function words(part: string): string[] {
 function pathOf(word: string, cwd: string): string | undefined {
   let w = word.replace(/^(\d?>>?|<|--?[a-z-]+=)/i, "");
   if (!w || w === "/dev/null" || w.startsWith("$(") || w.startsWith("http")) return undefined;
+  // «//FI» es un modificador de Windows escrito en Git Bash (tasklist //FI …), no una ruta.
+  if (/^\/\/[A-Za-z?]/.test(w)) return undefined;
   if (TEMP_VAR.test(w)) return "temp:";
   if (w.startsWith("~")) w = path.join(os.homedir(), w.slice(1));
   else if (/^\$HOME\b|^%USERPROFILE%/i.test(w)) w = path.join(os.homedir(), w.replace(/^\$HOME|^%USERPROFILE%/i, ""));
