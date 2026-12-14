@@ -104,9 +104,14 @@ export default function App() {
                 </button>
               )}
             </div>
+            {screen === "chat" && conversationId && project?.plan && (
+              <button disabled={busy} title={busy ? "Espera a que Alfred termine" : "Alfred deja de solo planificar y empieza por la primera tarea"}
+                onClick={() => void invoke("project_approve_plan", { folder: project.folder, conversationId }).catch((err) => window.alert(String(err)))}
+                className="bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-50">Aprobar plan y empezar</button>
+            )}
             {screen === "chat" && conversationId && (project ? (
               <button onClick={() => { setProjectFolder(project.folder); setScreen("project"); }} title="Ver el proyecto: objetivo y tablero"
-                className="border px-3 py-1 text-xs font-semibold hover:bg-muted">Proyecto · {project.progress}%</button>
+                className="border px-3 py-1 text-xs font-semibold hover:bg-muted">{project.plan ? "Proyecto · en plan" : `Proyecto · ${project.progress}%`}</button>
             ) : (
               <button onClick={() => setConverting(true)} disabled={busy} title="Darle objetivo y tablero a este trabajo"
                 className="border px-3 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-50">Convertir en proyecto</button>

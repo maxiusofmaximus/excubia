@@ -5,6 +5,8 @@ import type { EngineError } from "./errors.ts";
 export interface ProjectContext {
   goal: string;
   tasks: { titulo: string; estado: string }[];
+  /** Modo plan: el proyecto acaba de empezar y la persona aún no aprobó el plan. */
+  plan?: boolean;
 }
 
 /** Una decisión que la persona ya tomó en esta carpeta (Excubia las registra al contestar). */
@@ -23,6 +25,10 @@ export function withProject(text: string, p?: ProjectContext, decided: DecidedCo
   if (p) {
     const board = p.tasks.length ? p.tasks.map((t) => `- [${t.estado}] ${t.titulo}`).join("\n") : "(todavía sin tareas)";
     blocks.push(`[Excubia] Este trabajo es un proyecto con tablero. Objetivo, con las palabras de la persona: «${p.goal}».\nTablero actual:\n${board}\nMantén el tablero con líneas TAREA cuando cambie algo.`);
+    if (p.plan)
+      blocks.push(
+        "[Excubia] MODO PLAN: el proyecto está empezando y la persona aún no aprobó el plan. Lee e investiga lo que haga falta, pero no cambies nada (Excubia bloquea editar, escribir y ejecutar lo que no sea mirar). Deja el plan como tareas del tablero y pregunta con líneas DECISIÓN, todas juntas, cada una con tu recomendada y su porqué, lo que haya que definir para empezar. Cuando no quede nada por definir, dilo: la persona pulsará «Aprobar plan» y entonces empiezas.",
+      );
   }
   if (decided.length) {
     const list = decided.map((d) => `- ${d.fecha} · «${d.pregunta}» → ${d.respuesta}`).join("\n");

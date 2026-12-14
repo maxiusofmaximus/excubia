@@ -37,6 +37,25 @@ class ProjectScreen extends StatelessWidget {
                           Expanded(child: Text(p.name.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16))),
                           Text('${p.progress}%', style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w800)),
                         ]),
+                        if (p.plan)
+                          Container(
+                            key: const Key('modo-plan'),
+                            margin: const EdgeInsets.only(top: 8),
+                            padding: const EdgeInsets.all(12),
+                            decoration: const BoxDecoration(color: Noche.surface, border: Border(left: BorderSide(color: Noche.accent, width: 4))),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              const Text('Modo plan. Alfred lee, propone el tablero y te pregunta lo que haya que definir; no cambia nada hasta que apruebes el plan.'),
+                              const SizedBox(height: 8),
+                              FilledButton(
+                                key: const Key('aprobar-plan'),
+                                onPressed: () async {
+                                  final err = await c.approvePlan(p.folder);
+                                  if (err != null && context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+                                },
+                                child: const Text('Aprobar plan y empezar'),
+                              ),
+                            ]),
+                          ),
                         _label('OBJETIVO'),
                         Text('«${p.goal}»', style: const TextStyle(fontSize: 16)),
                         const SizedBox(height: 10),

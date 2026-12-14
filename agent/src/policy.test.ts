@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decide } from "./policy.ts";
+import { decide, planAllows } from "./policy.ts";
 
 const folder = "D:\\trabajo\\proyecto";
 const tempDirs = ["C:\\Users\\yo\\AppData\\Local\\Temp"];
@@ -132,5 +132,33 @@ describe("comandos envueltos en otro shell", () => {
   it("lo inofensivo envuelto sigue sin preguntar", () => {
     const pw = `pwsh.exe -NoProfile -Command "git --version; Get-ChildItem src"`;
     expect(decide("Bash", { command: `cd "${folder}" && ${pw}` }, folder, careful)).toEqual({ kind: "allow" });
+  });
+});
+
+describe("modo plan", () => {
+  it("deja leer, buscar y preguntar", () => {
+    for (const [tool, input] of [
+      ["Read", { file_path: "a.md" }],
+      ["Grep", { pattern: "x" }],
+      ["WebSearch", { query: "supabase storage" }],
+      ["Bash", { command: "git log --oneline -5 && ls docs 2>/dev/null | head" }],
+      ["Bash", { command: "cd D:/ie && git status 2>&1" }],
+    ] as const)
+      expect(planAllows(tool, input), `${tool} ${JSON.stringify(input)}`).toBe(true);
+  });
+
+  it("no deja cambiar nada, con ningún motor", () => {
+    for (const [tool, input] of [
+      ["Write", { file_path: "a.md" }],
+      ["Edit", { file_path: "a.md" }],
+      ["NotebookEdit", { notebook_path: "a.ipynb" }],
+      ["Bash", { command: "echo hola > a.txt" }],
+      ["Bash", { command: "git commit -m x" }],
+      ["Bash", { command: "pnpm install" }],
+      ["Bash", { command: "node scripts/migrar.mjs" }],
+      ["Bash", { command: "ls; rm -rf build" }],
+      ["mcp__otro__enviar_correo", {}],
+    ] as const)
+      expect(planAllows(tool, input), `${tool} ${JSON.stringify(input)}`).toBe(false);
   });
 });

@@ -504,7 +504,7 @@ impl Hub {
         }
         if let Some(p) = project {
             // Alfred trabaja sabiendo el objetivo (con las palabras de la persona) y el tablero.
-            msg["project"] = json!({ "goal": p["goal"], "tasks": p["tasks"] });
+            msg["project"] = json!({ "goal": p["goal"], "tasks": p["tasks"], "plan": p["plan"] == true });
         }
         if !decided.is_empty() {
             // Las vigentes, en cada turno: Alfred nunca trabaja con decisiones viejas. Las 40 últimas bastan.
@@ -649,15 +649,37 @@ impl Hub {
             let mut s = self.lock();
             let p = s.projects.entry(key(&folder)).or_insert_with(|| json!({ "folder": folder, "goal": "", "created": now(), "tasks": [] }));
             p["goal"] = json!(goal);
+            // Empieza en modo plan: Alfred lee y pregunta, y no cambia nada hasta que apruebes el plan.
+            p["plan"] = json!(true);
             self.save_projects(&s);
         }
         let _ = self.events.send(json!({ "type": "project", "folder": folder, "goal": goal }));
         self.prompt(
-            &format!("Convertí esto en un proyecto. El objetivo, con mis palabras: «{goal}». Propón el tablero con las tareas para llegar a él (líneas TAREA, todas «pendiente» salvo lo que ya esté hecho) y dime en dos o tres frases cómo lo ves. No empieces a trabajar todavía."),
+            &format!("Convertí esto en un proyecto. El objetivo, con mis palabras: «{goal}». Empezamos en modo plan: propón el tablero con las tareas para llegar a él (líneas TAREA, todas «pendiente» salvo lo que ya esté hecho) y pregunta juntas, con líneas DECISIÓN, las cosas que haya que definir antes de empezar. Dime en dos o tres frases cómo lo ves."),
             Some(conversation),
             None,
             origin,
         )
+    }
+
+    /// Aprobar el plan de un proyecto: sale del modo plan y, si se indica la conversación, Alfred empieza allí.
+    pub fn approve_plan(&self, folder: &str, conversation: Option<&str>, origin: &str) -> Result<(), HubError> {
+        if let Some(c) = conversation {
+            if self.lock().running.contains(c) {
+                return Err(HubError::Busy);
+            }
+        }
+        {
+            let mut s = self.lock();
+            let p = s.projects.get_mut(&key(folder)).ok_or(HubError::NoProject)?;
+            p["plan"] = json!(false);
+            self.save_projects(&s);
+        }
+        let _ = self.events.send(json!({ "type": "project", "folder": folder, "plan": false }));
+        if let Some(c) = conversation {
+            self.prompt("Apruebo el plan. Empieza por la primera tarea y ve moviendo el tablero.", Some(c), None, origin)?;
+        }
+        Ok(())
     }
 
     /// Cambiar el objetivo de un proyecto.
@@ -693,6 +715,7 @@ impl Hub {
                     "folder": folder,
                     "project": base(&folder),
                     "goal": p["goal"],
+                    "plan": p["plan"] == true,
                     "created": p["created"],
                     "tasks": tasks,
                     "progress": if tasks.is_empty() { 0 } else { done * 100 / tasks.len() },
@@ -928,6 +951,8 @@ mod tests {
         let sent = rx.try_recv().unwrap();
         assert!(sent["text"].as_str().unwrap().contains("«Quiero una tienda para vender mis cuadros»"));
         assert_eq!(sent["project"]["goal"], "Quiero una tienda para vender mis cuadros");
+        assert_eq!(sent["project"]["plan"], true, "un proyecto nuevo empieza en modo plan");
+        assert!(sent["text"].as_str().unwrap().contains("modo plan"));
         hub.publish(json!({ "type": "task", "titulo": "Catálogo", "estado": "pendiente", "conversationId": cid }));
         hub.publish(json!({ "type": "task", "titulo": "Pagos", "estado": "pendiente", "conversationId": cid }));
         hub.publish(json!({ "type": "task", "titulo": "catálogo", "estado": "hecho", "conversationId": cid }));
@@ -954,5 +979,15 @@ mod tests {
         hub.set_goal("D:\\t", "Tienda de cuadros con pagos").unwrap();
         assert_eq!(hub.projects()[0]["goal"], "Tienda de cuadros con pagos");
         assert_eq!(hub.set_goal("D:\\otra", "x"), Err(HubError::NoProject));
+        // Aprobar el plan: sale del modo plan y Alfred empieza en la conversación indicada.
+        assert_eq!(hub.projects()[0]["plan"], true);
+        while rx.try_recv().is_ok() {}
+        let cid = hub.conversations()[0]["id"].as_str().unwrap().to_owned();
+        reply(&hub, &cid, &[json!({ "type": "done" })]);
+        hub.approve_plan("D:\\t", Some(&cid), "escritorio").unwrap();
+        let sent = rx.try_recv().unwrap();
+        assert!(sent["text"].as_str().unwrap().starts_with("Apruebo el plan"));
+        assert_eq!(sent["project"]["plan"], false);
+        assert_eq!(hub.projects()[0]["plan"], false);
     }
 }

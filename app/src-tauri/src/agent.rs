@@ -323,6 +323,12 @@ pub fn project_goal(state: State<'_, AgentState>, folder: String, goal: String) 
     hub(&state)?.set_goal(&folder, &goal).map_err(|e| e.to_string())
 }
 
+/// Aprobar el plan de un proyecto; con conversación, Alfred empieza allí.
+#[tauri::command]
+pub fn project_approve_plan(state: State<'_, AgentState>, folder: String, conversation_id: Option<String>) -> Result<(), String> {
+    hub(&state)?.approve_plan(&folder, conversation_id.as_deref(), "escritorio").map_err(|e| e.to_string())
+}
+
 /// Mandar ya a Alfred las respuestas guardadas de una conversación.
 #[tauri::command]
 pub fn decisions_send(state: State<'_, AgentState>, conversation_id: String) -> Result<(), String> {

@@ -10,6 +10,8 @@ export interface Project {
   folder: string;
   project: string;
   goal: string;
+  /** Modo plan: Alfred lee y pregunta, y no cambia nada hasta que apruebes el plan. */
+  plan?: boolean;
   tasks: Task[];
   progress: number;
   forYou: ForYou[];

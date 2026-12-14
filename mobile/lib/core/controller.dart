@@ -204,6 +204,21 @@ class Conversation extends ChangeNotifier {
     }
   }
 
+  /// Aprobar el plan de un proyecto: Alfred empieza en su conversación más reciente.
+  Future<String?> approvePlan(String folder) async {
+    String norm(String f) => f.replaceAll(RegExp(r'[\\/]+$'), '').toLowerCase();
+    final conv = list.where((x) => norm(x.folder) == norm(folder)).firstOrNull;
+    if (conv == null) return 'Este proyecto no tiene conversaciones.';
+    if (conv.running) return 'Alfred todavía está trabajando; apruébalo cuando termine.';
+    try {
+      await client.approvePlan(conv.id);
+      unawaited(refreshList());
+      return null;
+    } on Object catch (e) {
+      return e.toString();
+    }
+  }
+
   /// Mandar ya las respuestas guardadas de una conversación.
   Future<String?> sendAnswers(String conversationId) async {
     try {

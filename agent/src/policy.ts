@@ -58,6 +58,31 @@ const SECRET =
 
 const slash = (p: string) => p.replace(/\\/g, "/").toLowerCase();
 
+/** En modo plan los comandos solo pueden mirar: sin los intérpretes ni lo que arranca programas. */
+const PLAN_COMMANDS = new Set([...READ_ONLY].filter((v) => !["node", "python", "python3", "docker", "supabase", "start-process", "start", "invoke-item"].includes(v)));
+const PLAN_TOOLS = new Set(["Read", "Glob", "Grep", "LS", "TodoWrite", "ToolSearch", "Skill", "Task", "Agent", "WebFetch", "WebSearch", "mcp__excubia__problema_avisar"]);
+
+/**
+ * Modo plan (al empezar un proyecto): Alfred lee, investiga y pregunta, pero no cambia nada hasta que la
+ * persona aprueba el plan. Lo aplica Excubia, así que vale igual con cualquier motor. Los subagentes
+ * pasan por la misma comprobación.
+ */
+export function planAllows(toolName: string, input: Record<string, unknown>): boolean {
+  if (PLAN_TOOLS.has(toolName)) return true;
+  if (toolName !== "Bash" && toolName !== "PowerShell") return false;
+  // Quitadas las redirecciones inocuas, cualquier «>» escribe un archivo.
+  const command = String(input.command ?? "").replace(/\d?>\s*(\/dev\/null|\$null|nul)\b|\d?>&\d/gi, "");
+  if (/>/.test(command)) return false;
+  for (const part of command.replace(/\$\(|`/g, ";").split(/&&|\|\||;|\n|\|/)) {
+    const ws = words(part.trim());
+    if (ws.length === 0) continue;
+    const verb = path.basename(ws[0]).toLowerCase().replace(/\.exe$/, "");
+    if (verb === "cd" || verb === "set-location" || verb === "pushd") continue;
+    if (!PLAN_COMMANDS.has(verb) || (verb === "git" && GIT_WRITES.test(ws[1] ?? ""))) return false;
+  }
+  return true;
+}
+
 function nativePath(p: string): string {
   const m = /^\/([a-zA-Z])(\/.*)?$/.exec(p);
   return m ? `${m[1].toUpperCase()}:${m[2] ?? "\\"}` : p;

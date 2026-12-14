@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResult, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { decide } from "./policy.ts";
+import { decide, planAllows } from "./policy.ts";
 import { classifyEngineError } from "./errors.ts";
 import { runCheck, workSnapshot } from "./check.ts";
 import { existsSync } from "node:fs";
@@ -124,6 +124,11 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
   let mayHaveWritten = false;
   const changed = () => (before !== undefined ? workSnapshot(msg.folder) !== before : mayHaveWritten);
   const canUseTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
+    if (msg.project?.plan && !planAllows(toolName, input)) {
+      const reason = "Modo plan: hasta que apruebes el plan, Alfred solo lee y pregunta.";
+      emit({ type: "denied", tool: toolName, summary: summarize(input), reason });
+      return { behavior: "deny", message: `${reason} No lo intentes por otro camino: deja el paso en el plan (TAREA) y sigue planificando.` };
+    }
     if (!["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "TodoWrite"].includes(toolName)) mayHaveWritten = true;
     const d = decide(toolName, input, msg.folder, { mode: msg.mode, never: store.never(msg.folder) });
     if (d.kind === "deny") {

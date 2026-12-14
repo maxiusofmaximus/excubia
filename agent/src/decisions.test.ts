@@ -47,6 +47,8 @@ describe("decisiones en el texto de Alfred", () => {
     expect(t).toContain("propón actualizarlo");
     expect(t.endsWith("Sigue")).toBe(true);
     expect(withProject("Hola")).toBe("Hola");
+    expect(withProject("Hola", { goal: "Tienda", tasks: [], plan: true })).toContain("MODO PLAN");
+    expect(withProject("Hola", { goal: "Tienda", tasks: [] })).not.toContain("MODO PLAN");
     expect(withProject("Hola", { goal: "Tienda", tasks: [] }, [{ pregunta: "p", respuesta: "r", fecha: "f" }])).toContain("con una línea TAREA");
   });
 });

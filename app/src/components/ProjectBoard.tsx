@@ -31,6 +31,18 @@ export function ProjectBoard({ project, onOpen, onNew, onChanged }: { project: P
   return (
     <section className="app-backdrop flex-1 overflow-y-auto px-6 py-6">
       <div className="mx-auto max-w-5xl space-y-6">
+        {project.plan && (() => {
+          // Alfred empieza en la conversación más reciente del proyecto.
+          const where = project.conversations[0];
+          return (
+            <div className="flex items-center gap-3 border-l-4 border-primary bg-card px-4 py-3 text-sm">
+              <span className="flex-1"><span className="font-semibold">Modo plan.</span> <span className="text-muted-foreground">Alfred lee, propone el tablero y te pregunta lo que haya que definir; no cambia nada hasta que apruebes el plan.</span></span>
+              <button disabled={!where || where.running} title={where?.running ? "Espera a que Alfred termine" : undefined}
+                onClick={() => void invoke("project_approve_plan", { folder: project.folder, conversationId: where?.id }).then(onChanged, (e) => window.alert(String(e)))}
+                className="bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">Aprobar plan y empezar</button>
+            </div>
+          );
+        })()}
         <div className="space-y-2">
           <p className="comic-title text-xs text-muted-foreground">Objetivo</p>
           {editing ? (

@@ -60,7 +60,7 @@ Future<Pairing> pair({
 
 /// Un proyecto: objetivo con las palabras de la persona, tablero y avance.
 class ProjectInfo {
-  const ProjectInfo({required this.folder, required this.name, required this.goal, required this.progress, required this.tasks, required this.forYou, required this.running, this.decided = const []});
+  const ProjectInfo({required this.folder, required this.name, required this.goal, required this.progress, required this.tasks, required this.forYou, required this.running, this.decided = const [], this.plan = false});
   factory ProjectInfo.fromJson(Map<String, dynamic> j) => ProjectInfo(
         folder: j['folder'] as String? ?? '',
         name: j['project'] as String? ?? '',
@@ -75,6 +75,7 @@ class ProjectInfo {
             (pregunta: d['pregunta'] as String? ?? '', conversationId: d['conversationId'] as String? ?? ''),
         ],
         running: j['running'] == true,
+        plan: j['plan'] == true,
         decided: [
           for (final d in (j['decided'] as List? ?? const []).whereType<Map<String, dynamic>>())
             (pregunta: d['pregunta'] as String? ?? '', respuesta: d['respuesta'] as String? ?? '', fecha: d['fecha'] as String? ?? ''),
@@ -87,6 +88,9 @@ class ProjectInfo {
   final List<({String titulo, String estado, String? conversationId})> tasks;
   final List<({String pregunta, String conversationId})> forYou;
   final bool running;
+
+  /// Modo plan: Alfred lee y pregunta, y no cambia nada hasta que se apruebe el plan.
+  final bool plan;
 
   /// Decisiones tomadas en la carpeta; Alfred las recibe en cada turno.
   final List<({String pregunta, String respuesta, String fecha})> decided;
@@ -228,6 +232,13 @@ class ExcubiaClient {
     if (a.status == 409) return false;
     if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
     return true;
+  }
+
+  /// Aprobar el plan del proyecto de la conversación: Alfred empieza allí.
+  Future<void> approvePlan(String conversationId) async {
+    final a = await _post('/v1/conversations/${Uri.encodeComponent(conversationId)}/plan', const <String, Object>{});
+    if (a.status == 409) throw const ClientException('Alfred todavía está trabajando; apruébalo cuando termine.');
+    if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
   }
 
   /// Mandar ya a Alfred las respuestas guardadas, aunque queden decisiones sin contestar.
