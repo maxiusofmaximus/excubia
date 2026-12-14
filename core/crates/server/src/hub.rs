@@ -140,6 +140,16 @@ fn unsent_answers(history: &[Value]) -> Vec<(String, String)> {
     out
 }
 
+/// Una línea de vista previa para la lista: sin marcas de markdown, en una línea y corta.
+fn preview(text: &str) -> String {
+    let plain: Vec<String> = text
+        .lines()
+        .map(|l| l.trim().trim_start_matches(['#', '>', '-', '*', '|']).trim().replace("**", "").replace("__", "").replace('`', ""))
+        .filter(|l| !l.is_empty() && !l.chars().all(|c| matches!(c, '-' | '|' | ':' | ' ')))
+        .collect();
+    plain.join(" ").chars().take(140).collect()
+}
+
 /// Lo que Alfred puede saber de la persona (lo demás se ignora).
 const PROFILE_FIELDS: [&str; 5] = ["pais", "ciudad", "moneda", "idioma", "notas"];
 
@@ -838,7 +848,7 @@ impl Hub {
                 let ready = unsent_answers(&history).len();
                 // Tarjetas de permiso que esperan en esta conversación (Alfred está parado hasta que respondas).
                 let approvals = history.iter().filter(|e| kind(e) == Some("approval_request") && e.get("id").and_then(Value::as_str).is_some_and(|id| cards.contains_key(id))).count();
-                let last = history.iter().rev().find(|e| kind(e) == Some("text")).and_then(|e| e.get("text")).and_then(Value::as_str).map(|t| t.chars().take(140).collect::<String>());
+                let last = history.iter().rev().find(|e| kind(e) == Some("text")).and_then(|e| e.get("text")).and_then(Value::as_str).map(preview);
                 let updated = self
                     .file(&id)
                     .and_then(|p| std::fs::metadata(p).ok())
@@ -1157,6 +1167,12 @@ mod tests {
         drop(hub);
         let (again, _rx) = Hub::with_store(path);
         assert_eq!(again.decided("D:\\ie").len(), 3);
+    }
+
+    #[test]
+    fn the_list_preview_is_plain_text() {
+        assert_eq!(preview("## Hecho\n\nCon ese dato, **dile** que `npm test` pasa.\n- uno\n|---|---|"), "Hecho Con ese dato, dile que npm test pasa. uno");
+        assert_eq!(preview(&"a".repeat(300)).chars().count(), 140);
     }
 
     #[test]

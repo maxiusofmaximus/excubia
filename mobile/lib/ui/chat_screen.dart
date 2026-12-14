@@ -135,11 +135,20 @@ class _ChatScreenState extends State<ChatScreen> {
                 // El título de la conversación: con varias abiertas, sabes en cuál estás.
                 Text(c.list.where((x) => x.id == c.openId).firstOrNull?.title ?? 'ALFRED',
                     key: const Key('titulo'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Noche.text)),
-                Text(_isGeneral(s) ? 'Sin carpeta' : _base(s.folder ?? c.newFolder) ?? 'Carpeta del PC', key: const Key('carpeta'),
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Noche.muted)),
+                // Carpeta y estado debajo: el título se queda con todo el ancho.
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: _isGeneral(s) ? 'Sin carpeta' : _base(s.folder ?? c.newFolder) ?? 'Carpeta del PC', style: const TextStyle(fontFamily: 'monospace', color: Noche.muted)),
+                    const TextSpan(text: ' · ', style: TextStyle(color: Noche.muted)),
+                    TextSpan(text: _label[s.status]!, style: TextStyle(color: _color[s.status], fontWeight: FontWeight.w800)),
+                  ]),
+                  key: const Key('carpeta'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12),
+                ),
               ]),
             ),
-            Text(_label[s.status]!, key: const Key('estado'), style: TextStyle(color: _color[s.status], fontWeight: FontWeight.w800)),
             if (c.openId != null && c.projectOf(s.folder) != null)
               IconButton(key: const Key('ver-proyecto'), onPressed: () => c.viewProject(c.projectOf(s.folder)!.folder), icon: const Icon(Icons.view_kanban_outlined), tooltip: 'Ver el proyecto')
             else if (c.openId != null && s.status != Status.working && s.status != Status.blocked)
@@ -176,6 +185,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   static String _usd(Object? n) {
     final v = n is num ? n.toDouble() : 0.0;
+    if (v == 0) return '0 US\$';
     return '${v.toStringAsFixed(v < 0.1 ? 3 : 2).replaceAll('.', ',')} US\$';
   }
 
