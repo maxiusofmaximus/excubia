@@ -495,7 +495,6 @@ async fn clear_queue(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<St
 }
 
 /// Quitar una decisión que sobra.
-
 async fn dismiss_decision(State(state): State<Arc<AppState>>, UrlPath((id, decision)): UrlPath<(String, String)>) -> Response {
     match state.hub.dismiss(&id, &decision, "movil") {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),

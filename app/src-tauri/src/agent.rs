@@ -387,8 +387,7 @@ pub fn conversation_queue_clear(state: State<'_, AgentState>, conversation_id: S
     hub(&state)?.clear_queue(&conversation_id, "escritorio").map_err(|e| e.to_string())
 }
 
-/// Quitar un proyecto: archiva
- sus conversaciones; la carpeta no se toca.
+/// Quitar un proyecto: archiva sus conversaciones; la carpeta no se toca.
 #[tauri::command]
 pub fn project_remove(state: State<'_, AgentState>, folder: String) -> Result<usize, String> {
     hub(&state)?.remove_project(&folder).map_err(|e| e.to_string())
