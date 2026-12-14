@@ -163,7 +163,8 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       return { behavior: "deny", message: `${d.reason} No lo intentes por otro camino; dilo en tu respuesta.` };
     }
     if (d.kind === "allow" || (d.rule && store.isAllowedAlways(root, d.rule))) return { behavior: "allow", updatedInput: input };
-    const [allow, always] = await ask(emit, toolName, summarize(input), d.reason, d.rule !== undefined, lastText);
+    // Para pedir permiso, el comando entero: la persona tiene que poder ver qué va a ejecutar.
+    const [allow, always] = await ask(emit, toolName, summarize(input, 20_000), d.reason, d.rule !== undefined, lastText);
     if (!allow) return { behavior: "deny", message: "La persona lo rechazó." };
     if (always && d.rule) {
       store.allowAlways(root, d.rule);

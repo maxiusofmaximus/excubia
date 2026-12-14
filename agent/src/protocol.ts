@@ -78,10 +78,10 @@ export function send(msg: Outbound & { conversationId?: string }): void {
 }
 
 /** Qué hace una herramienta, en una línea legible: el comando, el archivo, lo que busca y dónde… */
-export function summarize(input: Record<string, unknown>): string {
+export function summarize(input: Record<string, unknown>, max = 200): string {
   const s = (k: string) => (typeof input[k] === "string" && input[k] ? (input[k] as string) : undefined);
   const pattern = s("pattern");
   const search = pattern ? `«${pattern}»${s("path") ? ` en ${s("path")}` : ""}${s("glob") ? ` (${s("glob")})` : ""}` : undefined;
   const v = s("command") ?? search ?? s("file_path") ?? s("notebook_path") ?? s("path") ?? s("url") ?? s("query") ?? s("description") ?? s("skill") ?? "";
-  return v.slice(0, 200);
+  return v.slice(0, max);
 }

@@ -26,6 +26,7 @@ export function ApprovalBubble({ approvals, onAnswer }: { approvals: Approval[];
             </>
           )}
         </button>
+        <button onClick={() => setOpen((o) => !o)} className="shrink-0 text-xs font-semibold underline">{open ? "Ocultar" : "Ver todo"}</button>
         {approvals.length > 1 && <span className="font-mono text-xs text-muted-foreground">1 de {approvals.length}</span>}
         <Button size="sm" onClick={() => onAnswer(a.id, true)}>Permitir</Button>
         {a.canAlways && <Button size="sm" variant="secondary" title="Permitir siempre en este proyecto" onClick={() => onAnswer(a.id, true, true)}>Siempre</Button>}
@@ -36,7 +37,7 @@ export function ApprovalBubble({ approvals, onAnswer }: { approvals: Approval[];
           {a.tool === "Carpeta" && <p className="text-sm">{a.reason}</p>}
           {a.context && <p className="border-l-2 border-[var(--accent)] pl-3 text-sm italic text-muted-foreground">Alfred: {a.context}</p>}
           <p className="font-mono text-xs text-muted-foreground">{a.tool}</p>
-          {a.summary && <pre className="max-h-40 overflow-auto rounded-sm bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap">{a.summary}</pre>}
+          {a.summary && <pre className="max-h-72 overflow-auto rounded-sm bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap">{a.summary}</pre>}
         </div>
       )}
     </motion.div>
