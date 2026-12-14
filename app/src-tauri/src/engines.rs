@@ -167,6 +167,22 @@ pub fn opencode_key(exe: &Path, provider: &str, key: &str) -> Result<(), String>
     }
 }
 
+/// Conectar ChatGPT (Codex) con una clave de API de OpenAI en vez de la cuenta: la recibe por la entrada.
+pub fn codex_key(exe: &Path, key: &str) -> Result<(), String> {
+    let key = key.trim();
+    if key.len() < 8 {
+        return Err("Esa clave es demasiado corta.".to_owned());
+    }
+    let mut child = command(exe).args(["login", "--with-api-key"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    child.stdin.take().ok_or("sin entrada")?.write_all(key.as_bytes()).map_err(|e| e.to_string())?;
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!("Codex no aceptó la clave: {}", String::from_utf8_lossy(&out.stderr).replace(key, "***").trim()))
+    }
+}
+
 /// Descargar e instalar un motor, avisando del progreso (0-100). Si el hash no coincide, no se instala nada.
 pub fn install(data_dir: &Path, engine: &str, progress: impl Fn(u8)) -> Result<PathBuf, String> {
     let p = package(engine).ok_or("Ese motor no se instala desde Excubia.")?;

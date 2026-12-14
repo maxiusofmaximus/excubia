@@ -145,7 +145,10 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
                 </button>
               )
             )}
-            {e.engine === "opencode" && e.installed && <OpencodeKey onSaved={() => { void refresh(); onReady?.(); }} />}
+            {e.engine === "opencode" && e.installed && <KeyForm providers={PROVIDERS} onSaved={() => { void refresh(); onReady?.(); }} />}
+            {e.engine === "chatgpt" && e.installed && !e.connected && (
+              <KeyForm providers={[{ id: "openai-codex", name: "OpenAI (clave de API)" }]} title="O con una clave de API de OpenAI" onSaved={() => { void refresh(); onReady?.(); }} />
+            )}
 
             <div className="flex items-center gap-3 pt-1">
               {e.connected && current !== e.engine && (
@@ -162,8 +165,10 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
   );
 }
 
-function OpencodeKey({ onSaved }: { onSaved: () => void }) {
-  const [provider, setProvider] = useState("nvidia");
+/** Conectar con una clave de API: a la vista (no escondida), con «Otro proveedor» para cualquiera que el motor conozca. */
+function KeyForm({ providers, title = "Con la clave de un proveedor", onSaved }: { providers: Array<{ id: string; name: string }>; title?: string; onSaved: () => void }) {
+  const [provider, setProvider] = useState(providers[0].id);
+  const [other, setOther] = useState("");
   const [key, setKey] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -171,9 +176,9 @@ function OpencodeKey({ onSaved }: { onSaved: () => void }) {
     setBusy(true);
     setMsg("");
     try {
-      await invoke("opencode_key", { provider, key });
+      await invoke("opencode_key", { provider: provider === "otro" ? other.trim() : provider, key });
       setKey("");
-      setMsg("Clave guardada en Opencode.");
+      setMsg("Clave guardada.");
       onSaved();
     } catch (e) {
       setMsg(String(e));
@@ -182,18 +187,25 @@ function OpencodeKey({ onSaved }: { onSaved: () => void }) {
     }
   };
   return (
-    <details className="text-xs">
-      <summary className="cursor-pointer font-semibold">Usar la clave de un proveedor</summary>
+    <div className="text-xs">
+      <p className="font-semibold">{title}</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <select value={provider} onChange={(e) => setProvider(e.target.value)} className="border bg-background px-2 py-1">
-          {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
+        {providers.length > 1 && (
+          <select value={provider} onChange={(e) => setProvider(e.target.value)} className="border bg-background px-2 py-1">
+            {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            <option value="otro">Otro proveedor…</option>
+          </select>
+        )}
+        {provider === "otro" && (
+          <input value={other} onChange={(e) => setOther(e.target.value)} placeholder="id del proveedor (p. ej. together)"
+            className="w-44 border bg-background px-2 py-1 font-mono outline-none focus:border-primary" />
+        )}
         <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Pega aquí tu clave"
           className="min-w-40 flex-1 border bg-background px-2 py-1 font-mono outline-none focus:border-primary" />
-        <button onClick={() => void save()} disabled={busy || key.trim().length < 8} className="border-2 border-foreground px-3 py-1 font-semibold hover:bg-muted disabled:opacity-50">Guardar</button>
+        <button onClick={() => void save()} disabled={busy || key.trim().length < 8 || (provider === "otro" && !other.trim())} className="border-2 border-foreground px-3 py-1 font-semibold hover:bg-muted disabled:opacity-50">Guardar</button>
       </div>
-      <p className="mt-1 text-muted-foreground">Se guarda en Opencode, no en Excubia.</p>
+      <p className="mt-1 text-muted-foreground">Se guarda en el propio motor, no en Excubia.</p>
       {msg && <p className="mt-1">{msg}</p>}
-    </details>
+    </div>
   );
 }

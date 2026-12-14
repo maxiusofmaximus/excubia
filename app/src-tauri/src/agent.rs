@@ -317,11 +317,17 @@ pub fn engine_login(app: AppHandle, engine: String) -> Result<(), String> {
     })
 }
 
-/// Guardar en Opencode la clave de un proveedor (NVIDIA, OpenRouter…). La clave no se guarda en Excubia.
+/// Conectar un motor con una clave de API: Opencode (la de un proveedor: NVIDIA, OpenRouter…) o ChatGPT (la de
+/// OpenAI). La clave se guarda en el propio motor, no en Excubia.
 #[tauri::command]
 pub async fn opencode_key(app: AppHandle, provider: String, key: String) -> Result<(), String> {
-    let exe = crate::engines::find(&data_dir(&app)?, "opencode").ok_or("Primero instala Opencode.")?;
-    tauri::async_runtime::spawn_blocking(move || crate::engines::opencode_key(&exe, &provider, &key)).await.map_err(|e| e.to_string())?
+    let engine = if provider == "openai-codex" { "chatgpt" } else { "opencode" };
+    let exe = crate::engines::find(&data_dir(&app)?, engine).ok_or("Primero instala ese motor.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if engine == "chatgpt" { crate::engines::codex_key(&exe, &key) } else { crate::engines::opencode_key(&exe, &provider, &key) }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Mostrar un aviso si la persona no está mirando Excubia y no los apagó.
