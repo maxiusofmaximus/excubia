@@ -21,6 +21,8 @@ pub struct AgentState {
     model_file: OnceLock<PathBuf>,
     mode_file: OnceLock<PathBuf>,
     judge_file: OnceLock<PathBuf>,
+    /// «no» si la persona apagó los avisos de escritorio.
+    notify_file: OnceLock<PathBuf>,
     engine_file: OnceLock<PathBuf>,
     movil_dir: OnceLock<PathBuf>,
     starting: tokio::sync::Mutex<()>,
@@ -131,15 +133,28 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let judge_file = data_dir.join("juez.txt");
     hub.set_judge(std::fs::read_to_string(&judge_file).ok().as_deref().map(str::trim));
     let _ = state.judge_file.set(judge_file);
+    let notify_file = data_dir.join("avisos.txt");
+    let _ = state.notify_file.set(notify_file.clone());
     let engine_file = data_dir.join("motor-elegido.txt");
     hub.set_engine(std::fs::read_to_string(&engine_file).ok().as_deref().map(str::trim));
     let _ = state.engine_file.set(engine_file);
 
-    // Hub → ventana.
+    // Hub → ventana, y un aviso de escritorio cuando algo necesita a la persona y no está mirando.
     let (_, mut rx) = hub.subscribe();
     let window = app.clone();
+    let notify_hub = hub.clone();
     tauri::async_runtime::spawn(async move {
-        while let Ok(event) = rx.recv().await {
+        let mut notifier = crate::notify::Notifier::default();
+        loop {
+            let event = match rx.recv().await {
+                Ok(e) => e,
+                // Si la ventana se quedó atrás, se salta lo perdido; no deja de escuchar.
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            };
+            if let Some(n) = notifier.notice(&event) {
+                notify(&window, &notify_hub, &notify_file, &event, n);
+            }
             let _ = window.emit("agent", event);
         }
     });
@@ -246,6 +261,39 @@ pub fn agent_model(state: State<'_, AgentState>, model: Option<String>) -> Resul
         }
     }
     Ok(hub.model().unwrap_or_else(|| "sonnet".to_owned()))
+}
+
+/// Mostrar un aviso si la persona no está mirando Excubia y no los apagó.
+fn notify(app: &AppHandle, hub: &Hub, file: &Path, event: &Value, n: crate::notify::Notice) {
+    use tauri_plugin_notification::NotificationExt;
+    if std::fs::read_to_string(file).is_ok_and(|v| v.trim() == "no") {
+        return;
+    }
+    let window = app.get_webview_window("main");
+    if window.as_ref().is_some_and(|w| w.is_focused().unwrap_or(false) && !w.is_minimized().unwrap_or(false)) {
+        return;
+    }
+    let cid = event.get("conversationId").and_then(Value::as_str).unwrap_or_default();
+    let title = hub.conversations().into_iter().find(|c| c["id"] == cid).and_then(|c| c["title"].as_str().map(str::to_owned));
+    let head = match title {
+        Some(t) => format!("{} · {t}", n.head),
+        None => n.head.to_owned(),
+    };
+    let _ = app.notification().builder().title(head).body(n.body).show();
+    // Y la barra de tareas parpadea hasta que la persona vuelve.
+    if let Some(w) = window {
+        let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
+    }
+}
+
+/// Avisos de escritorio: `true` (predeterminado) o `false`. Se guarda.
+#[tauri::command]
+pub fn agent_notify(state: State<'_, AgentState>, on: Option<bool>) -> bool {
+    let Some(path) = state.notify_file.get() else { return true };
+    if let Some(on) = on {
+        let _ = std::fs::write(path, if on { "si" } else { "no" });
+    }
+    std::fs::read_to_string(path).map_or(true, |v| v.trim() != "no")
 }
 
 /// El juez: `auto` (otro motor revisa cada turno que cambia algo) o `no`. Se guarda.

@@ -32,6 +32,7 @@ export function Settings() {
     <section className="flex-1 space-y-8 overflow-y-auto px-6 py-5">
       <AboutYou />
       <Judge />
+      <Notices />
       <div>
         <h2 className="comic-title text-lg">Aspecto</h2>
         <div className="mt-3 flex flex-wrap gap-3">
@@ -97,6 +98,31 @@ function AboutYou() {
         </label>
       </div>
       <button onClick={() => void save()} className="mt-3 border-2 border-foreground bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground">{saved ? "Guardado ✓" : "Guardar"}</button>
+    </div>
+  );
+}
+
+// Avisos de escritorio cuando Alfred termina o te necesita y no estás mirando Excubia.
+function Notices() {
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    invoke<boolean>("agent_notify", { on: null }).then(setOn).catch(() => undefined);
+  }, []);
+  const pick = (v: boolean) => invoke<boolean>("agent_notify", { on: v }).then(setOn).catch(() => undefined);
+  return (
+    <div>
+      <h2 className="comic-title text-lg">Avisos</h2>
+      <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+        Si no estás mirando Excubia, Windows te avisa cuando Alfred termina, te pide permiso, le falta algo, se detiene o el juez pide revisar. Nunca por el progreso.
+      </p>
+      <div className="mt-3 flex gap-3">
+        {[{ v: true, name: "Avisarme" }, { v: false, name: "Sin avisos" }].map((o) => (
+          <button key={o.name} onClick={() => void pick(o.v)}
+            className={cn("border-2 bg-card px-4 py-2 text-sm", on === o.v ? "border-[var(--accent-text)] font-semibold" : "border-border hover:border-foreground")}>
+            {o.name}{on === o.v ? " · activo" : ""}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

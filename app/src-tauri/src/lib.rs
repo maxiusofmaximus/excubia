@@ -1,4 +1,5 @@
 mod agent;
+mod notify;
 mod claude_auth;
 mod engine;
 mod firewall;
@@ -44,6 +45,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(agent::AgentState::default())
@@ -77,6 +79,7 @@ pub fn run() {
             agent::project_approve_plan,
             agent::costs_summary,
             agent::conversation_archive,
+            agent::agent_notify,
             agent::conversation_queue_clear,
             agent::conversation_general,
             agent::preview_url,
