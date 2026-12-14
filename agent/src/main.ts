@@ -303,7 +303,7 @@ async function runJudge(cid: string, folder: string, worker: string | undefined,
   const blocked: string[] = [];
   const allowRead = (tool: string, input: Record<string, unknown>) => {
     const ok = planAllows(tool, input);
-    if (!ok) blocked.push(`${tool}: ${summarize(input).slice(0, 120)}`);
+    if (!ok) blocked.push(`${tool}: ${summarize(input, 400)}`);
     return ok;
   };
   try {

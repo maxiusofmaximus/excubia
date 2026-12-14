@@ -18,6 +18,11 @@ describe("detectTestCommand: la comprobación final usa las pruebas del propio p
     expect(nodeManager(dir({ "pnpm-lock.yaml": "" }))).toBe("pnpm");
     expect(nodeManager(dir({}), (c) => c === "pnpm")).toBe("pnpm");
   });
+  it("package.json con BOM (PowerShell) o roto no impide encontrar las pruebas", () => {
+    expect(detectTestCommand(dir({ "package.json": '\uFEFF{"type":"module"}', "finance.test.js": "" }))).toBe("node --test");
+    expect(detectTestCommand(dir({ "package.json": '\uFEFF{"scripts":{"test":"node --test"}}' }))).toMatch(/^(npm|pnpm|bun|yarn) test$/);
+    expect(detectTestCommand(dir({ "package.json": "{roto", "a.test.mjs": "" }))).toBe("node --test");
+  });
   it("rust", () => {
     expect(detectTestCommand(dir({ "Cargo.toml": "[package]" }))).toBe("cargo test");
   });

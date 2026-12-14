@@ -27,10 +27,11 @@ export function detectTestCommand(folder: string): string | undefined {
   const pkg = path.join(folder, "package.json");
   if (existsSync(pkg)) {
     try {
-      const test: unknown = JSON.parse(readFileSync(pkg, "utf8"))?.scripts?.test;
+      // Sin la marca BOM: PowerShell 5 la pone al escribir UTF-8 y JSON.parse falla con ella.
+      const test: unknown = JSON.parse(readFileSync(pkg, "utf8").replace(/^\uFEFF/, ""))?.scripts?.test;
       if (typeof test === "string" && !/no test specified/i.test(test)) return `${nodeManager(folder)} test`;
     } catch {
-      return undefined;
+      // package.json roto: se sigue buscando pruebas por otro lado.
     }
   }
   if (existsSync(path.join(folder, "Cargo.toml"))) return "cargo test";

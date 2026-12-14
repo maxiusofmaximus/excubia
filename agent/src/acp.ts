@@ -35,7 +35,10 @@ export function managed(variable: string): string | undefined {
 /** Opencode: el que instaló Excubia, o el del PATH (en Windows es un lanzador .cmd de npm: va por cmd). */
 export function opencodeSpec(): AcpSpec {
   const own = managed("EXCUBIA_OPENCODE");
-  const env = { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permissions: [{ action: "*", resource: "*", effect: "ask" }] }) };
+  // Todo pregunta (y así pasa por la política de Excubia). También en cada agente: sus reglas van detrás de las
+  // globales y la última que coincide gana; «build» deja, por defecto, actuar fuera de la carpeta.
+  const ask = [{ action: "*", resource: "*", effect: "ask" }];
+  const env = { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permissions: ask, agents: { build: { permissions: ask }, general: { permissions: ask }, explore: { permissions: ask } } }) };
   if (own) return { name: "Opencode", command: own, args: ["acp"], env };
   return {
     name: "Opencode",
@@ -199,6 +202,7 @@ export class AcpEngine {
     let cost: number | undefined;
     let denied = 0;
     let spokeAfterDeny = true;
+    const refused: string[] = [];
     const shown = new Set<string>();
     // Las actualizaciones no repiten el nombre ni el tipo: se guardan del primer aviso de cada herramienta.
     const calls = new Map<string, Record<string, unknown>>();
@@ -240,6 +244,7 @@ export class AcpEngine {
       if (verdict === "deny") {
         denied++;
         spokeAfterDeny = false;
+        refused.push(`${req.tool} «${String(req.input.command ?? req.input.file_path ?? req.input.path ?? "").slice(0, 150)}»`);
       }
       const want = verdict === "allow" ? "allow_once" : "reject_once";
       const opt = params.options.find((o) => o.kind === want);
@@ -251,8 +256,18 @@ export class AcpEngine {
     try {
       // ACP no tiene «prompt de sistema»: las instrucciones de Alfred van delante del primer mensaje.
       const body = fresh && opts.preamble ? `<instrucciones>\n${opts.preamble}\n</instrucciones>\n\n${opts.text}` : opts.text;
-      const r = await this.request("session/prompt", { sessionId, prompt: [{ type: "text", text: body }] });
+      let r = await this.request("session/prompt", { sessionId, prompt: [{ type: "text", text: body }] });
       flush();
+      // Estos motores cortan el turno cuando se rechaza un paso. Como con Claude, Alfred sigue sin ese paso y
+      // termina con un resumen (hasta dos veces; si vuelve a cortarse, se le dice a la persona).
+      for (let again = 0; again < 2 && denied > 0 && (!spokeAfterDeny || r?.stopReason !== "end_turn") && !opts.signal.aborted; again++) {
+        denied = 0;
+        spokeAfterDeny = true;
+        const follow = `No se permitió: ${refused.join("; ")}. No lo repitas ni lo intentes por otro camino. Sigue con lo que falta sin ese paso y, al terminar, resume lo que hiciste, cómo usarlo y qué quedó pendiente.`;
+        refused.length = 0;
+        r = await this.request("session/prompt", { sessionId, prompt: [{ type: "text", text: follow }] });
+        flush();
+      }
       if (denied > 0 && (!spokeAfterDeny || r?.stopReason !== "end_turn"))
         send({ type: "text", text: `${this.spec.name} paró el turno al rechazarse un paso. Dime cómo seguir.` });
       send({ type: "done", sessionId, result: r?.stopReason === "end_turn" ? "ok" : undefined, costUsd: cost });
