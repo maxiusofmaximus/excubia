@@ -63,7 +63,11 @@ const HARMLESS_REDIRECT = /\d?>>?\s*(\/dev\/null|\$null|nul)(?=\s|$|[;|&)])|\d?>
 const NULL_DEVICE = /^(\/dev\/null|\$null|nul)$/i;
 
 /** En modo plan los comandos solo pueden mirar: sin los intérpretes ni lo que arranca programas. */
-const PLAN_COMMANDS = new Set([...READ_ONLY].filter((v) => !["node", "python", "python3", "docker", "supabase", "start-process", "start", "invoke-item"].includes(v)));
+const PLAN_COMMANDS = new Set([
+  // Filtros de PowerShell que solo dan forma a lo leído.
+  ..."select-object where-object foreach-object sort-object format-table format-list out-string write-output get-location join-path split-path get-date".split(" "),
+  ...[...READ_ONLY].filter((v) => !["node", "python", "python3", "docker", "supabase", "start-process", "start", "invoke-item"].includes(v)),
+]);
 const PLAN_TOOLS = new Set(["Read", "Glob", "Grep", "LS", "TodoWrite", "ToolSearch", "Skill", "Task", "Agent", "WebFetch", "WebSearch", "mcp__excubia__problema_avisar"]);
 
 /**
@@ -75,7 +79,8 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
   if (PLAN_TOOLS.has(toolName)) return true;
   if (toolName !== "Bash" && toolName !== "PowerShell") return false;
   // Quitadas las redirecciones inocuas, cualquier «>» escribe un archivo.
-  const command = String(input.command ?? "").replace(HARMLESS_REDIRECT, "");
+  // Como en decide(): fuera el «cd» inicial y el envoltorio de shell (Codex manda «powershell.exe -Command "…"»).
+  const command = unwrapShell(String(input.command ?? "").replace(/^cd\s+("[^"]+"|\S+)\s*&&\s*/, "")).replace(HARMLESS_REDIRECT, "");
   if (/>/.test(command)) return false;
   for (const part of command.replace(/\$\(|`/g, ";").split(/&&|\|\||;|\n|\|/)) {
     const ws = words(part.trim());

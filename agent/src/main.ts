@@ -280,6 +280,13 @@ async function runJudge(cid: string, folder: string, worker: string | undefined,
   emit({ type: "verdict_pending", juez: name });
   const prompt = judgePrompt({ request, reply, check });
   let text = "";
+  // Lo que se le negó (para que un fallo del filtro de solo lectura se vea en el veredicto).
+  const blocked: string[] = [];
+  const allowRead = (tool: string, input: Record<string, unknown>) => {
+    const ok = planAllows(tool, input);
+    if (!ok) blocked.push(`${tool}: ${summarize(input).slice(0, 120)}`);
+    return ok;
+  };
   try {
     if (juez === "chatgpt") {
       const engine = (codex ??= new CodexEngine());
@@ -288,12 +295,12 @@ async function runJudge(cid: string, folder: string, worker: string | undefined,
       await engine.prompt({
         key, text: prompt, folder, signal: new AbortController().signal,
         send: (o) => { if (o.type === "text") text += (text ? "\n" : "") + o.text; },
-        gate: async ({ tool, input }) => (planAllows(tool, input) ? "allow" : "deny"),
+        gate: async ({ tool, input }) => (allowRead(tool, input) ? "allow" : "deny"),
       });
       engine.forget(key);
     } else {
       const readOnly = async (tool: string, input: Record<string, unknown>): Promise<PermissionResult> =>
-        planAllows(tool, input) ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "El juez solo lee." };
+        allowRead(tool, input) ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "El juez solo lee." };
       for await (const m of query({
         prompt,
         options: {
@@ -309,7 +316,11 @@ async function runJudge(cid: string, folder: string, worker: string | undefined,
         if (m.type === "result" && m.subtype === "success") text = m.result;
       }
     }
-    emit({ type: "verdict", juez: name, ...parseVerdict(text) });
+    const v = parseVerdict(text);
+    if (blocked.length) v.resumen += `
+
+_(Al juez se le negó, por ser solo lectura: ${blocked.slice(0, 3).join("; ")})_`;
+    emit({ type: "verdict", juez: name, ...v });
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     const missing = /no se pudo arrancar|ENOENT|not recognized|no se reconoce/i.test(detail);

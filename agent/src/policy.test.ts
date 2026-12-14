@@ -193,3 +193,14 @@ describe("modificadores de Windows en Git Bash", () => {
     expect(decide("Bash", { command }, "D:\\p").kind).toBe("allow");
   });
 });
+
+describe("el juez con Codex en Windows", () => {
+  it("lee aunque el comando venga envuelto en powershell.exe -Command", () => {
+    const command = `cd "D:\\p" && "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -Raw dias.js | Select-Object -First 40"`;
+    expect(planAllows("Bash", { command })).toBe(true);
+    expect(planAllows("Bash", { command: `"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git diff --stat; rg -n Navidad"` })).toBe(true);
+  });
+  it("pero no escribe por ese camino", () => {
+    expect(planAllows("Bash", { command: `"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Set-Content x.js 'hola'"` })).toBe(false);
+  });
+});
