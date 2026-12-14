@@ -323,6 +323,19 @@ pub fn project_goal(state: State<'_, AgentState>, folder: String, goal: String) 
     hub(&state)?.set_goal(&folder, &goal).map_err(|e| e.to_string())
 }
 
+/// Lo que gastan los motores: último turno y total de la conversación, hoy, este mes y las últimas ejecuciones.
+#[tauri::command]
+pub fn costs_summary(state: State<'_, AgentState>, conversation_id: Option<String>) -> Result<serde_json::Value, String> {
+    Ok(hub(&state)?.costs(conversation_id.as_deref()))
+}
+
+/// La diferencia de la hora local con UTC (segundos), para fechas y «hoy» locales.
+#[tauri::command]
+pub fn set_utc_offset(state: State<'_, AgentState>, secs: i64) -> Result<(), String> {
+    hub(&state)?.set_utc_offset(secs);
+    Ok(())
+}
+
 /// Aprobar el plan de un proyecto; con conversación, Alfred empieza allí.
 #[tauri::command]
 pub fn project_approve_plan(state: State<'_, AgentState>, folder: String, conversation_id: Option<String>) -> Result<(), String> {

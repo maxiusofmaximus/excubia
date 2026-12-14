@@ -5,6 +5,7 @@ import { Nav, type Screen } from "@/components/Nav";
 import { Thread } from "@/components/Thread";
 import { Waiting } from "@/components/Waiting";
 import { ApprovalBubble } from "@/components/ApprovalCard";
+import { CostLine } from "@/components/CostLine";
 import { DecisionCard, SavedAnswers } from "@/components/DecisionCard";
 import { invoke } from "@tauri-apps/api/core";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -54,6 +55,8 @@ export default function App() {
     if (!picked) void invoke<string | null>("last_folder").then((f) => f && setFolder(f)).catch(() => undefined);
   }, [picked]);
   const [text, setText] = useState("");
+  // «Hoy» y las fechas del registro, en tu hora local.
+  useEffect(() => void invoke("set_utc_offset", { secs: -new Date().getTimezoneOffset() * 60 }).catch(() => undefined), []);
 
   /** Archivo abierto en el visor (los que nombran Alfred o sus decisiones). */
   const [viewing, setViewing] = useState<string | undefined>();
@@ -216,9 +219,7 @@ export default function App() {
                 {session.engineError && lastText && (
                   <Button onClick={retry}>Reintentar</Button>
                 )}
-                {session.status === "done" && session.lastCostUsd !== undefined && (
-                  <p className="font-mono text-xs text-muted-foreground">Coste: {session.lastCostUsd.toFixed(3)} US$</p>
-                )}
+                {!busy && <CostLine conversationId={conversationId} version={listVersion} />}
               </div>
             </section>
             <footer className="bg-background px-6 pt-2 pb-3">

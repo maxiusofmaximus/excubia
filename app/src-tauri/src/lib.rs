@@ -75,6 +75,8 @@ pub fn run() {
             agent::decision_answer,
             agent::decisions_send,
             agent::project_approve_plan,
+            agent::costs_summary,
+            agent::set_utc_offset,
             agent::decision_dismiss,
             agent::project_file_read,
             agent::claude_status,

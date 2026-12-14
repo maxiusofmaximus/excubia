@@ -62,6 +62,8 @@ struct State {
     projects: HashMap<String, Value>,
     /// Decisiones vigentes por carpeta (clave normalizada): `[{pregunta, respuesta, fecha, conversationId}]`.
     decided: HashMap<String, Vec<Value>>,
+    /// Diferencia de la hora local con UTC, en segundos (la pone el escritorio): fechas y «hoy» locales.
+    utc_offset: i64,
 }
 
 pub struct Hub {
@@ -150,6 +152,22 @@ fn with_answers(answers: &[(String, String)], text: &str) -> String {
 }
 
 /// Fecha (AAAA-MM-DD, UTC) de un instante en segundos.
+/// Lo que costó cada turno de una conversación: el motor da el acumulado de su sesión, así que el turno es
+/// la diferencia con el anterior de la misma sesión (o el total, si la sesión es nueva). Usa `turnUsd` si ya
+/// está calculado. Devuelve (instante si se sabe, coste del turno).
+fn turn_costs(history: &[Value]) -> Vec<(Option<u64>, f64)> {
+    let mut last: HashMap<String, f64> = HashMap::new();
+    let mut out = Vec::new();
+    for e in history.iter().filter(|e| kind(e) == Some("done")) {
+        let Some(total) = e.get("costUsd").and_then(Value::as_f64) else { continue };
+        let session = e.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let prev = last.insert(session, total).unwrap_or(0.0);
+        let turn = e.get("turnUsd").and_then(Value::as_f64).unwrap_or(if total >= prev { total - prev } else { total });
+        out.push((e.get("at").and_then(Value::as_u64), turn));
+    }
+    out
+}
+
 fn date(secs: u64) -> String {
     // Días desde 1970 a fecha civil (algoritmo de Howard Hinnant).
     let z = (secs / 86_400) as i64 + 719_468;
@@ -334,9 +352,20 @@ impl Hub {
     }
 
     /// Un evento salido del agente (o del propio hub) para todos. Si es de una conversación, se guarda en ella.
-    pub fn publish(&self, event: Value) {
+    pub fn publish(&self, mut event: Value) {
         let k = kind(&event).map(str::to_owned);
         let cid = event.get("conversationId").and_then(Value::as_str).map(str::to_owned);
+        if let (Some("done"), Some(c)) = (k.as_deref(), &cid) {
+            // Cuándo acabó y lo que costó este turno (el motor solo da el acumulado de la sesión).
+            event["at"] = json!(now());
+            if event.get("costUsd").and_then(Value::as_f64).is_some() {
+                let mut history = self.history(c).unwrap_or_default();
+                history.push(event.clone());
+                if let Some((_, turn)) = turn_costs(&history).last() {
+                    event["turnUsd"] = json!((turn * 1e6).round() / 1e6);
+                }
+            }
+        }
         let mut expired = Vec::new();
         {
             let mut s = self.lock();
@@ -560,13 +589,56 @@ impl Hub {
         self.publish(json!({ "type": "decision_answered", "id": id, "pregunta": question, "respuesta": answer, "origin": origin, "conversationId": conversation }));
         {
             let mut s = self.lock();
+            let today = date(now().saturating_add_signed(s.utc_offset));
             let list = s.decided.entry(key(&folder)).or_default();
             // La misma pregunta otra vez: vale la última respuesta.
             list.retain(|d| d["pregunta"].as_str() != Some(question.as_str()));
-            list.push(json!({ "pregunta": question, "respuesta": answer, "fecha": date(now()), "conversationId": conversation }));
+            list.push(json!({ "pregunta": question, "respuesta": answer, "fecha": today, "conversationId": conversation }));
             self.save_decided(&s);
         }
         Ok(self.send_when_complete(conversation, origin))
+    }
+
+    /// La diferencia de la hora local con UTC (segundos), para que «hoy» y las fechas sean las tuyas.
+    pub fn set_utc_offset(&self, secs: i64) {
+        self.lock().utc_offset = secs.clamp(-14 * 3600, 14 * 3600);
+    }
+
+    /// Lo que gastan los motores: el último turno y el total de `conversation`, hoy, este mes y las últimas
+    /// ejecuciones de todas las conversaciones. Con suscripción es el precio de API equivalente (cupo), no un cobro.
+    pub fn costs(&self, conversation: Option<&str>) -> Value {
+        let (metas, offset) = {
+            let s = self.lock();
+            (s.conversations.clone(), s.utc_offset)
+        };
+        let local = |t: u64| t.saturating_add_signed(offset);
+        let today = date(local(now()));
+        let month = &today[..7];
+        let (mut day_total, mut month_total) = (0.0, 0.0);
+        let mut recent: Vec<Value> = Vec::new();
+        let (mut turn, mut total) = (None, 0.0);
+        for (id, m) in &metas {
+            let costs = turn_costs(&self.history(id).unwrap_or_default());
+            for (at, usd) in &costs {
+                if let Some(at) = at {
+                    let d = date(local(*at));
+                    if d == today {
+                        day_total += usd;
+                    }
+                    if d.starts_with(month) {
+                        month_total += usd;
+                    }
+                    recent.push(json!({ "conversationId": id, "title": m.title, "at": at, "usd": usd }));
+                }
+            }
+            if Some(id.as_str()) == conversation {
+                turn = costs.last().map(|(_, usd)| *usd);
+                total = costs.iter().map(|(_, usd)| usd).sum();
+            }
+        }
+        recent.sort_by(|a, b| b["at"].as_u64().cmp(&a["at"].as_u64()));
+        recent.truncate(8);
+        json!({ "turn": turn, "conversation": total, "today": day_total, "month": month_total, "recent": recent })
     }
 
     /// Mandar ya a Alfred las respuestas guardadas, aunque queden decisiones sin contestar.
@@ -877,6 +949,29 @@ mod tests {
         drop(hub);
         let (again, _rx) = Hub::with_store(path);
         assert_eq!(again.decided("D:\\ie").len(), 3);
+    }
+
+    #[test]
+    fn each_turn_costs_the_difference_with_the_previous_one_of_its_session() {
+        let path = temp_store("costs");
+        let (hub, _rx) = Hub::with_store(path);
+        let id = hub.prompt("uno", None, Some("D:\\a"), "pc").unwrap();
+        reply(&hub, &id, &[json!({ "type": "done", "sessionId": "s1", "costUsd": 0.12 })]);
+        hub.prompt("dos", Some(&id), None, "pc").unwrap();
+        reply(&hub, &id, &[json!({ "type": "done", "sessionId": "s1", "costUsd": 0.20 })]);
+        // Sesión nueva (el motor empezó de cero): su primer turno es su total.
+        hub.prompt("tres", Some(&id), None, "pc").unwrap();
+        reply(&hub, &id, &[json!({ "type": "done", "sessionId": "s2", "costUsd": 0.05 })]);
+        let last = hub.history(&id).unwrap().into_iter().rev().find(|e| e["type"] == "done").unwrap();
+        assert_eq!(last["turnUsd"], json!(0.05));
+        assert!(last["at"].as_u64().is_some());
+        let c = hub.costs(Some(&id));
+        assert!((c["turn"].as_f64().unwrap() - 0.05).abs() < 1e-9);
+        assert!((c["conversation"].as_f64().unwrap() - 0.25).abs() < 1e-9, "0,12 + 0,08 + 0,05");
+        assert!((c["today"].as_f64().unwrap() - 0.25).abs() < 1e-9);
+        assert_eq!(c["recent"].as_array().unwrap().len(), 3);
+        hub.set_utc_offset(-5 * 3600);
+        assert!((hub.costs(None)["month"].as_f64().unwrap() - 0.25).abs() < 1e-9);
     }
 
     #[test]
