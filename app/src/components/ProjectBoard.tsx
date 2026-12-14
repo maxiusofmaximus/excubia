@@ -74,6 +74,21 @@ export function ProjectBoard({ project, onOpen, onNew, onChanged }: { project: P
           })}
         </div>
 
+        {(project.decided ?? []).length > 0 && (
+          <details className="space-y-2">
+            <summary className="comic-title cursor-pointer text-xs text-muted-foreground">Decisiones tomadas · {project.decided.length}</summary>
+            <p className="text-xs text-muted-foreground">Alfred las recibe al empezar cada turno y mandan sobre lo que digan los documentos.</p>
+            <ul className="space-y-1.5">
+              {[...project.decided].reverse().map((d) => (
+                <li key={d.pregunta} className="border bg-card px-3 py-2 text-sm">
+                  <p className="text-muted-foreground">{d.pregunta}</p>
+                  <p className="font-semibold">{d.respuesta} <span className="font-mono text-xs font-normal text-muted-foreground">· {d.fecha}</span></p>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
         <div className="space-y-2">
           <p className="comic-title text-xs text-muted-foreground">Conversaciones</p>
           {project.conversations.map((c) => (

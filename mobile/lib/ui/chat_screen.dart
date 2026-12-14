@@ -169,6 +169,21 @@ class _ChatScreenState extends State<ChatScreen> {
   Iterable<Widget> _nextDecision(Session s) sync* {
     final queue = [...s.decisions.where((d) => !c.later.contains(d.id)), ...s.decisions.where((d) => c.later.contains(d.id))];
     if (queue.isNotEmpty) yield _decision(queue.first, queue.length);
+    final cid = c.openId;
+    if (s.ready > 0 && cid != null) {
+      yield Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: SavedAnswers(
+          count: s.ready,
+          left: s.decisions.length,
+          working: s.status == Status.working || s.status == Status.blocked,
+          onSend: () async {
+            final err = await c.sendAnswers(cid);
+            if (err != null) _toast(err);
+          },
+        ),
+      );
+    }
   }
 
   Widget _decision(Decision d, int total) => Padding(

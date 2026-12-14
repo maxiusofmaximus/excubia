@@ -90,4 +90,18 @@ void main() {
     expect(s.grants, ['D:\\a', 'D:\\b']);
     expect(s.folder, 'D:\\a');
   });
+
+  test('la recomendada viaja con la decisión y las respuestas guardadas se cuentan hasta salir', () {
+    var s = const Session();
+    s = reduce(s, {'type': 'decision', 'id': 'd1', 'pregunta': '¿Correo?', 'opciones': ['Brevo', 'Otro'], 'recomendada': 'Brevo', 'porque': 'ya está pagado'});
+    expect(s.decisions.single.recomendada, 'Brevo');
+    expect(s.decisions.single.porque, 'ya está pagado');
+    s = reduce(s, {'type': 'decision', 'id': 'd2', 'pregunta': '¿IA?', 'opciones': []});
+    s = reduce(s, {'type': 'decision', 'id': 'd3', 'pregunta': '¿Storage?', 'opciones': []});
+    s = reduce(s, {'type': 'decision_answered', 'id': 'd1', 'respuesta': 'Brevo'});
+    s = reduce(s, {'type': 'decision_answered', 'id': 'd2', 'descartada': true});
+    expect(s.ready, 1);
+    s = reduce(s, {'type': 'user', 'text': 'Mi decisión: …'});
+    expect(s.ready, 0);
+  });
 }

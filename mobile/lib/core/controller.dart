@@ -204,6 +204,17 @@ class Conversation extends ChangeNotifier {
     }
   }
 
+  /// Mandar ya las respuestas guardadas de una conversación.
+  Future<String?> sendAnswers(String conversationId) async {
+    try {
+      await client.sendAnswers(conversationId);
+      unawaited(refreshList());
+      return null;
+    } on Object catch (e) {
+      return e.toString();
+    }
+  }
+
   /// Decisiones dejadas para después: van al final de la cola.
   final List<String> later = [];
 

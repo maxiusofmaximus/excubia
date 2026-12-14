@@ -60,6 +60,8 @@ struct State {
     engine: Option<String>,
     /// Proyectos por carpeta (clave normalizada): `{folder, goal, created, tasks: [{titulo, estado, conversationId, updated}]}`.
     projects: HashMap<String, Value>,
+    /// Decisiones vigentes por carpeta (clave normalizada): `[{pregunta, respuesta, fecha, conversationId}]`.
+    decided: HashMap<String, Vec<Value>>,
 }
 
 pub struct Hub {
@@ -108,6 +110,60 @@ fn pending_decisions(history: &[Value]) -> Vec<Value> {
     history.iter().filter(|e| kind(e) == Some("decision") && e.get("id").and_then(Value::as_str).is_some_and(|id| !answered.contains(id))).cloned().collect()
 }
 
+/// Respuestas a decisiones que Alfred aún no recibió: las dadas después del último mensaje a Alfred.
+/// Viajan juntas en el siguiente (las de antes iban una a una, cada una con su mensaje).
+fn unsent_answers(history: &[Value]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for e in history {
+        match kind(e) {
+            Some("user") => out.clear(),
+            Some("decision_answered") if e.get("descartada").is_none() => {
+                let id = e.get("id").and_then(Value::as_str);
+                let question = e.get("pregunta").and_then(Value::as_str).map(str::to_owned).or_else(|| {
+                    history.iter().find(|d| kind(d) == Some("decision") && d.get("id").and_then(Value::as_str) == id).and_then(|d| d.get("pregunta")).and_then(Value::as_str).map(str::to_owned)
+                });
+                if let (Some(q), Some(a)) = (question, e.get("respuesta").and_then(Value::as_str)) {
+                    out.push((q, a.to_owned()));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// El mensaje que lleva a Alfred las respuestas juntas, antes de lo que la persona escriba.
+fn with_answers(answers: &[(String, String)], text: &str) -> String {
+    if answers.is_empty() {
+        return text.to_owned();
+    }
+    let list: Vec<String> = answers.iter().map(|(q, a)| format!("- «{q}»: {a}")).collect();
+    let head = if answers.len() == 1 { "Mi decisión" } else { "Mis decisiones" };
+    let text = text.trim();
+    if text.is_empty() { format!("{head}:
+{}", list.join("
+")) } else { format!("{head}:
+{}
+
+{text}", list.join("
+")) }
+}
+
+/// Fecha (AAAA-MM-DD, UTC) de un instante en segundos.
+fn date(secs: u64) -> String {
+    // Días desde 1970 a fecha civil (algoritmo de Howard Hinnant).
+    let z = (secs / 86_400) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 fn terminal(e: Option<&Value>) -> bool {
     matches!(e.and_then(kind), None | Some("done") | Some("exited") | Some("engine_error") | Some("decision") | Some("decision_answered"))
 }
@@ -136,6 +192,9 @@ impl Hub {
                     s.projects.insert(key(f), p.clone());
                 }
             }
+        }
+        if let Some(map) = std::fs::read_to_string(hub.decided_file().unwrap_or_default()).ok().and_then(|t| serde_json::from_str::<HashMap<String, Vec<Value>>>(&t).ok()) {
+            hub.lock().decided = map;
         }
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let path = entry.path();
@@ -231,6 +290,21 @@ impl Hub {
         self.dir.as_ref().map(|d| d.with_file_name("proyectos.json"))
     }
 
+    fn decided_file(&self) -> Option<PathBuf> {
+        self.dir.as_ref().map(|d| d.with_file_name("decisiones.json"))
+    }
+
+    fn save_decided(&self, s: &State) {
+        if let Some(path) = self.decided_file() {
+            let _ = std::fs::write(path, serde_json::to_string_pretty(&s.decided).unwrap_or_default());
+        }
+    }
+
+    /// Las decisiones vigentes de una carpeta, de la más antigua a la más reciente.
+    pub fn decided(&self, folder: &str) -> Vec<Value> {
+        self.lock().decided.get(&key(folder)).cloned().unwrap_or_default()
+    }
+
     fn save_projects(&self, s: &State) {
         if let Some(path) = self.projects_file() {
             let list: Vec<&Value> = s.projects.values().collect();
@@ -315,6 +389,10 @@ impl Hub {
             }
         }
         let _ = self.events.send(event);
+        if let (Some("done"), Some(c)) = (k.as_deref(), &cid) {
+            // Respuestas dadas mientras Alfred trabajaba: le llegan al terminar si no queda nada por contestar.
+            self.send_when_complete(c, "excubia");
+        }
         for id in expired {
             self.publish(json!({ "type": "approval_answered", "id": id, "allow": false, "origin": "caducada", "conversationId": cid }));
         }
@@ -379,6 +457,11 @@ impl Hub {
     /// Pedir algo al agente: en una conversación que ya existe, o en una nueva dentro de `folder`.
     /// Devuelve el id de la conversación. Varias conversaciones pueden trabajar a la vez.
     pub fn prompt(&self, text: &str, conversation: Option<&str>, folder: Option<&str>, origin: &str) -> Result<String, HubError> {
+        // Las respuestas a decisiones que aún no le llegaron viajan delante de lo que escribas.
+        let text = &match conversation {
+            Some(c) => with_answers(&unsent_answers(&self.history(c).unwrap_or_default()), text),
+            None => text.to_owned(),
+        };
         let (id, folder) = match conversation {
             Some(id) => {
                 let s = self.lock();
@@ -400,10 +483,10 @@ impl Hub {
                 (id, folder)
             }
         };
-        let (session_id, model, mode, engine, project) = {
+        let (session_id, model, mode, engine, project, decided) = {
             let mut s = self.lock();
             s.running.insert(id.clone());
-            (s.sessions.get(&id).cloned(), s.model.clone(), s.mode.clone(), s.engine.clone(), s.projects.get(&key(&folder)).cloned())
+            (s.sessions.get(&id).cloned(), s.model.clone(), s.mode.clone(), s.engine.clone(), s.projects.get(&key(&folder)).cloned(), s.decided.get(&key(&folder)).cloned().unwrap_or_default())
         };
         self.publish(json!({ "type": "user", "text": text, "origin": origin, "folder": folder, "conversationId": id }));
         let mut msg = json!({ "type": "prompt", "text": text, "folder": folder, "conversationId": id });
@@ -422,6 +505,11 @@ impl Hub {
         if let Some(p) = project {
             // Alfred trabaja sabiendo el objetivo (con las palabras de la persona) y el tablero.
             msg["project"] = json!({ "goal": p["goal"], "tasks": p["tasks"] });
+        }
+        if !decided.is_empty() {
+            // Las vigentes, en cada turno: Alfred nunca trabaja con decisiones viejas. Las 40 últimas bastan.
+            let recent = &decided[decided.len().saturating_sub(40)..];
+            msg["decisions"] = json!(recent.iter().map(|d| json!({ "pregunta": d["pregunta"], "respuesta": d["respuesta"], "fecha": d["fecha"] })).collect::<Vec<_>>());
         }
         self.inbound.send(msg).map_err(|_| HubError::AgentGone)?;
         Ok(id)
@@ -459,18 +547,43 @@ impl Hub {
         running.into_iter().find(|c| self.history(c).is_ok_and(|h| h.iter().any(|e| kind(e) == Some("approval_request") && e.get("id").and_then(Value::as_str) == Some(card))))
     }
 
-    /// Responder una decisión pendiente de una conversación: queda anotada y Alfred la recibe allí.
-    pub fn decide(&self, conversation: &str, id: &str, answer: &str, origin: &str) -> Result<String, HubError> {
+    /// Responder una decisión pendiente: queda anotada en la conversación y en las decisiones vigentes de la
+    /// carpeta. Alfred recibe todas las respuestas juntas cuando ya no queda ninguna por contestar (o con
+    /// «Enviar ya», o delante del siguiente mensaje). Devuelve si se le mandaron ya.
+    pub fn decide(&self, conversation: &str, id: &str, answer: &str, origin: &str) -> Result<bool, HubError> {
         let question = pending_decisions(&self.history(conversation)?)
             .into_iter()
             .find(|d| d.get("id").and_then(Value::as_str) == Some(id))
             .and_then(|d| d.get("pregunta").and_then(Value::as_str).map(str::to_owned))
             .ok_or(HubError::NotPending)?;
-        if self.lock().running.contains(conversation) {
-            return Err(HubError::Busy);
+        let folder = self.conversation_folder(conversation).ok_or(HubError::NoConversation)?;
+        self.publish(json!({ "type": "decision_answered", "id": id, "pregunta": question, "respuesta": answer, "origin": origin, "conversationId": conversation }));
+        {
+            let mut s = self.lock();
+            let list = s.decided.entry(key(&folder)).or_default();
+            // La misma pregunta otra vez: vale la última respuesta.
+            list.retain(|d| d["pregunta"].as_str() != Some(question.as_str()));
+            list.push(json!({ "pregunta": question, "respuesta": answer, "fecha": date(now()), "conversationId": conversation }));
+            self.save_decided(&s);
         }
-        self.publish(json!({ "type": "decision_answered", "id": id, "respuesta": answer, "origin": origin, "conversationId": conversation }));
-        self.prompt(&format!("Mi decisión sobre «{question}»: {answer}"), Some(conversation), None, origin)
+        Ok(self.send_when_complete(conversation, origin))
+    }
+
+    /// Mandar ya a Alfred las respuestas guardadas, aunque queden decisiones sin contestar.
+    pub fn send_answers(&self, conversation: &str, origin: &str) -> Result<String, HubError> {
+        if unsent_answers(&self.history(conversation)?).is_empty() {
+            return Err(HubError::NotPending);
+        }
+        self.prompt("", Some(conversation), None, origin)
+    }
+
+    /// Si ya no queda ninguna decisión por contestar y Alfred está libre, le llegan las respuestas juntas.
+    fn send_when_complete(&self, conversation: &str, origin: &str) -> bool {
+        let Ok(history) = self.history(conversation) else { return false };
+        if !pending_decisions(&history).is_empty() || unsent_answers(&history).is_empty() || self.lock().running.contains(conversation) {
+            return false;
+        }
+        self.prompt("", Some(conversation), None, origin).is_ok()
     }
 
     /// Quitar una decisión que sobra (ya decidida o que no procede) sin mandarle nada a Alfred.
@@ -479,6 +592,7 @@ impl Hub {
             return Err(HubError::NotPending);
         }
         self.publish(json!({ "type": "decision_answered", "id": id, "descartada": true, "origin": origin, "conversationId": conversation }));
+        self.send_when_complete(conversation, origin);
         Ok(())
     }
 
@@ -493,6 +607,7 @@ impl Hub {
             .map(|(id, m)| {
                 let history = self.history(&id).unwrap_or_default();
                 let decisions = pending_decisions(&history);
+                let ready = unsent_answers(&history).len();
                 // Tarjetas de permiso que esperan en esta conversación (Alfred está parado hasta que respondas).
                 let approvals = history.iter().filter(|e| kind(e) == Some("approval_request") && e.get("id").and_then(Value::as_str).is_some_and(|id| cards.contains_key(id))).count();
                 let last = history.iter().rev().find(|e| kind(e) == Some("text")).and_then(|e| e.get("text")).and_then(Value::as_str).map(|t| t.chars().take(140).collect::<String>());
@@ -511,6 +626,7 @@ impl Hub {
                     "pending": decisions.len(),
                     "approvals": approvals,
                     "decisions": decisions,
+                    "ready": ready,
                     "last": last,
                     "updated": updated,
                 })
@@ -581,8 +697,9 @@ impl Hub {
                     "tasks": tasks,
                     "progress": if tasks.is_empty() { 0 } else { done * 100 / tasks.len() },
                     "forYou": for_you,
+                    "decided": self.decided(&folder),
                     "running": convs.iter().any(|c| c["running"] == true),
-                    "conversations": convs.iter().map(|c| json!({ "id": c["id"], "title": c["title"], "running": c["running"], "pending": c["pending"] })).collect::<Vec<_>>(),
+                    "conversations": convs.iter().map(|c| json!({ "id": c["id"], "title": c["title"], "running": c["running"], "pending": c["pending"], "ready": c["ready"] })).collect::<Vec<_>>(),
                 })
             })
             .collect();
@@ -696,10 +813,61 @@ mod tests {
         assert_eq!(hub.conversations()[0]["pending"], json!(2));
         hub.dismiss(&id, "d2", "pc").unwrap();
         while rx.try_recv().is_ok() {}
-        hub.decide(&id, "d1", "Todavía no", "movil").unwrap();
-        assert_eq!(rx.try_recv().unwrap()["text"], json!("Mi decisión sobre «¿Aplico las migraciones?»: Todavía no"));
+        // Era la última por contestar: le llega a Alfred en ese momento.
+        assert_eq!(hub.decide(&id, "d1", "Todavía no", "movil"), Ok(true));
+        assert_eq!(rx.try_recv().unwrap()["text"], json!("Mi decisión:\n- «¿Aplico las migraciones?»: Todavía no"));
         assert_eq!(hub.conversations()[0]["pending"], json!(0));
         assert_eq!(hub.decide(&id, "d1", "Sí", "pc"), Err(HubError::NotPending));
+    }
+
+    #[test]
+    fn answers_travel_together_and_stay_as_the_folders_current_decisions() {
+        let path = temp_store("together");
+        let (hub, mut rx) = Hub::with_store(path.clone());
+        let id = hub.prompt("revisa", None, Some("D:\\ie"), "pc").unwrap();
+        let ask = |n: &str, q: &str| json!({ "type": "decision", "id": n, "pregunta": q, "opciones": [] });
+        reply(&hub, &id, &[ask("d1", "¿Correo?"), ask("d2", "¿IA?"), ask("d3", "¿Storage?"), json!({ "type": "done" })]);
+        while rx.try_recv().is_ok() {}
+        // Mientras quedan preguntas, las respuestas esperan.
+        assert_eq!(hub.decide(&id, "d1", "Brevo", "escritorio"), Ok(false));
+        assert!(rx.try_recv().is_err());
+        assert_eq!(hub.conversations()[0]["ready"], 1);
+        // «Enviar ya» manda lo contestado aunque quede algo.
+        hub.send_answers(&id, "escritorio").unwrap();
+        assert_eq!(rx.try_recv().unwrap()["text"], json!("Mi decisión:\n- «¿Correo?»: Brevo"));
+        assert_eq!(hub.send_answers(&id, "escritorio"), Err(HubError::NotPending));
+        // Contestar mientras Alfred trabaja: no da «ocupado»; llega todo junto al terminar.
+        assert_eq!(hub.decide(&id, "d2", "NVIDIA NIM", "escritorio"), Ok(false));
+        assert_eq!(hub.decide(&id, "d3", "Bucket privado", "movil"), Ok(false));
+        reply(&hub, &id, &[json!({ "type": "done" })]);
+        let sent = rx.try_recv().unwrap();
+        assert_eq!(sent["text"], json!("Mis decisiones:\n- «¿IA?»: NVIDIA NIM\n- «¿Storage?»: Bucket privado"));
+        // Las tres quedan como decisiones vigentes de la carpeta y viajan en cada turno.
+        assert_eq!(sent["decisions"].as_array().unwrap().len(), 3);
+        reply(&hub, &id, &[ask("d4", "¿Storage?"), json!({ "type": "done" })]);
+        while rx.try_recv().is_ok() {}
+        hub.decide(&id, "d4", "URLs firmadas", "escritorio").unwrap();
+        let decided = hub.decided("d:\\ie\\");
+        assert_eq!(decided.len(), 3, "la misma pregunta otra vez sustituye a la anterior");
+        assert_eq!(decided[2]["respuesta"], "URLs firmadas");
+        // Sobreviven a un reinicio.
+        drop(hub);
+        let (again, _rx) = Hub::with_store(path);
+        assert_eq!(again.decided("D:\\ie").len(), 3);
+    }
+
+    #[test]
+    fn answers_not_yet_sent_go_in_front_of_the_next_message() {
+        let path = temp_store("front");
+        let (hub, mut rx) = Hub::with_store(path);
+        let id = hub.prompt("revisa", None, Some("D:\\ie"), "pc").unwrap();
+        reply(&hub, &id, &[json!({ "type": "decision", "id": "d1", "pregunta": "¿Correo?", "opciones": [] }), json!({ "type": "decision", "id": "d2", "pregunta": "¿IA?", "opciones": [] }), json!({ "type": "done" })]);
+        hub.decide(&id, "d1", "Brevo", "pc").unwrap();
+        while rx.try_recv().is_ok() {}
+        hub.prompt("y revisa el plan", Some(&id), None, "pc").unwrap();
+        assert_eq!(rx.try_recv().unwrap()["text"], json!("Mi decisión:\n- «¿Correo?»: Brevo\n\ny revisa el plan"));
+        assert_eq!(super::date(0), "1970-01-01");
+        assert_eq!(super::date(1_797_164_397), "2026-12-13");
     }
 
     #[test]

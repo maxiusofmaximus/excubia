@@ -43,10 +43,23 @@ class Problem {
 
 /// Algo que Alfred necesita que la persona decida; queda en el proyecto hasta que responde.
 class Decision {
-  const Decision(this.id, this.pregunta, this.opciones);
+  const Decision(this.id, this.pregunta, this.opciones, {this.recomendada, this.porque});
+
+  /// Lee una decisión tal como la manda el PC.
+  factory Decision.fromJson(Map<String, dynamic> e) => Decision(
+        e['id'] is String ? e['id'] as String : '',
+        e['pregunta'] is String ? e['pregunta'] as String : '',
+        (e['opciones'] is List) ? (e['opciones'] as List).whereType<String>().toList() : const <String>[],
+        recomendada: e['recomendada'] is String ? e['recomendada'] as String : null,
+        porque: e['porque'] is String ? e['porque'] as String : null,
+      );
   final String id;
   final String pregunta;
   final List<String> opciones;
+
+  /// La opción que recomienda Alfred y por qué.
+  final String? recomendada;
+  final String? porque;
 }
 
 class EngineError {
@@ -74,6 +87,7 @@ class Session {
     this.folder,
     this.grants = const [],
     this.decisions = const [],
+    this.ready = 0,
   });
 
   final Status status;
@@ -90,6 +104,9 @@ class Session {
   /// Decisiones del proyecto que esperan a la persona.
   final List<Decision> decisions;
 
+  /// Respuestas guardadas que Alfred aún no recibió (le llegan juntas).
+  final int ready;
+
   Session copy({
     Status? status,
     List<Entry>? thread,
@@ -102,6 +119,7 @@ class Session {
     String? folder,
     List<String>? grants,
     List<Decision>? decisions,
+    int? ready,
   }) =>
       Session(
         status: status ?? this.status,
@@ -113,6 +131,7 @@ class Session {
         folder: folder ?? this.folder,
         grants: grants ?? this.grants,
         decisions: decisions ?? this.decisions,
+        ready: ready ?? this.ready,
       );
 }
 
@@ -123,16 +142,16 @@ Session reduce(Session s, Map<String, dynamic> e) {
     case 'decision':
       final id = _s(e, 'id');
       if (s.decisions.any((d) => d.id == id)) return s;
-      final ops = (e['opciones'] is List) ? (e['opciones'] as List).whereType<String>().toList() : <String>[];
-      return s.copy(decisions: [...s.decisions, Decision(id, _s(e, 'pregunta'), ops)]);
+      return s.copy(decisions: [...s.decisions, Decision.fromJson(e)]);
     case 'decision_answered':
-      return s.copy(decisions: s.decisions.where((d) => d.id != e['id']).toList());
+      return s.copy(decisions: s.decisions.where((d) => d.id != e['id']).toList(), ready: e['descartada'] == true ? s.ready : s.ready + 1);
     case 'user':
       return s.copy(
         status: Status.working,
         clearError: true,
         clearCheck: true,
         problems: const [], // un mensaje nuevo responde a lo que faltaba
+        ready: 0, // y lleva las respuestas guardadas
         folder: e['folder'] is String ? e['folder'] as String : null,
         thread: [...s.thread, UserEntry(_s(e, 'text'), fromPhone: e['origin'] == 'movil')],
       );

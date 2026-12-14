@@ -134,9 +134,22 @@ class HomeScreen extends StatelessWidget {
                       ],
                     ),
                   ]),
-                  if (waiting.isNotEmpty || queue.isNotEmpty) ...[
+                  if (waiting.isNotEmpty || queue.isNotEmpty || c.list.any((x) => x.ready > 0)) ...[
                     _section('TE NECESITA · ${waiting.length + queue.length}'),
                     for (final x in waiting) _tile(x, needsYou: true),
+                    for (final x in c.list.where((x) => x.ready > 0))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: SavedAnswers(
+                          count: x.ready,
+                          left: x.pending,
+                          working: x.running,
+                          onSend: () async {
+                            final err = await c.sendAnswers(x.id);
+                            if (err != null && context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+                          },
+                        ),
+                      ),
                     if (queue.isNotEmpty)
                       DecisionCard(
                         key: Key('cola-${queue.first.d.id}'),

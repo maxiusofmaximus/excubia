@@ -323,10 +323,16 @@ pub fn project_goal(state: State<'_, AgentState>, folder: String, goal: String) 
     hub(&state)?.set_goal(&folder, &goal).map_err(|e| e.to_string())
 }
 
-/// Responder una decisión pendiente de una conversación.
+/// Mandar ya a Alfred las respuestas guardadas de una conversación.
 #[tauri::command]
-pub fn decision_answer(state: State<'_, AgentState>, conversation_id: String, id: String, text: String) -> Result<(), String> {
-    hub(&state)?.decide(&conversation_id, &id, text.trim(), "escritorio").map(|_| ()).map_err(|e| e.to_string())
+pub fn decisions_send(state: State<'_, AgentState>, conversation_id: String) -> Result<(), String> {
+    hub(&state)?.send_answers(&conversation_id, "escritorio").map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Responder una decisión pendiente: se guarda y Alfred la recibe con las demás. Devuelve si ya se le mandaron.
+#[tauri::command]
+pub fn decision_answer(state: State<'_, AgentState>, conversation_id: String, id: String, text: String) -> Result<bool, String> {
+    hub(&state)?.decide(&conversation_id, &id, text.trim(), "escritorio").map_err(|e| e.to_string())
 }
 
 /// Quitar una decisión que sobra, sin mandarle nada a Alfred.

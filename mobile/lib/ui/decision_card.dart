@@ -71,8 +71,18 @@ class _DecisionCardState extends State<DecisionCard> {
             Text(d.pregunta, style: const TextStyle(fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final o in d.opciones) OutlinedButton(onPressed: _sending ? null : () => _run(() => widget.onAnswer(o)), child: Text(o)),
+              // La que recomienda Alfred va primera y destacada.
+              for (final o in [...d.opciones.where((o) => o == d.recomendada), ...d.opciones.where((o) => o != d.recomendada)])
+                if (o == d.recomendada)
+                  FilledButton(key: const Key('recomendada'), onPressed: _sending ? null : () => _run(() => widget.onAnswer(o)), child: Text('★ $o'))
+                else
+                  OutlinedButton(onPressed: _sending ? null : () => _run(() => widget.onAnswer(o)), child: Text(o)),
             ]),
+            if (d.porque != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('Alfred recomienda${d.recomendada != null ? ' «${d.recomendada}»' : ''}: ${d.porque}', style: const TextStyle(fontSize: 12, color: Noche.muted)),
+              ),
             TextField(
               controller: _text,
               decoration: InputDecoration(hintText: d.opciones.isEmpty ? 'Tu respuesta' : '…o responde con tus palabras'),
@@ -84,6 +94,31 @@ class _DecisionCardState extends State<DecisionCard> {
             ]),
           ]),
         ),
+      ]),
+    );
+  }
+}
+
+/// Respuestas guardadas que Alfred aún no recibió: le llegan juntas al contestar la última, o ya con el botón.
+class SavedAnswers extends StatelessWidget {
+  const SavedAnswers({super.key, required this.count, required this.left, required this.working, required this.onSend});
+  final int count;
+  final int left;
+  final bool working;
+  final VoidCallback onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    if (count == 0) return const SizedBox.shrink();
+    final what = count == 1 ? '1 respuesta guardada' : '$count respuestas guardadas';
+    final when = working ? 'Alfred las recibe al terminar lo que está haciendo' : left > 0 ? 'Alfred las recibe juntas cuando contestes las $left que quedan' : 'Saliendo hacia Alfred…';
+    return Container(
+      key: const Key('respuestas-guardadas'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: const BoxDecoration(color: Noche.surface, border: Border(left: BorderSide(color: Noche.accent, width: 4))),
+      child: Row(children: [
+        Expanded(child: Text('$what · $when', style: const TextStyle(fontSize: 13))),
+        if (!working && left > 0) TextButton(key: const Key('enviar-ya'), onPressed: onSend, child: const Text('Enviar ya')),
       ]),
     );
   }

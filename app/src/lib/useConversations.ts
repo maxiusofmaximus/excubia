@@ -10,6 +10,8 @@ export interface ConversationSummary {
   running: boolean;
   pending: number;
   approvals: number;
+  /** Respuestas guardadas que Alfred aún no recibió. */
+  ready?: number;
   decisions: Decision[];
   last?: string | null;
   updated: number;

@@ -6,14 +6,14 @@ export interface EngineModels { engine: string; current?: string; options: Array
 export interface Grant { folder: string; grantedAt: string; rules: string[]; never?: string[] }
 export interface Problem { que: string; porque: string }
 /** Algo que Alfred necesita que la persona decida; se guarda en el proyecto hasta que responde. */
-export interface Decision { id: string; pregunta: string; opciones: string[] }
+export interface Decision { id: string; pregunta: string; opciones: string[]; recomendada?: string; porque?: string }
 
 export type AgentEvent =
   | { type: "ready" }
   | { type: "reset" }
   | { type: "conversation"; id: string; folder: string; title: string }
   | ({ type: "decision" } & Decision)
-  | { type: "decision_answered"; id: string; respuesta?: string; origin?: string }
+  | { type: "decision_answered"; id: string; respuesta?: string; origin?: string; descartada?: boolean }
   | { type: "exited" }
   | { type: "user"; text: string; origin?: string; folder?: string }
   | { type: "device_paired"; deviceId: string }
@@ -55,13 +55,15 @@ export interface Session {
   downloadPercent?: number;
   /** Decisiones del proyecto que esperan a la persona. */
   decisions: Decision[];
+  /** Respuestas guardadas que Alfred aún no recibió (le llegan juntas). */
+  ready: number;
   /** Sube cuando algo pudo cambiar la lista de proyectos (para refrescarla). */
   revision: number;
   /** Modelos que ofrece el motor (Opencode los lista al abrir sesión). */
   models?: EngineModels;
 }
 
-export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [], grants: [], decisions: [], revision: 0 };
+export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [], grants: [], decisions: [], ready: 0, revision: 0 };
 
 
 export function reduce(s0: Session, e: AgentEvent): Session {
@@ -75,13 +77,13 @@ export function reduce(s0: Session, e: AgentEvent): Session {
       return s;
     case "decision": {
       const { type: _t, ...d } = e;
-      return s.decisions.some((x) => x.id === d.id) ? s : { ...s, decisions: [...s.decisions, { id: d.id, pregunta: d.pregunta, opciones: d.opciones ?? [] }] };
+      return s.decisions.some((x) => x.id === d.id) ? s : { ...s, decisions: [...s.decisions, { ...d, opciones: d.opciones ?? [] }] };
     }
     case "decision_answered":
-      return { ...s, decisions: s.decisions.filter((d) => d.id !== e.id) };
+      return { ...s, decisions: s.decisions.filter((d) => d.id !== e.id), ready: e.descartada ? s.ready : s.ready + 1 };
     case "user":
       // Un mensaje nuevo responde a lo que faltaba: los avisos anteriores ya no bloquean.
-      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], thread: [...s.thread, { kind: "user", text: e.text }] };
+      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], ready: 0, thread: [...s.thread, { kind: "user", text: e.text }] };
     case "session":
       return { ...s, sessionId: e.sessionId, downloadPercent: undefined };
     case "text":

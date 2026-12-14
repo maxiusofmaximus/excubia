@@ -116,6 +116,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/v1/projects", get(projects))
         .route("/v1/conversations/{id}/decisions/{decision}", post(decision))
         .route("/v1/conversations/{id}/decisions/{decision}/dismiss", post(dismiss_decision))
+        .route("/v1/conversations/{id}/answers", post(send_answers))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     Router::new()
         .route("/v1/health", get(|| async { Json(json!({ "ok": true, "app": "excubia" })) }))
@@ -450,6 +451,14 @@ async fn decision(State(state): State<Arc<AppState>>, UrlPath((id, decision)): U
         return refuse(StatusCode::BAD_REQUEST, "empty");
     }
     match state.hub.decide(&id, &decision, d.text.trim(), "movil") {
+        Ok(_) => StatusCode::ACCEPTED.into_response(),
+        Err(e) => hub_error(&e),
+    }
+}
+
+/// Mandar ya a Alfred las respuestas guardadas, aunque queden decisiones sin contestar.
+async fn send_answers(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> Response {
+    match state.hub.send_answers(&id, "movil") {
         Ok(_) => StatusCode::ACCEPTED.into_response(),
         Err(e) => hub_error(&e),
     }

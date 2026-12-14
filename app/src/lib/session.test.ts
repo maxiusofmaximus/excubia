@@ -95,4 +95,16 @@ describe("conversaciones y decisiones", () => {
     s = reduce(s, { type: "decision_answered", id: "d1", respuesta: "Sí" });
     expect(s.decisions).toEqual([]);
   });
+
+  it("cuenta las respuestas guardadas hasta que salen hacia Alfred", () => {
+    let s = reduce(initialSession, { type: "decision", id: "d1", pregunta: "¿Correo?", opciones: ["Brevo"], recomendada: "Brevo", porque: "ya está pagado" });
+    expect(s.decisions[0].recomendada).toBe("Brevo");
+    s = reduce(s, { type: "decision", id: "d2", pregunta: "¿IA?", opciones: [] });
+    s = reduce(s, { type: "decision", id: "d3", pregunta: "¿Storage?", opciones: [] });
+    s = reduce(s, { type: "decision_answered", id: "d1", respuesta: "Brevo" });
+    s = reduce(s, { type: "decision_answered", id: "d2", descartada: true });
+    expect(s.ready).toBe(1);
+    s = reduce(s, { type: "user", text: "Mi decisión: …" });
+    expect(s.ready).toBe(0);
+  });
 });

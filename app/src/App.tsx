@@ -5,7 +5,7 @@ import { Nav, type Screen } from "@/components/Nav";
 import { Thread } from "@/components/Thread";
 import { Waiting } from "@/components/Waiting";
 import { ApprovalCard } from "@/components/ApprovalCard";
-import { DecisionCard } from "@/components/DecisionCard";
+import { DecisionCard, SavedAnswers } from "@/components/DecisionCard";
 import { invoke } from "@tauri-apps/api/core";
 import { StatusBadge } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
@@ -157,6 +157,8 @@ export default function App() {
                       onDismiss={() => void dismiss(d.id).catch((err) => window.alert(String(err)))} />
                   );
                 })()}
+                <SavedAnswers count={session.ready} left={session.decisions.length} working={session.status === "working" || session.status === "blocked"}
+                  onSend={() => void invoke("decisions_send", { conversationId }).catch((err) => window.alert(String(err)))} />
                 {session.approvals.map((a) => (
                   <ApprovalCard key={a.id} approval={a} onAnswer={(allow, always) => void answer(a.id, allow, always)} />
                 ))}

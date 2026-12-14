@@ -1,3 +1,4 @@
+import { withProject } from "./protocol.ts";
 import { describe, expect, it } from "vitest";
 import { extractDecisions } from "./decisions.ts";
 
@@ -30,5 +31,22 @@ describe("decisiones en el texto de Alfred", () => {
       { titulo: "Función de descuento", estado: "hecho" },
       { titulo: "Carrito", estado: "en curso" },
     ]);
+  });
+
+  it("saca la opción recomendada y el porqué", () => {
+    const r = extractDecisions("DECISIÓN: ¿Aplico las migraciones? || Todavía no (recomendada) || Sí, aplícalas || PORQUE: falta la copia de seguridad");
+    expect(r.decisions[0]).toMatchObject({ pregunta: "¿Aplico las migraciones?", opciones: ["Todavía no", "Sí, aplícalas"], recomendada: "Todavía no", porque: "falta la copia de seguridad" });
+    const plain = extractDecisions("DECISIÓN: ¿Sigo? || Sí || No").decisions[0];
+    expect(plain.recomendada).toBeUndefined();
+    expect(plain.porque).toBeUndefined();
+  });
+
+  it("pasa a Alfred las decisiones vigentes de la carpeta en cada turno", () => {
+    const t = withProject("Sigue", undefined, [{ pregunta: "¿Storage?", respuesta: "Bucket privado", fecha: "2026-12-13" }]);
+    expect(t).toContain("«¿Storage?» → Bucket privado");
+    expect(t).toContain("propón actualizarlo");
+    expect(t.endsWith("Sigue")).toBe(true);
+    expect(withProject("Hola")).toBe("Hola");
+    expect(withProject("Hola", { goal: "Tienda", tasks: [] }, [{ pregunta: "p", respuesta: "r", fecha: "f" }])).toContain("con una línea TAREA");
   });
 });

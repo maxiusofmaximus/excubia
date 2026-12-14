@@ -4,8 +4,8 @@ import { Button } from "@/components/ui/button";
 import type { Decision } from "@/lib/session";
 import { Md } from "@/components/Markdown";
 
-// Una decisión que Alfred dejó pendiente en este proyecto. Se responde con una opción o con texto libre;
-// la respuesta queda anotada y Alfred sigue con ella.
+// Una decisión que Alfred dejó pendiente. Se responde con una opción o con texto libre; la respuesta se
+// guarda y Alfred las recibe todas juntas en un solo mensaje. La opción que recomienda va primera y marcada.
 export function DecisionCard({ decision, position, total, onAnswer, onLater, onDismiss, onOpenFile }: { decision: Decision; position: number; total: number; onAnswer: (text: string) => void; onLater: () => void; onDismiss: () => void; onOpenFile?: (path: string) => void }) {
   const [text, setText] = useState("");
   return (
@@ -18,8 +18,18 @@ export function DecisionCard({ decision, position, total, onAnswer, onLater, onD
         <div className="text-sm font-medium"><Md text={decision.pregunta} onOpenFile={onOpenFile} inline /></div>
         {decision.opciones.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            {decision.opciones.map((o) => <Button key={o} variant="secondary" onClick={() => onAnswer(o)}>{o}</Button>)}
+            {[...decision.opciones].sort((a, b) => Number(b === decision.recomendada) - Number(a === decision.recomendada)).map((o) =>
+              o === decision.recomendada ? (
+                <Button key={o} onClick={() => onAnswer(o)} title="La que recomienda Alfred">★ {o}</Button>
+              ) : (
+                <Button key={o} variant="secondary" onClick={() => onAnswer(o)}>{o}</Button>
+              ))}
           </div>
+        )}
+        {decision.porque && (
+          <p className="text-xs text-muted-foreground">
+            <span className="font-semibold text-foreground">Alfred recomienda{decision.recomendada ? " «" + decision.recomendada + "»" : ""}:</span> {decision.porque}
+          </p>
         )}
         <div className="flex gap-2">
           <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && text.trim() && onAnswer(text.trim())}
@@ -32,5 +42,18 @@ export function DecisionCard({ decision, position, total, onAnswer, onLater, onD
         </div>
       </div>
     </motion.div>
+  );
+}
+
+/** Respuestas guardadas que Alfred aún no recibió: le llegan juntas al contestar la última, o ya con el botón. */
+export function SavedAnswers({ count, left, working, onSend }: { count: number; left: number; working: boolean; onSend: () => void }) {
+  if (count === 0) return null;
+  const what = count === 1 ? "1 respuesta guardada" : `${count} respuestas guardadas`;
+  const when = working ? "Alfred las recibe al terminar lo que está haciendo" : left > 0 ? `Alfred las recibe juntas cuando contestes las ${left} que quedan` : "Saliendo hacia Alfred…";
+  return (
+    <div className="flex items-center gap-3 border-l-4 border-primary bg-card px-4 py-2.5 text-sm">
+      <span className="flex-1"><span className="font-semibold">{what}</span> <span className="text-muted-foreground">· {when}</span></span>
+      {!working && left > 0 && <Button size="sm" variant="secondary" onClick={onSend}>Enviar ya</Button>}
+    </div>
   );
 }

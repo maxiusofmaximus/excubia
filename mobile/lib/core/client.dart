@@ -60,7 +60,7 @@ Future<Pairing> pair({
 
 /// Un proyecto: objetivo con las palabras de la persona, tablero y avance.
 class ProjectInfo {
-  const ProjectInfo({required this.folder, required this.name, required this.goal, required this.progress, required this.tasks, required this.forYou, required this.running});
+  const ProjectInfo({required this.folder, required this.name, required this.goal, required this.progress, required this.tasks, required this.forYou, required this.running, this.decided = const []});
   factory ProjectInfo.fromJson(Map<String, dynamic> j) => ProjectInfo(
         folder: j['folder'] as String? ?? '',
         name: j['project'] as String? ?? '',
@@ -75,6 +75,10 @@ class ProjectInfo {
             (pregunta: d['pregunta'] as String? ?? '', conversationId: d['conversationId'] as String? ?? ''),
         ],
         running: j['running'] == true,
+        decided: [
+          for (final d in (j['decided'] as List? ?? const []).whereType<Map<String, dynamic>>())
+            (pregunta: d['pregunta'] as String? ?? '', respuesta: d['respuesta'] as String? ?? '', fecha: d['fecha'] as String? ?? ''),
+        ],
       );
   final String folder;
   final String name;
@@ -83,11 +87,14 @@ class ProjectInfo {
   final List<({String titulo, String estado, String? conversationId})> tasks;
   final List<({String pregunta, String conversationId})> forYou;
   final bool running;
+
+  /// Decisiones tomadas en la carpeta; Alfred las recibe en cada turno.
+  final List<({String pregunta, String respuesta, String fecha})> decided;
 }
 
 /// Una conversación del PC en la lista (como los chats), con su proyecto (carpeta).
 class ConversationInfo {
-  const ConversationInfo({required this.id, required this.title, required this.folder, required this.project, required this.pending, required this.running, this.last, this.approvals = 0, this.decisions = const []});
+  const ConversationInfo({required this.id, required this.title, required this.folder, required this.project, required this.pending, required this.running, this.last, this.approvals = 0, this.decisions = const [], this.ready = 0});
   factory ConversationInfo.fromJson(Map<String, dynamic> j) => ConversationInfo(
         id: j['id'] as String? ?? '',
         title: j['title'] as String? ?? '',
@@ -97,9 +104,10 @@ class ConversationInfo {
         running: j['running'] == true,
         last: j['last'] as String?,
         approvals: (j['approvals'] as num?)?.toInt() ?? 0,
+        ready: (j['ready'] as num?)?.toInt() ?? 0,
         decisions: [
           for (final d in (j['decisions'] as List? ?? const []).whereType<Map<String, dynamic>>())
-            Decision(d['id'] as String? ?? '', d['pregunta'] as String? ?? '', (d['opciones'] as List? ?? const []).whereType<String>().toList()),
+            Decision.fromJson(d),
         ],
       );
   final String id;
@@ -113,6 +121,9 @@ class ConversationInfo {
   /// Tarjetas de permiso que esperan en esta conversación.
   final int approvals;
   final List<Decision> decisions;
+
+  /// Respuestas guardadas que Alfred aún no recibió.
+  final int ready;
 }
 
 /// Peticiones firmadas al PC emparejado.
@@ -210,15 +221,20 @@ class ExcubiaClient {
     if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
   }
 
-  /// Responder una decisión pendiente. Devuelve false si ya estaba respondida.
+  /// Responder una decisión pendiente (se guarda; Alfred recibe las respuestas juntas). Devuelve false si
+  /// ya estaba respondida.
   Future<bool> decide(String conversationId, String id, String text) async {
     final a = await _post('/v1/conversations/${Uri.encodeComponent(conversationId)}/decisions/${Uri.encodeComponent(id)}', {'text': text});
-    if (a.status == 409) {
-      if (a.body.contains('busy')) throw const ClientException('Alfred todavía está trabajando en esta conversación.');
-      return false;
-    }
+    if (a.status == 409) return false;
     if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
     return true;
+  }
+
+  /// Mandar ya a Alfred las respuestas guardadas, aunque queden decisiones sin contestar.
+  Future<void> sendAnswers(String conversationId) async {
+    final a = await _post('/v1/conversations/${Uri.encodeComponent(conversationId)}/answers', const <String, Object>{});
+    if (a.status == 409 && a.body.contains('busy')) throw const ClientException('Alfred todavía está trabajando; las recibe al terminar.');
+    if (a.status >= 300 && a.status != 409) throw ClientException('El PC respondió ${a.status}.');
   }
 
   /// Quitar una decisión que sobra. Devuelve false si ya no estaba pendiente.

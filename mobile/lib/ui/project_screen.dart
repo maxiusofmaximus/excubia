@@ -65,6 +65,20 @@ class ProjectScreen extends StatelessWidget {
                         ],
                         if (p.tasks.isEmpty)
                           const Padding(padding: EdgeInsets.only(top: 16), child: Text('Alfred todavía no ha propuesto el tablero.', style: TextStyle(color: Noche.muted))),
+                        if (p.decided.isNotEmpty)
+                          ExpansionTile(
+                            key: const Key('decisiones-tomadas'),
+                            tilePadding: EdgeInsets.zero,
+                            title: Text('DECISIONES TOMADAS · ${p.decided.length}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12, color: Noche.muted)),
+                            children: [
+                              for (final d in p.decided.reversed)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 6),
+                                  color: Noche.raised,
+                                  child: ListTile(dense: true, title: Text(d.pregunta, style: const TextStyle(color: Noche.muted)), subtitle: Text('${d.respuesta} · ${d.fecha}', style: const TextStyle(color: Noche.text, fontWeight: FontWeight.w700))),
+                                ),
+                            ],
+                          ),
                       ]),
               ),
             ),

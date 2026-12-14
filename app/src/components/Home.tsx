@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { FolderGit2, MessageSquare, Plus, ShieldAlert } from "lucide-react";
-import { DecisionCard } from "@/components/DecisionCard";
+import { DecisionCard, SavedAnswers } from "@/components/DecisionCard";
 import type { ConversationSummary } from "@/lib/useConversations";
 import type { Project } from "@/lib/useProjects";
 
@@ -21,6 +21,7 @@ export function Home({ conversations, projects, onOpen, onProject, onNew, onOpen
   const queue = [...all.filter((d) => !later.includes(d.id)), ...all.filter((d) => later.includes(d.id))];
   const d = queue[0];
   const waiting = conversations.filter((c) => c.approvals > 0);
+  const saved = conversations.filter((c) => (c.ready ?? 0) > 0);
   const running = conversations.filter((c) => c.running && c.approvals === 0);
   const inProject = (c: ConversationSummary) => projects.some((p) => p.folder.toLowerCase().replace(/[\\/]+$/, "") === c.folder.toLowerCase().replace(/[\\/]+$/, ""));
   const loose = conversations.filter((c) => !inProject(c)).slice(0, 6);
@@ -39,6 +40,13 @@ export function Home({ conversations, projects, onOpen, onProject, onNew, onOpen
                 <span className="flex-1">Alfred espera tu permiso en «{c.title}» <span className="text-muted-foreground">· {c.project}</span></span>
                 <span className="text-xs font-semibold">Abrir</span>
               </button>
+            ))}
+            {saved.map((c) => (
+              <div key={c.id} className="space-y-1">
+                <p className="text-xs text-muted-foreground">{c.project} · {c.title}</p>
+                <SavedAnswers count={c.ready ?? 0} left={c.pending} working={c.running}
+                  onSend={() => void invoke("decisions_send", { conversationId: c.id }).then(onChanged, fail)} />
+              </div>
             ))}
             {d && (
               <div className="space-y-1">
