@@ -19,7 +19,7 @@ export function StatusBadge({ status }: { status: Status }) {
   const loud = status === "blocked" || status === "done" || status === "failed";
   return (
     <span
-      className={loud ? "comic-slab comic-title px-3 py-1 text-xs text-background" : "px-2 py-1 text-xs font-medium"}
+      className={loud ? "comic-slab comic-title shrink-0 px-3 py-1 text-xs text-background" : "shrink-0 px-2 py-1 text-xs font-medium"}
       style={loud ? ({ "--slab-bg": COLOR[status] } as React.CSSProperties) : { color: COLOR[status] }}
     >
       {status === "working" ? <span className="agent-shimmer">{LABEL[status]}…</span> : LABEL[status]}

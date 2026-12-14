@@ -109,8 +109,8 @@ export default function App() {
       <Nav screen={screen} onSelect={setScreen} counts={{ home: needsYou }} version={listVersion} current={conversationId} onOpen={(id) => { void open(id); setConverting(false); }} onNew={() => { startNew(); setConverting(false); }}
         onProject={(f) => { setProjectFolder(f); setScreen("project"); }} projectOf={projectOf} />
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="mx-6 mt-4 flex items-center gap-3">
-          <div className="comic-slab flex flex-1 items-center gap-3 px-6 py-2.5" style={{ "--slab-bg": "var(--secondary)" } as React.CSSProperties}>
+        <header className="mx-6 mt-4 flex min-w-0 items-center gap-3">
+          <div className="comic-slab flex min-w-0 flex-1 items-center gap-3 px-6 py-2.5" style={{ "--slab-bg": "var(--secondary)" } as React.CSSProperties}>
             <AlfredFace status={session.status} size={44} />
             <div className="min-w-0 flex-1">
               <p className="comic-title truncate text-base leading-tight" title={screen === "chat" ? current?.title : undefined}>{screen === "chat" && current ? current.title : "Alfred"}</p>
@@ -132,14 +132,14 @@ export default function App() {
             {screen === "chat" && conversationId && project?.plan && (
               <button disabled={busy} title={busy ? "Espera a que Alfred termine" : "Alfred deja de solo planificar y empieza por la primera tarea"}
                 onClick={() => void invoke("project_approve_plan", { folder: project.folder, conversationId }).catch((err) => window.alert(String(err)))}
-                className="bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-50">Aprobar plan y empezar</button>
+                className="shrink-0 bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-50">Aprobar plan y empezar</button>
             )}
             {screen === "chat" && conversationId && (project ? (
               <button onClick={() => { setProjectFolder(project.folder); setScreen("project"); }} title="Ver el proyecto: objetivo y tablero"
-                className="border px-3 py-1 text-xs font-semibold hover:bg-muted">{project.plan ? "Proyecto · en plan" : `Proyecto · ${project.progress}%`}</button>
+                className="shrink-0 border px-3 py-1 text-xs font-semibold hover:bg-muted">{project.plan ? "Proyecto · en plan" : `Proyecto · ${project.progress}%`}</button>
             ) : (
               <button onClick={() => setConverting(true)} disabled={busy} title="Darle objetivo y tablero a este trabajo"
-                className="border px-3 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-50">Convertir en proyecto</button>
+                className="shrink-0 border px-3 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-50">Convertir en proyecto</button>
             ))}
             {screen === "chat" && <StatusBadge status={session.status} />}
           </div>
