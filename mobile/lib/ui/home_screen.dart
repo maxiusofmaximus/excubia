@@ -17,16 +17,22 @@ class HomeScreen extends StatelessWidget {
   static String _base(String p) => p.split(RegExp(r'[\\/]')).where((x) => x.isNotEmpty).lastOrNull ?? p;
 
   Future<void> _new(BuildContext context) async {
-    if (c.folders.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No hay carpetas concedidas. Concede una en el PC (Excubia → Carpetas).')));
-      return;
-    }
     final picked = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: Noche.surface,
       builder: (_) => SafeArea(
         child: ListView(shrinkWrap: true, children: [
           const Padding(padding: EdgeInsets.all(16), child: Text('¿EN QUÉ CARPETA?', style: TextStyle(fontWeight: FontWeight.w900))),
+          // Para hablar o preguntar, sin trabajar en ninguna carpeta.
+          ListTile(
+            key: const Key('sin-carpeta'),
+            leading: const Icon(Icons.chat_bubble_outline),
+            title: const Text('Sin carpeta'),
+            subtitle: const Text('Para hablar o preguntar: Alfred conversa y busca, pero no cambia archivos', style: TextStyle(fontSize: 11, color: Noche.muted)),
+            onTap: () => Navigator.of(context).pop(''),
+          ),
+          if (c.folders.isEmpty)
+            const Padding(padding: EdgeInsets.fromLTRB(16, 4, 16, 16), child: Text('No hay carpetas concedidas. Concede una en el PC (Excubia → Carpetas).', style: TextStyle(color: Noche.muted))),
           for (final f in c.folders)
             ListTile(title: Text(_base(f)), subtitle: Text(f, style: const TextStyle(fontSize: 11, color: Noche.muted)), onTap: () => Navigator.of(context).pop(f)),
         ]),

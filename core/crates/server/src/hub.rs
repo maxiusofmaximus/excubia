@@ -40,6 +40,8 @@ struct Meta {
     folder: String,
     title: String,
     created: u64,
+    /// Conversación sin carpeta: para hablar, no para trabajar en un proyecto. Alfred solo lee y busca.
+    general: bool,
 }
 
 #[derive(Default)]
@@ -236,6 +238,7 @@ impl Hub {
                 folder: folder.to_owned(),
                 title: meta.get("title").and_then(Value::as_str).map_or_else(|| base(folder), str::to_owned),
                 created: meta.get("created").and_then(Value::as_u64).unwrap_or(0),
+                general: meta.get("general") == Some(&json!(true)),
             };
             {
                 let mut s = hub.lock();
@@ -333,6 +336,34 @@ impl Hub {
             }
         }
         if s.profile.is_object() { s.profile.clone() } else { json!({}) }
+    }
+
+    /// La carpeta de las conversaciones sin carpeta (la crea si hace falta).
+    fn general_dir(&self) -> Option<String> {
+        let dir = self.dir.as_ref()?.with_file_name("sin-carpeta");
+        std::fs::create_dir_all(&dir).ok()?;
+        Some(dir.to_string_lossy().into_owned())
+    }
+
+    /// Pasar una conversación a «Sin carpeta». Sigue en su carpeta de trabajo (para no perder la memoria del
+    /// motor), pero se agrupa aparte, no cuenta para ningún proyecto y Alfred ya solo lee y busca en ella.
+    pub fn make_general(&self, conversation: &str) -> Result<(), HubError> {
+        {
+            let mut s = self.lock();
+            let m = s.conversations.get_mut(conversation).ok_or(HubError::NoConversation)?;
+            m.general = true;
+        }
+        if let Some(path) = self.file(conversation) {
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            if let Some((first, rest)) = text.split_once('\n') {
+                if let Ok(mut meta) = serde_json::from_str::<Value>(first) {
+                    meta["general"] = json!(true);
+                    let _ = std::fs::write(&path, format!("{meta}\n{rest}"));
+                }
+            }
+        }
+        let _ = self.events.send(json!({ "type": "conversation", "id": conversation, "general": true }));
+        Ok(())
     }
 
     fn decided_file(&self) -> Option<PathBuf> {
@@ -555,17 +586,24 @@ impl Hub {
                 (id.to_owned(), m.folder.clone())
             }
             None => {
-                let folder = folder.filter(|f| !f.trim().is_empty()).ok_or(HubError::NoFolder)?.to_owned();
+                // Sin carpeta: una conversación general, que trabaja en una carpeta propia de Excubia.
+                let chosen = folder.filter(|f| !f.trim().is_empty()).map(str::to_owned);
+                let general = chosen.is_none();
+                let folder = match chosen {
+                    Some(f) => f,
+                    None => self.general_dir().ok_or(HubError::NoFolder)?,
+                };
                 let id = self.new_id();
-                let meta = Meta { folder: folder.clone(), title: title_from(text), created: now() };
+                let meta = Meta { folder: folder.clone(), title: title_from(text), created: now(), general };
                 if let Some(path) = self.file(&id) {
-                    let _ = std::fs::write(path, format!("{}\n", json!({ "type": "conversation", "id": id, "folder": meta.folder, "title": meta.title, "created": meta.created })));
+                    let _ = std::fs::write(path, format!("{}\n", json!({ "type": "conversation", "id": id, "folder": meta.folder, "title": meta.title, "created": meta.created, "general": general })));
                 }
                 self.lock().conversations.insert(id.clone(), meta.clone());
                 let _ = self.events.send(json!({ "type": "conversation", "id": id, "folder": folder, "title": meta.title }));
                 (id, folder)
             }
         };
+        let general = self.lock().conversations.get(&id).is_some_and(|m| m.general);
         let (session_id, model, mode, engine, project, decided, profile) = {
             let mut s = self.lock();
             s.running.insert(id.clone());
@@ -590,6 +628,9 @@ impl Hub {
             msg["engine"] = json!(e);
         }
         msg["judge"] = json!(self.judge());
+        if general {
+            msg["general"] = json!(true);
+        }
         if let Some(p) = project {
             // Alfred trabaja sabiendo el objetivo (con las palabras de la persona) y el tablero.
             msg["project"] = json!({ "goal": p["goal"], "tasks": p["tasks"], "plan": p["plan"] == true });
@@ -755,7 +796,8 @@ impl Hub {
                     "id": id,
                     "title": m.title,
                     "folder": m.folder,
-                    "project": base(&m.folder),
+                    "project": if m.general { "Sin carpeta".to_owned() } else { base(&m.folder) },
+                    "general": m.general,
                     "running": running.contains(&id),
                     "pending": decisions.len(),
                     "approvals": approvals,
@@ -774,6 +816,10 @@ impl Hub {
     /// persona; si no da otras, su primer mensaje) y tablero. Alfred propone el tablero en esa conversación.
     pub fn make_project(&self, conversation: &str, goal: Option<&str>, origin: &str) -> Result<String, HubError> {
         let folder = self.conversation_folder(conversation).ok_or(HubError::NoConversation)?;
+        if self.lock().conversations.get(conversation).is_some_and(|m| m.general) {
+            // Una conversación sin carpeta no tiene dónde llevar un proyecto.
+            return Err(HubError::NoFolder);
+        }
         let first = self.history(conversation)?.iter().find(|e| kind(e) == Some("user")).and_then(|e| e.get("text")).and_then(Value::as_str).map(str::to_owned);
         let goal = goal.map(str::trim).filter(|g| !g.is_empty()).map(str::to_owned).or(first).unwrap_or_default();
         if self.lock().running.contains(conversation) {
@@ -882,7 +928,7 @@ impl Hub {
             .into_iter()
             .map(|p| {
                 let folder = p["folder"].as_str().unwrap_or_default().to_owned();
-                let convs: Vec<&Value> = conversations.iter().filter(|c| c["folder"].as_str().is_some_and(|f| key(f) == key(&folder))).collect();
+                let convs: Vec<&Value> = conversations.iter().filter(|c| c["general"] != true && c["folder"].as_str().is_some_and(|f| key(f) == key(&folder))).collect();
                 let tasks = p["tasks"].as_array().cloned().unwrap_or_default();
                 let done = tasks.iter().filter(|t| t["estado"] == "hecho").count();
                 let for_you: Vec<Value> = convs
@@ -1097,6 +1143,30 @@ mod tests {
         drop(hub);
         let (again, _rx) = Hub::with_store(path);
         assert_eq!(again.profile(None)["pais"], "Colombia");
+    }
+
+    #[test]
+    fn a_conversation_without_folder_is_general_and_one_can_move_there() {
+        let path = temp_store("general");
+        let (hub, mut rx) = Hub::with_store(path.clone());
+        let id = hub.prompt("¿Qué opinas de esta dosis?", None, None, "escritorio").unwrap();
+        let sent = rx.try_recv().unwrap();
+        assert_eq!(sent["general"], true);
+        assert!(sent["folder"].as_str().unwrap().ends_with("sin-carpeta"));
+        let c = &hub.conversations()[0];
+        assert_eq!(c["general"], true);
+        assert_eq!(c["project"], "Sin carpeta");
+        reply(&hub, &id, &[json!({ "type": "done" })]);
+        // Una que empezó en una carpeta pasa a «Sin carpeta» y no pierde su sesión.
+        let other = hub.prompt("hola", None, Some("D:\\propinas"), "escritorio").unwrap();
+        reply(&hub, &other, &[json!({ "type": "session", "sessionId": "s9" }), json!({ "type": "done" })]);
+        hub.make_general(&other).unwrap();
+        drop(hub);
+        let (again, mut rx) = Hub::with_store(path);
+        assert_eq!(again.conversations().iter().filter(|c| c["general"] == true).count(), 2);
+        again.prompt("sigue", Some(&other), None, "escritorio").unwrap();
+        let sent = rx.try_recv().unwrap();
+        assert_eq!((sent["general"].clone(), sent["sessionId"].clone(), sent["folder"].clone()), (json!(true), json!("s9"), json!("D:\\propinas")));
     }
 
     #[test]

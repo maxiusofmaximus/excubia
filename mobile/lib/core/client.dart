@@ -98,7 +98,7 @@ class ProjectInfo {
 
 /// Una conversación del PC en la lista (como los chats), con su proyecto (carpeta).
 class ConversationInfo {
-  const ConversationInfo({required this.id, required this.title, required this.folder, required this.project, required this.pending, required this.running, this.last, this.approvals = 0, this.decisions = const [], this.ready = 0});
+  const ConversationInfo({required this.id, required this.title, required this.folder, required this.project, required this.pending, required this.running, this.last, this.approvals = 0, this.decisions = const [], this.ready = 0, this.general = false});
   factory ConversationInfo.fromJson(Map<String, dynamic> j) => ConversationInfo(
         id: j['id'] as String? ?? '',
         title: j['title'] as String? ?? '',
@@ -109,6 +109,7 @@ class ConversationInfo {
         last: j['last'] as String?,
         approvals: (j['approvals'] as num?)?.toInt() ?? 0,
         ready: (j['ready'] as num?)?.toInt() ?? 0,
+        general: j['general'] == true,
         decisions: [
           for (final d in (j['decisions'] as List? ?? const []).whereType<Map<String, dynamic>>())
             Decision.fromJson(d),
@@ -128,6 +129,9 @@ class ConversationInfo {
 
   /// Respuestas guardadas que Alfred aún no recibió.
   final int ready;
+
+  /// Conversación sin carpeta (para hablar).
+  final bool general;
 }
 
 /// Peticiones firmadas al PC emparejado.

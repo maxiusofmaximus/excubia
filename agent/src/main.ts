@@ -6,7 +6,7 @@ import { z } from "zod";
 import { decide, planAllows } from "./policy.ts";
 import { classifyEngineError } from "./errors.ts";
 import { runCheck, workSnapshot } from "./check.ts";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { GrantStore } from "./grants.ts";
@@ -105,7 +105,9 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     emit({ type: "engine_error", error: { kind: "motor", titulo: "Esa carpeta no existe", queHacer: "Elige una carpeta que exista y vuelve a enviar el mensaje.", detalle: msg.folder } });
     return;
   }
-  if (!store.isGranted(msg.folder)) {
+  // Sin carpeta: la carpeta es de Excubia y no hace falta concederla.
+  if (msg.general) mkdirSync(msg.folder, { recursive: true });
+  else if (!store.isGranted(msg.folder)) {
     const [allow] = await ask(emit, "Carpeta", msg.folder, "El agente pide trabajar en esta carpeta. Podrá leer, editar y ejecutar comandos dentro de ella.", false);
     if (!allow) {
       emit({ type: "done", result: "No se concedió la carpeta; no he hecho nada." });
@@ -124,18 +126,18 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
   // La comprobación final (pruebas del proyecto) solo tiene sentido si el turno cambió algo.
   const before = workSnapshot(msg.folder);
   let mayHaveWritten = false;
-  const changed = () => (before !== undefined ? workSnapshot(msg.folder) !== before : mayHaveWritten);
+  const changed = () => !msg.general && (before !== undefined ? workSnapshot(msg.folder) !== before : mayHaveWritten);
   // El juez revisa después del turno, sin hacer esperar a la persona, si el turno cambió algo.
   let lastCheck: { command: string; ok: boolean; output: string } | undefined;
   let judged = false;
   const maybeJudge = () => {
-    if (judged || ctl.signal.aborted || msg.judge === "no" || lastText === undefined || !changed()) return;
+    if (judged || ctl.signal.aborted || msg.judge === "no" || msg.general || lastText === undefined || !changed()) return;
     judged = true;
     void runJudge(cid, msg.folder, msg.engine, msg.text, lastText, lastCheck, emit);
   };
   const canUseTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
-    if (msg.project?.plan && !planAllows(toolName, input)) {
-      const reason = "Modo plan: hasta que apruebes el plan, Alfred solo lee y pregunta.";
+    if ((msg.project?.plan || msg.general) && !planAllows(toolName, input)) {
+      const reason = msg.general ? "Conversación sin carpeta: Alfred conversa, lee y busca, pero no cambia archivos." : "Modo plan: hasta que apruebes el plan, Alfred solo lee y pregunta.";
       emit({ type: "denied", tool: toolName, summary: summarize(input), reason });
       return { behavior: "deny", message: `${reason} No lo intentes por otro camino: deja el paso en el plan (TAREA) y sigue planificando.` };
     }
@@ -177,7 +179,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     try {
       await engine.prompt({
         key: cid,
-        text: withProject(msg.text, msg.project, msg.decisions, msg.profile),
+        text: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general),
         folder: msg.folder,
         // «sonnet»/«opus» son de Claude; el resto es un modelo que el propio motor listó.
         model: msg.model && msg.model !== "sonnet" && msg.model !== "opus" ? msg.model : undefined,
@@ -220,7 +222,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
 
   try {
     for await (const m of query({
-      prompt: withProject(msg.text, msg.project, msg.decisions, msg.profile),
+      prompt: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general),
       options: {
         cwd: msg.folder,
         resume: msg.sessionId,

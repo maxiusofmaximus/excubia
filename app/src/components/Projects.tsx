@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { FolderGit2, MessageSquare, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export interface ConversationInfo { id: string; title: string; folder: string; project: string; running: boolean; pending: number; last?: string | null; updated: number }
+export interface ConversationInfo { id: string; title: string; folder: string; project: string; running: boolean; pending: number; last?: string | null; updated: number; general?: boolean }
 
 // Las conversaciones, agrupadas por proyecto (carpeta), como los chats de ChatGPT. Cada ventana abre la
 // suya: elegir aquí no cambia lo que ve el móvil. `version` sube cuando la lista pudo cambiar.
@@ -13,7 +13,11 @@ export function Conversations({ version, current, onOpen, onNew, onProject, proj
     invoke<ConversationInfo[]>("conversations_list").then(setList).catch(() => undefined);
   }, [version, current]);
   const groups = new Map<string, ConversationInfo[]>();
-  for (const c of list) groups.set(c.folder, [...(groups.get(c.folder) ?? []), c]);
+  // Las de «Sin carpeta» van juntas, sea cual sea su carpeta de trabajo.
+  for (const c of list) {
+    const k = c.general ? "" : c.folder;
+    groups.set(k, [...(groups.get(k) ?? []), c]);
+  }
   return (
     <div className="mt-4 flex min-h-0 flex-1 flex-col">
       <button onClick={onNew} className="mx-1 mb-2 flex items-center gap-2 px-3 py-2 text-left text-sm font-semibold text-foreground hover:bg-muted">

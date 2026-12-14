@@ -10,6 +10,8 @@ export interface ConversationSummary {
   running: boolean;
   pending: number;
   approvals: number;
+  /** Conversación sin carpeta (para hablar, no para trabajar en un proyecto). */
+  general?: boolean;
   /** Respuestas guardadas que Alfred aún no recibió. */
   ready?: number;
   decisions: Decision[];

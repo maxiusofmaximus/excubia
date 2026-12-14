@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, ArrowDown, ArrowUp, FolderOpen, Square } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, FolderOpen, MessageCircle, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Nav, type Screen } from "@/components/Nav";
 import { Thread } from "@/components/Thread";
@@ -51,6 +51,8 @@ export default function App() {
   const [later, setLater] = useState<string[]>([]);
   /** Mientras Alfred trabaja, las decisiones pendientes se pliegan en una barra; con esto se despliegan. */
   const [showDecisions, setShowDecisions] = useState(false);
+  /** Conversación nueva sin carpeta: para hablar, no para trabajar en un proyecto. */
+  const [general, setGeneral] = useState(false);
   const [picked, setFolder] = useState(import.meta.env.DEV && location.search.includes("demo") ? DEMO_FOLDER : "");
   // Una conversación abierta trabaja en su carpeta; una nueva, en la elegida (por defecto, la última usada).
   const folder = conversationId ? session.folder || "" : picked;
@@ -74,12 +76,12 @@ export default function App() {
   };
 
   const submit = async () => {
-    if (!text.trim() || !folder) return;
+    if (!text.trim() || (!folder && !(general && !conversationId))) return;
     // Dos conversaciones cambiando la misma carpeta a la vez pueden pisarse los archivos.
     const same = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
-    const other = conversations.find((c) => c.running && c.id !== conversationId && same(c.folder, folder));
+    const other = general && !conversationId ? undefined : conversations.find((c) => c.running && c.id !== conversationId && same(c.folder, folder));
     if (other && !(await askYesNo(`Alfred ya está trabajando en esta carpeta en «${other.title}». Si las dos conversaciones cambian los mismos archivos, una puede pisar el trabajo de la otra.\n\n¿Enviar igualmente?`))) return;
-    void prompt(text.trim(), folder);
+    void prompt(text.trim(), general && !conversationId ? "" : folder);
     setText("");
   };
 
@@ -99,6 +101,8 @@ export default function App() {
   };
   const firstMessage = session.thread.find((e) => e.kind === "user")?.text ?? "";
   const current = conversations.find((c) => c.id === conversationId);
+  /** La conversación abierta es «Sin carpeta», o la nueva se empezará así. */
+  const isGeneral = conversationId ? current?.general === true : general;
 
   // El hilo baja solo mientras estás al final; si subes a leer, no te mueve y aparece «Ir al final».
   const scroller = useRef<HTMLElement>(null);
@@ -135,7 +139,7 @@ export default function App() {
                 <button onClick={() => void choose()} title={folder || "Elegir carpeta"}
                   className="flex max-w-full items-center gap-1.5 truncate font-mono text-xs text-muted-foreground hover:text-foreground">
                   <FolderOpen className="size-3.5 shrink-0" />
-                  <span className="truncate">{folder ? base(folder) : "Sin carpeta: elige una"}</span>
+                  <span className="truncate">{isGeneral ? "Sin carpeta" : folder ? base(folder) : "Sin carpeta: elige una"}</span>
                   {screen === "chat" && current && !busy && <span className="shrink-0">· {session.status === "done" ? "terminó" : "última vez"} {ago(current.updated)}</span>}
                 </button>
               )}
@@ -145,7 +149,7 @@ export default function App() {
                 onClick={() => void invoke("project_approve_plan", { folder: project.folder, conversationId }).catch((err) => window.alert(String(err)))}
                 className="shrink-0 bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-50">Aprobar plan y empezar</button>
             )}
-            {screen === "chat" && conversationId && (project ? (
+            {screen === "chat" && conversationId && !isGeneral && (project ? (
               <button onClick={() => { setProjectFolder(project.folder); setScreen("project"); }} title="Ver el proyecto: objetivo y tablero"
                 className="shrink-0 border px-3 py-1 text-xs font-semibold hover:bg-muted">{project.plan ? "Proyecto · en plan" : `Proyecto · ${project.progress}%`}</button>
             ) : (
@@ -153,6 +157,14 @@ export default function App() {
                 className="shrink-0 border px-3 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-50">Convertir en proyecto</button>
             ))}
             {screen === "chat" && <StatusBadge status={session.status} />}
+            {screen === "chat" && conversationId && !busy && !isGeneral && !project && (
+              <button title="Pasar a «Sin carpeta»: para hablar; Alfred ya no cambiará archivos aquí" aria-label="Pasar a Sin carpeta"
+                onClick={async () => {
+                  if (!(await askYesNo("¿Pasar esta conversación a «Sin carpeta»? Queda para hablar: Alfred podrá leer y buscar, pero ya no cambiará archivos en ella."))) return;
+                  void invoke("conversation_general", { conversationId }).then(() => setBump((b) => b + 1), (err) => window.alert(String(err)));
+                }}
+                className="shrink-0 p-1 text-muted-foreground hover:text-foreground"><MessageCircle className="size-4" /></button>
+            )}
             {screen === "chat" && conversationId && !busy && (
               <button title="Archivar conversación (sale de la lista; no se borra)" aria-label="Archivar conversación"
                 onClick={async () => {
@@ -266,7 +278,7 @@ export default function App() {
                       submit();
                     }
                   }}
-                  placeholder={folder ? "Mensaje a Alfred" : "Primero elige la carpeta en la que puede trabajar"}
+                  placeholder={folder || isGeneral ? "Mensaje a Alfred" : "Primero elige la carpeta en la que puede trabajar"}
                   className="max-h-40 min-h-9 flex-1 py-1.5 text-sm"
                 />
                 {busy ? (
@@ -276,7 +288,7 @@ export default function App() {
                     <Square className="size-4" />
                   </button>
                 ) : (
-                  <button onClick={submit} disabled={!text.trim() || !folder} aria-label="Enviar" title="Enviar"
+                  <button onClick={submit} disabled={!text.trim() || (!folder && !isGeneral)} aria-label="Enviar" title="Enviar"
                     className="comic-slab grid size-10 shrink-0 place-items-center text-primary-foreground disabled:opacity-60">
                     <ArrowUp className="size-5" />
                   </button>
@@ -284,12 +296,21 @@ export default function App() {
               </div>
               <div className="flex items-center gap-2 px-2 pt-2">
                 {conversationId ? (
-                  <span title={folder} className="flex items-center gap-1 font-mono text-xs text-muted-foreground"><FolderOpen className="size-3.5" />{folder ? base(folder) : ""}</span>
+                  <span title={isGeneral ? "Conversación sin carpeta: Alfred conversa y busca, pero no cambia archivos" : folder} className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
+                    {isGeneral ? <MessageCircle className="size-3.5" /> : <FolderOpen className="size-3.5" />}{isGeneral ? "Sin carpeta" : folder ? base(folder) : ""}
+                  </span>
                 ) : (
-                  <button onClick={() => void choose()} title={folder ? `Alfred trabajará en ${folder}. Pulsa para cambiarla.` : "Elegir carpeta"}
-                    className="flex items-center gap-1 border border-dashed px-2 py-0.5 font-mono text-xs hover:bg-muted">
-                    <FolderOpen className="size-3.5" />{folder ? `En ${base(folder)}` : "Elige carpeta"}
-                  </button>
+                  <>
+                    <button onClick={() => { setGeneral(false); void choose(); }} title={folder ? `Alfred trabajará en ${folder}. Pulsa para cambiarla.` : "Elegir carpeta"}
+                      className={`flex items-center gap-1 border px-2 py-0.5 font-mono text-xs hover:bg-muted ${general ? "border-dashed opacity-60" : "border-dashed"}`}>
+                      <FolderOpen className="size-3.5" />{folder ? `En ${base(folder)}` : "Elige carpeta"}
+                    </button>
+                    <button onClick={() => setGeneral((g) => !g)} aria-pressed={general}
+                      title="Para hablar o preguntar, sin trabajar en ninguna carpeta: Alfred conversa y busca, pero no cambia archivos"
+                      className={`flex items-center gap-1 border px-2 py-0.5 font-mono text-xs hover:bg-muted ${general ? "border-[var(--accent-text)] text-[var(--accent-text)]" : "border-dashed text-muted-foreground"}`}>
+                      <MessageCircle className="size-3.5" />Sin carpeta
+                    </button>
+                  </>
                 )}
                 <ModelSwitch models={session.models} />
                 <button onClick={() => setScreen("settings")} title="Permisos de Alfred (Ajustes)"

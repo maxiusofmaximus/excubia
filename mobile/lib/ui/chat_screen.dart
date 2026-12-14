@@ -123,7 +123,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 // El título de la conversación: con varias abiertas, sabes en cuál estás.
                 Text(c.list.where((x) => x.id == c.openId).firstOrNull?.title ?? 'ALFRED',
                     key: const Key('titulo'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Noche.text)),
-                Text(_base(s.folder ?? c.newFolder) ?? 'Carpeta del PC', key: const Key('carpeta'),
+                Text(_isGeneral(s) ? 'Sin carpeta' : _base(s.folder ?? c.newFolder) ?? 'Carpeta del PC', key: const Key('carpeta'),
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Noche.muted)),
               ]),
             ),
@@ -165,6 +165,9 @@ class _ChatScreenState extends State<ChatScreen> {
     );
     if (goal != null && goal.isNotEmpty) _toast(await c.makeProject(goal));
   }
+
+  /// Conversación sin carpeta: la abierta lo es, o la nueva se empezará así.
+  bool _isGeneral(Session s) => c.openId == null ? c.newFolder == '' : c.list.where((x) => x.id == c.openId).firstOrNull?.general == true;
 
   static String? _base(String? p) => p?.split(RegExp(r'[\\/]')).where((x) => x.isNotEmpty).lastOrNull;
 

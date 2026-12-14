@@ -387,7 +387,8 @@ async fn message(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
     }
     if m.conversation_id.is_none() {
         match &m.folder {
-            Some(f) if state.hub.is_granted(f) => {}
+            // Carpeta vacía: conversación sin carpeta (para hablar), en la carpeta propia de Excubia.
+            Some(f) if f.trim().is_empty() || state.hub.is_granted(f) => {}
             Some(_) => return refuse(StatusCode::FORBIDDEN, "folder_not_granted"),
             None => return refuse(StatusCode::CONFLICT, "no_folder"),
         }

@@ -78,3 +78,10 @@ describe("perfil de la persona", () => {
     expect(withProject("Hola", undefined, [], {})).toBe("Hola");
   });
 });
+
+describe("conversación sin carpeta", () => {
+  it("Alfred sabe que es para hablar, no para trabajar en archivos", () => {
+    expect(withProject("¿Qué opinas?", undefined, [], undefined, true)).toContain("Conversación sin carpeta");
+    expect(withProject("¿Qué opinas?")).toBe("¿Qué opinas?");
+  });
+});

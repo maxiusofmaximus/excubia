@@ -293,7 +293,8 @@ pub fn agent_engine(state: State<'_, AgentState>, engine: Option<String>) -> Res
 #[tauri::command]
 pub fn conversation_send(state: State<'_, AgentState>, text: String, conversation_id: Option<String>, folder: Option<String>) -> Result<String, String> {
     let hub = hub(&state)?;
-    if let (Some(f), Some(path)) = (folder.as_deref(), state.last_folder.get()) {
+    // Una conversación sin carpeta (folder vacío) no cambia la última carpeta usada.
+    if let (Some(f), Some(path)) = (folder.as_deref().filter(|f| !f.trim().is_empty()), state.last_folder.get()) {
         let _ = std::fs::write(path, f);
     }
     hub.prompt(text.trim(), conversation_id.as_deref(), folder.as_deref(), "escritorio").map_err(|e| e.to_string())
@@ -358,6 +359,12 @@ pub fn set_utc_offset(state: State<'_, AgentState>, secs: i64) -> Result<(), Str
 #[tauri::command]
 pub fn profile(state: State<'_, AgentState>, profile: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
     Ok(hub(&state)?.profile(profile.as_ref()))
+}
+
+/// Pasar una conversación a «Sin carpeta» (para hablar; Alfred ya no cambia archivos en ella).
+#[tauri::command]
+pub fn conversation_general(state: State<'_, AgentState>, conversation_id: String) -> Result<(), String> {
+    hub(&state)?.make_general(&conversation_id).map_err(|e| e.to_string())
 }
 
 /// Archivar una conversación (sale de la lista; su archivo se guarda).

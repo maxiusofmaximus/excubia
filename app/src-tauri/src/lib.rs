@@ -77,6 +77,7 @@ pub fn run() {
             agent::project_approve_plan,
             agent::costs_summary,
             agent::conversation_archive,
+            agent::conversation_general,
             agent::profile,
             agent::agent_judge,
             agent::project_remove,
