@@ -380,6 +380,10 @@ rl.on("line", (line) => {
     listing.catch((err) =>
       send({ type: "engine_error", error: { kind: "motor", titulo: `${ENGINE_NAME[msg.engine]} no responde`, queHacer: INSTALL_HELP[msg.engine], detalle: String(err) } }),
     );
+  } else if (msg.type === "engine_refresh") {
+    // Nueva cuenta o clave: el motor se reinicia en cuanto esté libre (Codex lee su sesión en cada arranque).
+    if (msg.engine === "chatgpt") codex?.refresh();
+    else acpEngines.get(msg.engine)?.refresh();
   } else if (msg.type === "add_never") {
     store.addNever(msg.folder, msg.pattern);
     sendGrants();

@@ -83,9 +83,19 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
       if (l?.find((x) => x.engine === engine)?.connected || Date.now() > until) {
         window.clearInterval(poll.current);
         setWaiting(null);
-        if (l?.find((x) => x.engine === engine)?.connected) onReady?.();
+        if (l?.find((x) => x.engine === engine)?.connected) {
+          renew(engine);
+          onReady?.();
+        }
       }
     }, 3000);
+  };
+
+  // Cuenta o clave nueva: el motor se reinicia al quedar libre y vuelve a listar sus modelos.
+  const renew = (engine: string) => {
+    if (engine === "claude") return;
+    void invoke("agent_send", { message: { type: "engine_refresh", engine } }).catch(() => undefined);
+    void invoke("agent_send", { message: { type: "list_models", engine } }).catch(() => undefined);
   };
 
   const use = async (engine: string) => {
@@ -145,9 +155,9 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
                 </button>
               )
             )}
-            {e.engine === "opencode" && e.installed && <KeyForm providers={PROVIDERS} onSaved={() => { void refresh(); onReady?.(); }} />}
+            {e.engine === "opencode" && e.installed && <KeyForm providers={PROVIDERS} onSaved={() => { renew("opencode"); void refresh(); onReady?.(); }} />}
             {e.engine === "chatgpt" && e.installed && !e.connected && (
-              <KeyForm providers={[{ id: "openai-codex", name: "OpenAI (clave de API)" }]} title="O con una clave de API de OpenAI" onSaved={() => { void refresh(); onReady?.(); }} />
+              <KeyForm providers={[{ id: "openai-codex", name: "OpenAI (clave de API)" }]} title="O con una clave de API de OpenAI" onSaved={() => { renew("chatgpt"); void refresh(); onReady?.(); }} />
             )}
 
             <div className="flex items-center gap-3 pt-1">

@@ -90,7 +90,8 @@ pub fn connected(engine: &str, exe: &Path) -> bool {
     let out = match engine {
         "chatgpt" => command(exe).args(["login", "status"]).output(),
         "antigravity" => command(exe).args(["login", "--status"]).output(),
-        _ => command(exe).args(["auth", "list"]).output(),
+        // --standalone: un servidor propio que se cierra al acabar (si no, Opencode deja uno en segundo plano).
+        _ => command(exe).args(["auth", "list", "--standalone"]).output(),
     };
     match out {
         Ok(o) if engine == "opencode" => o.status.success() && !String::from_utf8_lossy(&o.stdout).contains("No authenticated"),
@@ -106,7 +107,7 @@ pub fn login(engine: &str, exe: &Path, open: impl Fn(&str) + Send + 'static) -> 
     match engine {
         "chatgpt" => c.arg("login"),
         "antigravity" => c.arg("login"),
-        _ => c.args(["auth", "login", "opencode", "--method", "device"]),
+        _ => c.args(["auth", "login", "opencode", "--method", "device", "--standalone"]),
     };
     let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("No se pudo iniciar la sesión: {e}"))?;
     let stdout = child.stdout.take();
@@ -156,7 +157,7 @@ pub fn opencode_key(exe: &Path, provider: &str, key: &str) -> Result<(), String>
         return Err("Esa clave es demasiado corta.".to_owned());
     }
     let entry = serde_json::json!([{ "id": format!("cred_excubia_{provider}"), "integrationID": provider, "label": provider, "active": true, "value": { "type": "key", "key": key } }]);
-    let mut child = command(exe).args(["auth", "import"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let mut child = command(exe).args(["auth", "import", "--standalone"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     child.stdin.take().ok_or("sin entrada")?.write_all(entry.to_string().as_bytes()).map_err(|e| e.to_string())?;
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     if out.status.success() {

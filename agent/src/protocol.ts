@@ -51,6 +51,7 @@ export type Inbound =
   | { type: "grant"; folder: string }
   | { type: "revoke_grant"; folder: string }
   | { type: "list_models"; engine: "opencode" | "antigravity" | "chatgpt" }
+  | { type: "engine_refresh"; engine: "opencode" | "antigravity" | "chatgpt" }
   | { type: "add_never"; folder: string; pattern: string }
   | { type: "remove_never"; folder: string; pattern: string };
 

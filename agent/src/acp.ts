@@ -183,6 +183,7 @@ export class AcpEngine {
   /** Corre un mensaje en la sesión de esa carpeta y traduce lo que pasa a eventos de Excubia. */
   async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
     const { send, gate } = opts;
+    this.restartIfIdle();
     await this.start();
     let sessionId = this.sessions.get(opts.key);
     const fresh = !sessionId;
@@ -298,5 +299,21 @@ export class AcpEngine {
 
   stop(): void {
     this.child?.kill();
+  }
+
+  /** Cambió la cuenta o la clave: el proceso se reinicia (sin sesiones viejas) en cuanto no esté trabajando,
+   *  para que vea los modelos nuevos sin reiniciar Excubia. */
+  private stale = false;
+  refresh(): void {
+    this.stale = true;
+    this.restartIfIdle();
+  }
+  private restartIfIdle(): void {
+    if (!this.stale || this.listeners.size > 0) return;
+    this.stale = false;
+    this.sessions.clear();
+    this.child?.kill();
+    this.child = undefined;
+    this.ready = undefined;
   }
 }

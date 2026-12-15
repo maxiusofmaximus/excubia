@@ -112,6 +112,21 @@ export class CodexEngine {
     send({ type: "models", engine: "chatgpt", options: data.filter((d) => !d.hidden).map((d) => ({ value: d.model ?? d.id, name: d.displayName ?? d.model })) });
   }
 
+  /** Cambió la cuenta o la clave: se reinicia (sin hilos viejos) en cuanto no esté trabajando. */
+  private stale = false;
+  refresh(): void {
+    this.stale = true;
+    this.restartIfIdle();
+  }
+  private restartIfIdle(): void {
+    if (!this.stale || this.listeners.size > 0) return;
+    this.stale = false;
+    this.threads.clear();
+    this.child?.kill();
+    this.child = undefined;
+    this.ready = undefined;
+  }
+
   /** Olvidar el hilo de una clave (el juez empieza limpio cada vez). */
   forget(key: string): void {
     this.threads.delete(key);
@@ -119,6 +134,7 @@ export class CodexEngine {
 
   async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
     const { send, gate } = opts;
+    this.restartIfIdle();
     await this.start();
     let thread = this.threads.get(opts.key);
     if (!thread || (opts.model && thread.model !== opts.model)) {
