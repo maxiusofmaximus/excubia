@@ -55,7 +55,7 @@ const GIT_WRITES = /^(clone|init|worktree|add|commit|mv|rm|apply|am|merge|rebase
 
 /** Archivos que guardan claves o credenciales. Leerlos pide tarjeta incluso dentro de la carpeta. */
 const SECRET =
-  /(^|\/)\.(ssh|aws|gnupg|azure|kube)(\/|$)|(^|\/)\.config\/(gh|gcloud)(\/|$)|(^|\/)\.docker\/config\.json$|(^|\/)\.(npmrc|pypirc|netrc|git-credentials)$|(^|\/)\.env(\.(?!example$|sample$|template$|defaults$)[^/]*)?$|(^|\/)id_(rsa|ed25519|ecdsa|dsa)$|\.(pem|p12|pfx|jks|keystore|kdbx)$|(^|\/)keystore\.properties$|(^|\/)secretos(\/|$)|(^|\/)credentials?(\.json)?$|(^|\/)\.claude\/\.credentials\.json$|(^|\/)dev\.excubia\.app(\/|$)/i;
+  /(^|\/)\.(ssh|aws|gnupg|azure|kube)(\/|$)|(^|\/)\.config\/(gh|gcloud)(\/|$)|(^|\/)\.docker\/config\.json$|(^|\/)\.(npmrc|pypirc|netrc|git-credentials)$|(^|\/)\.env(\.(?!example$|sample$|template$|defaults$)[^/]*)?$|(^|\/)id_(rsa|ed25519|ecdsa|dsa)$|\.(pem|p12|pfx|jks|keystore|kdbx)$|(^|\/)keystore\.properties$|(^|\/)secretos(\/|$)|(^|\/)credentials?(\.json)?$|(^|\/)\.claude\/\.credentials\.json$|(^|\/)dev\.excubia\.app(\/(?!copias(\/|$))|$)/i;
 
 const slash = (p: string) => p.replace(/\\/g, "/").toLowerCase();
 

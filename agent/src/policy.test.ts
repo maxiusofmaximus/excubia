@@ -228,3 +228,13 @@ describe("comillas y here-strings (casos de la prueba en Sandbox)", () => {
     expect(decide("Bash", { command: fuera }, folder).kind).toBe("ask");
   });
 });
+
+describe("copias separadas", () => {
+  it("dentro de la copia se trabaja como en la carpeta; el resto de datos de Excubia sigue protegido", () => {
+    const base = "C:\\Users\\W\\AppData\\Roaming\\dev.excubia.app";
+    const f = `${base}\\copias\\c6b20a4190`;
+    expect(decide("Write", { file_path: `${f}\\docs\\MANUAL.md` }, f, { mode: "importante", never: [] }).kind).toBe("allow");
+    expect(decide("Bash", { command: `cd "${f}" && powershell -Command 'Get-ChildItem -Force -Name; if (Test-Path docs) { Get-ChildItem docs }'` }, f, { mode: "importante", never: [] }).kind).toBe("allow");
+    expect(decide("Read", { file_path: `${base}\\claude-token` }, f, { mode: "importante", never: [] }).kind).toBe("ask");
+  });
+});
