@@ -24,3 +24,12 @@ describe("classifyEngineError: el fallo del motor tiene nombre", () => {
     }
   });
 });
+
+describe("clave rechazada por el proveedor", () => {
+  it("se dice que la clave no vale, no que falta sesión", () => {
+    const e = classifyEngineError({ text: "Authentication required: provider authentication required" });
+    expect(e.kind).toBe("sin_sesion");
+    expect(e.titulo).toBe("El proveedor rechazó la clave");
+    expect(classifyEngineError({ text: "not logged in" }).titulo).toBe("El motor no tiene sesión iniciada");
+  });
+});

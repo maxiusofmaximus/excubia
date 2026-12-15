@@ -61,5 +61,8 @@ export function classifyEngineError(source: {
   } else if (source.text) {
     kind = BY_TEXT.find(([re]) => re.test(source.text!))?.[1] ?? "motor";
   }
+  // La cuenta está conectada pero el proveedor no acepta la clave (Opencode lo dice así): decirlo claro.
+  if (kind === "sin_sesion" && /provider authentication|\b401\b|unauthori[sz]ed|invalid api key|authorization failed/i.test(source.text ?? ""))
+    return { kind, titulo: "El proveedor rechazó la clave", queHacer: "Revisa la clave en Ajustes › Motores (completa, sin espacios) y guárdala de nuevo; después pulsa «Reintentar».", detalle: source.text };
   return { kind, ...MESSAGES[kind], detalle: source.text ?? source.assistantError };
 }
