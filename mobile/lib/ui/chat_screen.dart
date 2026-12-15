@@ -111,6 +111,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           ),
                         ),
                       if (!_busy(s)) ..._costLine(),
+                      if (!_busy(s) && s.contextPct != null) _contextLine(s.contextPct!),
                     ],
                   ),
                 ),
@@ -205,6 +206,18 @@ class _ChatScreenState extends State<ChatScreen> {
     if (v == 0) return '0 US\$';
     return '${v.toStringAsFixed(v < 0.1 ? 3 : 2).replaceAll('.', ',')} US\$';
   }
+
+  /// Cuánto recuerda ya el motor de esta conversación; casi llena, sugiere empezar otra para un tema nuevo.
+  Widget _contextLine(int pct) => Padding(
+        key: const Key('memoria'),
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          pct >= 80
+              ? 'Memoria de la conversación: $pct %. Casi llena: Alfred la resumirá solo. Para un tema nuevo, mejor una conversación nueva.'
+              : 'Memoria de la conversación: $pct %',
+          style: TextStyle(fontFamily: 'monospace', fontSize: 11, color: pct >= 80 ? Noche.accent : Noche.muted),
+        ),
+      );
 
   /// Lo que costó el último turno y la conversación; al tocarla, hoy y este mes.
   Iterable<Widget> _costLine() sync* {

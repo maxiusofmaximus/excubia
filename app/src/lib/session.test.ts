@@ -160,3 +160,16 @@ describe("retryText", () => {
     expect(retryText([{ kind: "user", text: "a" }, { kind: "agent", text: "hecho" }])).toBe("a");
   });
 });
+
+describe("memoria de la conversación", () => {
+  it("el turno deja el porcentaje y el resumen del motor se ve en el hilo", () => {
+    let s = reduce(initialSession, { type: "user", text: "hola" });
+    s = reduce(s, { type: "done", contextPct: 84 });
+    expect(s.contextPct).toBe(84);
+    s = reduce(s, { type: "done" });
+    expect(s.contextPct).toBe(84);
+    s = reduce(s, { type: "compacted" });
+    expect(s.contextPct).toBeUndefined();
+    expect(s.thread[s.thread.length - 1]).toMatchObject({ kind: "tool", name: "Resumen" });
+  });
+});

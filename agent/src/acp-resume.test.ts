@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { AcpEngine } from "./acp.ts";
-import type { Outbound } from "./protocol.ts";
+import { contextPct, contextWindow, type Outbound } from "./protocol.ts";
 
 // Un motor ACP de mentira: responde lo justo y repite lo que recibe en el mensaje.
 function fakeEngine(loadSession: boolean): AcpEngine {
@@ -19,6 +19,7 @@ createInterface({ input: process.stdin }).on("line", (l) => {
   else if (m.method === "session/load") out({ id: m.id, result: {} });
   else if (m.method === "session/prompt") {
     out({ method: "session/update", params: { sessionId: m.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { text: m.params.prompt[0].text } } } });
+    out({ method: "session/update", params: { sessionId: m.params.sessionId, update: { sessionUpdate: "usage_update", used: 45000, size: 200000 } } });
     out({ id: m.id, result: { stopReason: "end_turn" } });
   }
 });`);
@@ -65,5 +66,20 @@ describe("motor en reposo", () => {
     } finally {
       delete process.env.EXCUBIA_ENGINE_IDLE_MIN;
     }
+  });
+});
+
+describe("medidor de contexto", () => {
+  it("el turno termina diciendo cuánto de la conversación está ocupado", async () => {
+    const got = await run(fakeEngine(true));
+    expect(got.find((m) => m.type === "done")).toMatchObject({ contextPct: 23 });
+  });
+  it("cuenta con la ventana del modelo que contestó, no la de los auxiliares", () => {
+    const usage = { "claude-haiku-4-5": { contextWindow: 100000 }, "claude-sonnet-5-5": { contextWindow: 1000000 } };
+    expect(contextWindow(usage, "claude-sonnet-5-5")).toBe(1000000);
+    expect(contextWindow(usage, undefined)).toBe(1000000);
+    expect(contextPct(150000, 200000)).toBe(75);
+    expect(contextPct(0, 200000)).toBeUndefined();
+    expect(contextPct(300000, 200000)).toBe(100);
   });
 });

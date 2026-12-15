@@ -5,7 +5,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import type { Outbound } from "./protocol.ts";
+import { contextPct, type Outbound } from "./protocol.ts";
 
 export interface AcpSpec {
   /** Nombre para la persona: «Opencode». */
@@ -223,6 +223,8 @@ export class AcpEngine {
 
     let text = "";
     let cost: number | undefined;
+    let ctxUsed: number | undefined;
+    let ctxSize: number | undefined;
     let denied = 0;
     let spokeAfterDeny = true;
     const refused: string[] = [];
@@ -256,6 +258,8 @@ export class AcpEngine {
         }
         case "usage_update":
           cost = (u.cost as { amount?: number } | undefined)?.amount ?? cost;
+          ctxUsed = typeof u.used === "number" ? u.used : ctxUsed;
+          ctxSize = typeof u.size === "number" ? u.size : ctxSize;
           break;
       }
     };
@@ -294,7 +298,7 @@ export class AcpEngine {
       }
       if (denied > 0 && (!spokeAfterDeny || r?.stopReason !== "end_turn"))
         send({ type: "text", text: `${this.spec.name} paró el turno al rechazarse un paso. Dime cómo seguir.` });
-      send({ type: "done", sessionId, result: r?.stopReason === "end_turn" ? "ok" : undefined, costUsd: cost });
+      send({ type: "done", sessionId, result: r?.stopReason === "end_turn" ? "ok" : undefined, costUsd: cost, contextPct: contextPct(ctxUsed, ctxSize) });
     } finally {
       opts.signal.removeEventListener("abort", cancel);
       this.listeners.delete(sessionId);

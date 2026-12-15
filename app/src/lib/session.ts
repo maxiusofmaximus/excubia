@@ -29,7 +29,8 @@ export type AgentEvent =
   | { type: "tool"; name: string; summary: string }
   | ({ type: "approval_request" } & Approval)
   | ({ type: "problem" } & Problem)
-  | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number }
+  | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number; contextPct?: number }
+  | { type: "compacted" }
   | { type: "engine_error"; error: EngineError }
   | { type: "check"; command: string; ok: boolean; output: string }
   | { type: "verdict_pending"; juez: string }
@@ -54,6 +55,8 @@ export interface Session {
   engineError?: EngineError;
   sessionId?: string;
   lastCostUsd?: number;
+  /** Cuánto de la memoria de la conversación ocupa ya (al terminar el último turno), en %. */
+  contextPct?: number;
   check?: { command: string; ok: boolean; output: string };
   grants: Grant[];
   /** Carpeta de la conversación actual (puede venir del móvil o de la última sesión). */
@@ -117,6 +120,8 @@ export function reduce(s0: Session, e: AgentEvent): Session {
     }
     case "denied":
       return { ...s, thread: [...s.thread, { kind: "tool", name: "Bloqueado", summary: `${e.reason} (${e.summary})` }] };
+    case "compacted":
+      return { ...s, contextPct: undefined, thread: [...s.thread, { kind: "tool", name: "Resumen", summary: "La conversación se llenó: Alfred la resumió para seguir con espacio" }] };
     case "tool":
       return { ...s, thread: [...s.thread, { kind: "tool", name: e.name, summary: e.summary }] };
     case "approval_request": {
@@ -157,6 +162,7 @@ export function reduce(s0: Session, e: AgentEvent): Session {
         status: s.engineError || s.check?.ok === false ? "failed" : s.problems.length ? "blocked" : "done",
         sessionId: e.sessionId ?? s.sessionId,
         lastCostUsd: e.costUsd,
+        contextPct: e.contextPct ?? s.contextPct,
         approvals: [],
       };
     case "exited":

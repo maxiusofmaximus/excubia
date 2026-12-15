@@ -6,6 +6,7 @@ import { Thread } from "@/components/Thread";
 import { Waiting } from "@/components/Waiting";
 import { ApprovalBubble } from "@/components/ApprovalCard";
 import { CostLine } from "@/components/CostLine";
+import { ContextMeter } from "@/components/ContextMeter";
 import { askYesNo } from "@/lib/confirm";
 import { DecisionCard, SavedAnswers } from "@/components/DecisionCard";
 import { invoke } from "@tauri-apps/api/core";
@@ -288,7 +289,12 @@ export default function App() {
                     </p>
                   </div>
                 )}
-                {!busy && <CostLine conversationId={conversationId} version={listVersion} />}
+                {!busy && (
+                  <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1">
+                    <CostLine conversationId={conversationId} version={listVersion} />
+                    <ContextMeter pct={session.contextPct} />
+                  </div>
+                )}
               </div>
             </section>
             <footer className="bg-background px-6 pt-2 pb-3">

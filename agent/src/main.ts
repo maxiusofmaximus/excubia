@@ -25,7 +25,7 @@ function sendText(text: string, emit: Emit): string {
   for (const t of tasks) emit({ type: "task", ...t });
   return rest || text;
 }
-import { send, summarize, withProject, type Inbound, type Outbound } from "./protocol.ts";
+import { contextPct, contextWindow, send, summarize, withProject, type Inbound, type Outbound } from "./protocol.ts";
 
 const pending = new Map<string, (allow: boolean, always: boolean) => void>();
 const store = new GrantStore(process.env.EXCUBIA_DATA_DIR ?? path.join(homedir(), ".excubia"));
@@ -256,6 +256,8 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
     return;
   }
 
+  let ctxUsed: number | undefined;
+  let ctxModel: string | undefined;
   try {
     for await (const m of query({
       prompt: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general),
@@ -280,7 +282,14 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       },
     })) {
       if (m.type === "system" && m.subtype === "init") emit({ type: "session", sessionId: m.session_id });
+      else if (m.type === "system" && m.subtype === "compact_boundary") emit({ type: "compacted" });
       else if (m.type === "assistant") {
+        // Lo que ocupa la conversación lo dice la última respuesta del agente principal (no la de un subagente).
+        const u = m.parent_tool_use_id ? undefined : m.message.usage;
+        if (u) {
+          ctxUsed = u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + u.output_tokens;
+          ctxModel = m.message.model;
+        }
         if (m.error) emit({ type: "engine_error", error: classifyEngineError({ assistantError: m.error }) });
         for (const block of m.message.content) {
           if (block.type === "text") lastText = sendText(block.text, emit);
@@ -299,6 +308,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
           result: m.subtype === "success" ? m.result : undefined,
           costUsd: m.total_cost_usd,
           turns: m.num_turns,
+          contextPct: contextPct(ctxUsed, contextWindow(m.modelUsage, ctxModel)),
         });
       }
     }

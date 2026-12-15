@@ -3,7 +3,7 @@
 // Codex pregunta (approvalPolicy «untrusted») y cada petición pasa por la misma política que los demás motores.
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { withRecap } from "./acp.ts";
-import type { Outbound } from "./protocol.ts";
+import { contextPct, type Outbound } from "./protocol.ts";
 import type { Gate } from "./acp.ts";
 import { unwrapShell } from "./policy.ts";
 import { managed } from "./acp.ts";
@@ -192,9 +192,16 @@ export class CodexEngine {
     const nextTurn = () => (done = new Promise<string | undefined>((r) => (finished = r)));
     nextTurn();
 
+    let ctxUsed: number | undefined;
+    let ctxSize: number | undefined;
     const onNote = (method: string, p: any) => {
-      if (method === "item/started") {
+      if (method === "thread/tokenUsage/updated") {
+        ctxUsed = p.tokenUsage?.last?.totalTokens ?? ctxUsed;
+        ctxSize = p.tokenUsage?.modelContextWindow ?? ctxSize;
+      } else if (method === "thread/compacted") send({ type: "compacted" });
+      else if (method === "item/started") {
         const it = p.item;
+        if (it.type === "contextCompaction") send({ type: "compacted" });
         if (it.type === "commandExecution") send({ type: "tool", name: "Bash", summary: shortCommand(String(it.command ?? "")) });
         else if (it.type === "fileChange") {
           const paths = (it.changes ?? []).map((c: { path: string }) => c.path);
@@ -267,7 +274,7 @@ export class CodexEngine {
         spokeAfterDeny = true;
         nextTurn();
       }
-      send({ type: "done", sessionId: thread.id, result: "ok" });
+      send({ type: "done", sessionId: thread.id, result: "ok", contextPct: contextPct(ctxUsed, ctxSize) });
     } finally {
       opts.signal.removeEventListener("abort", cancel);
       this.listeners.delete(thread.id);

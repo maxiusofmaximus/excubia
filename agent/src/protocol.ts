@@ -67,11 +67,26 @@ export type Outbound =
   | { type: "models"; engine: string; current?: string; options: Array<{ value: string; name: string }> }
   | { type: "grants"; grants: Array<{ folder: string; grantedAt: string; rules: string[]; never: string[] }> }
   | { type: "problem"; que: string; porque: string }
-  | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number }
+  | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number; contextPct?: number }
+  /** El motor resumió la conversación por su cuenta para seguir con espacio. */
+  | { type: "compacted" }
   | { type: "engine_error"; error: EngineError }
   | { type: "check"; command: string; ok: boolean; output: string }
   | { type: "verdict_pending"; juez: string }
   | { type: "verdict"; juez: string; veredicto: "bien" | "revisar" | "mal"; resumen: string; error?: boolean };
+
+/** Cuánto de la memoria de la conversación (ventana de contexto) está ocupado, en %. */
+export function contextPct(used: number | undefined, size: number | undefined | null): number | undefined {
+  if (!used || !size || used < 0 || size <= 0) return undefined;
+  return Math.min(100, Math.round((used / size) * 100));
+}
+
+/** Ventana de contexto del modelo que contestó (el resultado trae también los modelos auxiliares). */
+export function contextWindow(usage: Record<string, { contextWindow: number }> | undefined, model?: string): number | undefined {
+  if (!usage) return undefined;
+  const own = model ? Object.entries(usage).find(([k]) => k === model || k.startsWith(model) || model.startsWith(k)) : undefined;
+  return own?.[1].contextWindow ?? (Math.max(0, ...Object.values(usage).map((u) => u.contextWindow ?? 0)) || undefined);
+}
 
 /** Cada evento de una conversación lleva su identificador: varias pueden trabajar a la vez. */
 export function send(msg: Outbound & { conversationId?: string }): void {

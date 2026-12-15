@@ -127,4 +127,12 @@ void main() {
     s = reduce(s, {'type': 'worktree_done', 'merged': true});
     expect(s.copyBranch, isNull);
   });
+
+  test('memoria de la conversación y resumen del motor', () {
+    var s = reduce(const Session(), {'type': 'done', 'contextPct': 84});
+    expect(s.contextPct, 84);
+    s = reduce(s, {'type': 'compacted'});
+    expect(s.contextPct, isNull);
+    expect((s.thread.last as ToolEntry).name, 'Resumen');
+  });
 }

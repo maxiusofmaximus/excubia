@@ -102,6 +102,7 @@ class Session {
     this.queued = const [],
     this.judging,
     this.copyBranch,
+    this.contextPct,
   });
 
   final Status status;
@@ -130,6 +131,9 @@ class Session {
   /// La rama de la copia separada en la que trabaja Alfred (otra conversación cambiaba la carpeta).
   final String? copyBranch;
 
+  /// Cuánto de la memoria de la conversación ocupa ya (al terminar el último turno), en %.
+  final int? contextPct;
+
   Session copy({
     Status? status,
     List<Entry>? thread,
@@ -148,6 +152,8 @@ class Session {
     bool clearJudging = false,
     String? copyBranch,
     bool clearCopy = false,
+    int? contextPct,
+    bool clearContext = false,
   }) =>
       Session(
         status: status ?? this.status,
@@ -163,6 +169,7 @@ class Session {
         queued: queued ?? this.queued,
         judging: clearJudging ? null : (judging ?? this.judging),
         copyBranch: clearCopy ? null : (copyBranch ?? this.copyBranch),
+        contextPct: clearContext ? null : (contextPct ?? this.contextPct),
       );
 }
 
@@ -205,6 +212,8 @@ Session reduce(Session s, Map<String, dynamic> e) {
         status: s.approvals.isEmpty ? Status.working : Status.blocked,
         thread: [...s.thread, AgentEntry(_s(e, 'text'))],
       );
+    case 'compacted':
+      return s.copy(clearContext: true, thread: [...s.thread, ToolEntry('Resumen', 'La conversación se llenó: Alfred la resumió para seguir con espacio')]);
     case 'tool':
       return s.copy(thread: [...s.thread, ToolEntry(_s(e, 'name'), _s(e, 'summary'))]);
     case 'denied':
@@ -244,6 +253,7 @@ Session reduce(Session s, Map<String, dynamic> e) {
       return s.copy(
         status: failed ? Status.failed : (s.problems.isNotEmpty ? Status.blocked : Status.done),
         approvals: const [],
+        contextPct: e['contextPct'] is num ? (e['contextPct'] as num).round() : null,
       );
     case 'exited':
       return (s.status == Status.working || s.status == Status.blocked)
