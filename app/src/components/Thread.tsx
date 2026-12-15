@@ -1,5 +1,5 @@
 import type { Status, ThreadEntry } from "@/lib/session";
-import { Md } from "@/components/Markdown";
+import { Md, userText } from "@/components/Markdown";
 import { AlfredFace } from "@/components/Alfred";
 
 type VerdictEntry = Extract<ThreadEntry, { kind: "verdict" }>;
@@ -97,7 +97,7 @@ export function Thread({ entries, status, onOpenFile, onFix, judging }: { entrie
           return (
             <div key={i} className="msg-user msg-new ml-auto flex w-fit max-w-[80%] flex-col">
               <span className="msg-author">Tú</span>
-              <div className="msg-bubble"><Md text={e.text} onOpenFile={onOpenFile} /></div>
+              <div className="msg-bubble"><Md text={userText(e.text)} onOpenFile={onOpenFile} /></div>
             </div>
           );
         }

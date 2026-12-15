@@ -8,6 +8,20 @@ export function looksLikePath(text: string): boolean {
   return /[\\/]/.test(t) ? /\.[a-z0-9]{1,8}$/i.test(t) || /^[a-z]:[\\/]/i.test(t) : /^[\w.-]+\.(md|txt|json|ya?ml|toml|ts|tsx|js|mjs|rs|dart|py|sql|html|css)$/i.test(t);
 }
 
+const LIST_LINE = /^\s*([-*+]|\d+[.)])\s/;
+
+/** Lo que escribe el usuario: una línea suelta justo después de una lista no se pega al último punto. */
+export function userText(text: string): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  lines.forEach((line, i) => {
+    const prev = i > 0 ? lines[i - 1] : "";
+    if (LIST_LINE.test(prev) && line.trim() && !LIST_LINE.test(line) && !/^\s/.test(line)) out.push("");
+    out.push(line);
+  });
+  return out.join("\n");
+}
+
 // Texto de Alfred con formato (negritas, listas, tablas, código). Las rutas de archivo entre `comillas`
 // se pueden pulsar para verlas dentro de Excubia.
 export function Md({ text, onOpenFile, inline = false }: { text: string; onOpenFile?: (path: string) => void; inline?: boolean }) {
