@@ -81,8 +81,8 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
   // Quitadas las redirecciones inocuas, cualquier «>» escribe un archivo.
   // Como en decide(): fuera el «cd» inicial y el envoltorio de shell (Codex manda «powershell.exe -Command "…"»).
   const command = unwrapShell(String(input.command ?? "").replace(/^cd\s+("[^"]+"|\S+)\s*&&\s*/, "")).replace(HARMLESS_REDIRECT, "");
-  if (/>/.test(command)) return false;
-  for (const part of command.replace(/\$\(|`/g, ";").split(/&&|\|\||;|\n|\|/)) {
+  if (/>/.test(unquoted(command))) return false;
+  for (const part of splitCommands(command)) {
     const ws = words(part.trim());
     if (ws.length === 0) continue;
     const verb = path.basename(ws[0]).toLowerCase().replace(/\.exe$/, "");
@@ -109,6 +109,59 @@ function defaultTempDirs(): string[] {
 const TEMP_VAR = /^(\$TEMP|\$TMP|\$TMPDIR|\$\{TEMP\}|%TEMP%|%TMP%|\$env:TEMP|\$env:TMP)(?=[\\/]|$)/i;
 
 /** Parte un trozo de comando en palabras, respetando comillas (las rutas con espacios quedan enteras). */
+/**
+ * Las órdenes de un comando: se separa por &&, ||, ;, saltos de línea, | y subórdenes `$(` y `\``, pero no dentro de
+ * comillas ni de un here-string de PowerShell (@'…'@): eso es texto (un patrón «a|b», el código de un script).
+ * El contenido de un here-string queda como una sola palabra opaca.
+ */
+export function splitCommands(command: string): string[] {
+  const parts: string[] = [];
+  let cur = "";
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    const two = command.slice(i, i + 2);
+    if (quote) {
+      cur += c;
+      if (c === quote) quote = null;
+      continue;
+    }
+    if (two === "@'" || two === '@"') {
+      const close = `\n${two[1]}@`;
+      const end = command.indexOf(close, i + 2);
+      if (end >= 0) {
+        cur += " «texto» ";
+        i = end + close.length - 1;
+        continue;
+      }
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+      cur += c;
+      continue;
+    }
+    if (two === "&&" || two === "||" || two === "$(") {
+      parts.push(cur);
+      cur = "";
+      i++;
+      continue;
+    }
+    if (c === ";" || c === "\n" || c === "|" || c === "`") {
+      parts.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += c;
+  }
+  parts.push(cur);
+  return parts.map((p) => p.trim()).filter(Boolean);
+}
+
+/** El comando sin lo que va entre comillas ni los here-strings (para buscar redirecciones de verdad). */
+function unquoted(command: string): string {
+  return splitCommands(command).join(" ; ").replace(/"[^"]*"|'[^']*'/g, '""');
+}
+
 function words(part: string): string[] {
   const out: string[] = [];
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
@@ -162,6 +215,8 @@ export function unwrapShell(command: string): string {
   for (let i = 0; i < 3; i++) {
     const m =
       /^(?:&\s*)?"?[^"\s]*?\b(?:pwsh|powershell)(?:\.exe)?"?(?:\s+-(?:NoProfile|NoLogo|NonInteractive|ExecutionPolicy\s+\S+|InputFormat\s+\S+|OutputFormat\s+\S+))*\s+-(?:Command|c)\s+(["'])([\s\S]*)\1\s*$/i.exec(cmd) ??
+      // -Command sin comillas: el resto de la línea es el script.
+      /^(?:&\s*)?"?[^"\s]*?\b(?:pwsh|powershell)(?:\.exe)?"?(?:\s+-(?:NoProfile|NoLogo|NonInteractive|ExecutionPolicy\s+\S+|InputFormat\s+\S+|OutputFormat\s+\S+))*\s+-(?:Command|c)\s+()([^"'\s][\s\S]*)$/i.exec(cmd) ??
       /^"?[^"\s]*?\b(?:bash|sh|zsh)(?:\.exe)?"?\s+-l?c\s+(["'])([\s\S]*)\1\s*$/i.exec(cmd) ??
       /^"?[^"\s]*?\bcmd(?:\.exe)?"?(?:\s+\/d)?\s+\/[cs]\s+(["'])([\s\S]*)\1\s*$/i.exec(cmd);
     if (!m) break;
@@ -184,7 +239,7 @@ export function commandPaths(command: string, folder: string, tempDirs: string[]
   const writesOutside: string[] = [];
   const inTemp = (p: string) => p === "temp:" || tempDirs.some((t) => isInside(t, p));
   // Las subórdenes `$(...)` y `` `...` `` se tratan como comandos aparte.
-  for (const part of command.replace(/\$\(|`/g, ";").split(/&&|\|\||;|\n|\|/)) {
+  for (const part of splitCommands(command)) {
     const ws = words(part.trim());
     if (ws.length === 0) continue;
     const verb = path.basename(ws[0]).toLowerCase().replace(/\.exe$/, "");

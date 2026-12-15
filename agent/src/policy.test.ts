@@ -204,3 +204,27 @@ describe("el juez con Codex en Windows", () => {
     expect(planAllows("Bash", { command: `"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Set-Content x.js 'hola'"` })).toBe(false);
   });
 });
+
+describe("comillas y here-strings (casos de la prueba en Sandbox)", () => {
+  const ps = String.raw`"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"`;
+  const cd = String.raw`cd "C:\Users\W\Documents\gastos" && `;
+  it("el juez puede leer: un | dentro de un patrón no parte el comando", () => {
+    expect(planAllows("Bash", { command: `${cd}${ps} -Command "git --no-optional-locks status --short; Get-ChildItem -Name; Select-String -Path app.js,finance.js -Pattern 'parseAmount|amount'"` })).toBe(true);
+    expect(planAllows("Bash", { command: `Select-String -Path app.js -Pattern 'a|b'` })).toBe(true);
+    expect(planAllows("Bash", { command: `${cd}${ps} -NoProfile -Command Get-ChildItem` })).toBe(true);
+    expect(planAllows("Bash", { command: `Select-String -Path app.js -Pattern '=>'` })).toBe(true);
+  });
+  it("lo que de verdad escribe o encadena sigue sin pasar", () => {
+    expect(planAllows("Bash", { command: `Get-ChildItem > lista.txt` })).toBe(false);
+    expect(planAllows("Bash", { command: `Select-String -Path a.js -Pattern 'x' | Remove-Item` })).toBe(false);
+    expect(planAllows("Bash", { command: `${cd}${ps} -NoProfile -Command Remove-Item a.js` })).toBe(false);
+  });
+  it("el código de un here-string es texto: un \"/\" de JavaScript no es la raíz del disco", () => {
+    const folder = String.raw`C:\Users\W\Documents\gastos`;
+    const server = `cd "${folder}" && @'\nconst http = require("http");\nif (req.url === "/") send("index.html");\n'@ | Set-Content -Path server.js -Encoding utf8`;
+    expect(decide("Bash", { command: server }, folder).kind).toBe("allow");
+    // Pero el destino del here-string sí cuenta.
+    const fuera = `@'\nhola\n'@ | Set-Content -Path C:\\Windows\\x.txt`;
+    expect(decide("Bash", { command: fuera }, folder).kind).toBe("ask");
+  });
+});
