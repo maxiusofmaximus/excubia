@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { AcpEngine } from "./acp.ts";
+import type { Outbound } from "./protocol.ts";
+
+// Un motor ACP de mentira: responde lo justo y repite lo que recibe en el mensaje.
+function fakeEngine(loadSession: boolean): AcpEngine {
+  const dir = mkdtempSync(path.join(tmpdir(), "acp-falso-"));
+  const script = path.join(dir, "falso.mjs");
+  writeFileSync(script, `
+import { createInterface } from "node:readline";
+const out = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\\n");
+createInterface({ input: process.stdin }).on("line", (l) => {
+  const m = JSON.parse(l);
+  if (m.method === "initialize") out({ id: m.id, result: { agentCapabilities: { loadSession: ${loadSession} } } });
+  else if (m.method === "session/new") out({ id: m.id, result: { sessionId: "nueva" } });
+  else if (m.method === "session/load") out({ id: m.id, result: {} });
+  else if (m.method === "session/prompt") {
+    out({ method: "session/update", params: { sessionId: m.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { text: m.params.prompt[0].text } } } });
+    out({ id: m.id, result: { stopReason: "end_turn" } });
+  }
+});`);
+  return new AcpEngine({ name: "Falso", command: process.execPath, args: [script] });
+}
+
+async function run(engine: AcpEngine): Promise<Outbound[]> {
+  const got: Outbound[] = [];
+  await engine.prompt({ key: "c1", text: "sigue", folder: tmpdir(), resume: "vieja", recap: "Tú: haz la app", send: (m) => got.push(m), gate: async () => "allow", signal: new AbortController().signal });
+  engine.stop();
+  return got;
+}
+
+describe("ACP tras reiniciarse", () => {
+  it("reabre la sesión que Excubia recuerda, sin repetir nada", async () => {
+    const got = await run(fakeEngine(true));
+    expect(got).toContainEqual({ type: "session", sessionId: "vieja" });
+    expect(got).toContainEqual({ type: "text", text: "sigue" });
+  });
+  it("si el motor no sabe reabrirla, la nueva lleva lo último hablado", async () => {
+    const got = await run(fakeEngine(false));
+    expect(got).toContainEqual({ type: "session", sessionId: "nueva" });
+    const said = got.find((m) => m.type === "text") as { text: string };
+    expect(said.text).toContain("Tú: haz la app");
+    expect(said.text).toContain("sigue");
+  });
+});

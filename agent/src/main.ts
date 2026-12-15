@@ -213,6 +213,8 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
       await engine.prompt({
         // La sesión del motor es de una carpeta: la copia tiene la suya.
         key: msg.copy ? `${cid}:copia` : cid,
+        resume: msg.sessionId,
+        recap: msg.recap,
         text: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general),
         folder: msg.folder,
         // «sonnet»/«opus» son de Claude; el resto es un modelo que el propio motor listó.

@@ -2,6 +2,7 @@
 // Inicia sesión con la cuenta de ChatGPT de la persona («codex login»). Un proceso vivo, un hilo por carpeta.
 // Codex pregunta (approvalPolicy «untrusted») y cada petición pasa por la misma política que los demás motores.
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { withRecap } from "./acp.ts";
 import type { Outbound } from "./protocol.ts";
 import type { Gate } from "./acp.ts";
 import { unwrapShell } from "./policy.ts";
@@ -132,12 +133,25 @@ export class CodexEngine {
     this.threads.delete(key);
   }
 
-  async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
+  async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; resume?: string; recap?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
     const { send, gate } = opts;
     this.restartIfIdle();
     await this.start();
     let thread = this.threads.get(opts.key);
+    const settings = { cwd: opts.folder, approvalPolicy: "untrusted", sandbox: "danger-full-access", developerInstructions: opts.preamble, ...(opts.model ? { model: opts.model } : {}) };
+    // Tras reiniciarse, Codex carga el hilo guardado en disco (thread/resume).
+    let lost = false;
+    if (!thread && opts.resume) {
+      try {
+        const t = await this.request("thread/resume", { threadId: opts.resume, ...settings });
+        thread = { id: String(t.thread.id), model: opts.model };
+        this.threads.set(opts.key, thread);
+      } catch {
+        lost = true;
+      }
+    }
     if (!thread || (opts.model && thread.model !== opts.model)) {
+      if (thread) lost = true; // otro modelo = hilo nuevo: que lleve lo último hablado
       // Codex pregunta por todo lo que no sea leer de forma segura; Excubia decide con su política.
       const t = await this.request("thread/start", {
         cwd: opts.folder,
@@ -218,7 +232,7 @@ export class CodexEngine {
     };
     opts.signal.addEventListener("abort", cancel, { once: true });
     try {
-      let text = opts.text;
+      let text = lost ? withRecap(opts.text, opts.recap) : opts.text;
       // Si cierra el turno justo después de un «No», se le pide (hasta 2 veces) que siga sin ese paso, igual que en ACP.
       for (let round = 0; ; round++) {
         const r = await this.request("turn/start", { threadId: thread.id, input: [{ type: "text", text, text_elements: [] }] });

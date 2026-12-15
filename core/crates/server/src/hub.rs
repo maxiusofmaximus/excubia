@@ -803,6 +803,13 @@ impl Hub {
         let mut msg = json!({ "type": "prompt", "text": for_alfred, "folder": folder, "conversationId": id });
         if let Some(sid) = session_id.filter(|_| !moved) {
             msg["sessionId"] = json!(sid);
+            // Opencode y ChatGPT pueden no recuperar su sesión tras reiniciarse: por si acaso, lo último hablado.
+            if engine.as_deref().is_some_and(|e| e != "claude") {
+                let before = recap(&past);
+                if !before.is_empty() {
+                    msg["recap"] = json!(before);
+                }
+            }
         }
         // El modelo solo viaja si es de ese motor: uno de Opencode («nvidia/…») no sirve a ChatGPT ni a Claude.
         if let Some(m) = model.filter(|m| model_fits(engine.as_deref().unwrap_or("claude"), m)) {

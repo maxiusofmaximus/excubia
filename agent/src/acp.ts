@@ -94,6 +94,11 @@ export function toToolRequest(toolCall: { name?: string; kind?: string; rawInput
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 
+/** Si no se pudo recuperar la sesión del motor (se reinició), lo último hablado va delante del mensaje. */
+export function withRecap(text: string, recap?: string): string {
+  return recap ? `(Excubia se reinició y el motor no conservó esta conversación; esto es lo último que hablamos.)\n\n${recap}\n\n---\n\n${text}` : text;
+}
+
 export class AcpEngine {
   private child?: ChildProcessWithoutNullStreams;
   private nextId = 0;
@@ -105,6 +110,8 @@ export class AcpEngine {
   private ready?: Promise<void>;
   /** Si el motor elige modelo con session/set_model (Antigravity) en vez de la opción «model» (Opencode). */
   private usesSetModel = false;
+  /** Si el motor sabe reabrir una sesión guardada (session/load) tras reiniciarse. */
+  private canLoad = false;
 
   private spec: AcpSpec;
 
@@ -142,7 +149,9 @@ export class AcpEngine {
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       clientInfo: { name: "excubia", title: "Excubia", version: "3.1.0" },
-    }).then(() => undefined);
+    }).then((r) => {
+      this.canLoad = r?.agentCapabilities?.loadSession === true;
+    });
     return this.ready;
   }
 
@@ -181,12 +190,24 @@ export class AcpEngine {
   }
 
   /** Corre un mensaje en la sesión de esa carpeta y traduce lo que pasa a eventos de Excubia. */
-  async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
+  async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; resume?: string; recap?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
     const { send, gate } = opts;
     this.restartIfIdle();
     await this.start();
     let sessionId = this.sessions.get(opts.key);
+    // Tras reiniciarse, reabrir la sesión que Excubia recuerda (su historial se repite sin oyente: no se muestra).
+    if (!sessionId && opts.resume && this.canLoad) {
+      try {
+        const s = await this.request("session/load", { sessionId: opts.resume, cwd: opts.folder, mcpServers: [] });
+        sessionId = opts.resume;
+        this.sessions.set(opts.key, sessionId);
+        this.announceModels(s, opts.send);
+      } catch {
+        // No la tiene: se sigue en una nueva, con lo último hablado.
+      }
+    }
     const fresh = !sessionId;
+    const lost = fresh && !!opts.resume;
     if (!sessionId) {
       const s = await this.request("session/new", { cwd: opts.folder, mcpServers: [] });
       sessionId = String(s.sessionId);
@@ -256,7 +277,8 @@ export class AcpEngine {
     opts.signal.addEventListener("abort", cancel, { once: true });
     try {
       // ACP no tiene «prompt de sistema»: las instrucciones de Alfred van delante del primer mensaje.
-      const body = fresh && opts.preamble ? `<instrucciones>\n${opts.preamble}\n</instrucciones>\n\n${opts.text}` : opts.text;
+      const said = lost ? withRecap(opts.text, opts.recap) : opts.text;
+      const body = fresh && opts.preamble ? `<instrucciones>\n${opts.preamble}\n</instrucciones>\n\n${said}` : said;
       let r = await this.request("session/prompt", { sessionId, prompt: [{ type: "text", text: body }] });
       flush();
       // Estos motores cortan el turno cuando se rechaza un paso. Como con Claude, Alfred sigue sin ese paso y
