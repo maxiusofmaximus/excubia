@@ -238,3 +238,10 @@ describe("copias separadas", () => {
     expect(decide("Read", { file_path: `${base}\\claude-token` }, f, { mode: "importante", never: [] }).kind).toBe("ask");
   });
 });
+
+describe("PowerShell que solo lista", () => {
+  it("un patrón de -notmatch no es una ruta y Where-Object solo filtra", () => {
+    const c = `Get-ChildItem -Recurse -File | Where-Object { $_.FullName -notmatch '\\\\.git\\\\' } | ForEach-Object { "$($_.FullName.Substring((Get-Location).Path.Length+1)) $($_.Length)" }; node --version`;
+    expect(decide("PowerShell", { command: c }, "C:\\Users\\W\\Documents\\inventario", { mode: "importante", never: [] }).kind).toBe("allow");
+  });
+});

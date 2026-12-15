@@ -360,7 +360,12 @@ _(Al juez se le negó, por ser solo lectura: ${blocked.slice(0, 3).join("; ")})_
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     const missing = /no se pudo arrancar|ENOENT|not recognized|no se reconoce/i.test(detail);
-    emit({ type: "verdict", juez: name, veredicto: "revisar", resumen: missing ? `El juez (${name}) no está disponible. ${INSTALL_HELP.chatgpt}` : `El juez no pudo revisar: ${detail.slice(0, 300)}`, error: true });
+    // Sin cuota, sin sesión o saturado: decirlo en una frase (el veredicto queda «sin revisar», no «revisar»).
+    const kind = classifyEngineError({ text: detail }).kind;
+    const back = /try again (?:at|in) ([^.;\n]{1,30})/i.exec(detail)?.[1]?.trim();
+    const why = kind === "sin_cuota" ? `llegó a su límite de uso${back ? ` (vuelve a las ${back})` : ""}` : kind === "sin_sesion" ? "no tiene la sesión iniciada" : kind === "ocupado" ? "está saturado" : undefined;
+    const resumen = missing ? `El juez (${name}) no está disponible. ${INSTALL_HELP.chatgpt}` : why ? `Este turno queda sin revisar: el juez (${name}) ${why}.` : `El juez no pudo revisar: ${detail.slice(0, 300)}`;
+    emit({ type: "verdict", juez: name, veredicto: "revisar", resumen, error: true });
   }
 }
 

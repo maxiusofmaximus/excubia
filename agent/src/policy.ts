@@ -46,7 +46,7 @@ const ASK_WHEN_CAREFUL: Rule[] = [
 
 /** Comandos que solo miran: una ruta fuera de la carpeta en ellos no necesita permiso. */
 const READ_ONLY = new Set(
-  "ls dir cat type head tail less more grep rg egrep fgrep find fd wc stat file du df tree which where whereis echo printf pwd test realpath readlink basename dirname sort uniq cut awk diff cmp sha256sum md5sum certutil node python python3 git docker supabase get-childitem get-content select-string test-path get-item get-itemproperty resolve-path measure-object start-process start invoke-item tasklist netstat findstr sleep ps get-process".split(
+  "ls dir cat type head tail less more grep rg egrep fgrep find fd wc stat file du df tree which where whereis echo printf pwd test realpath readlink basename dirname sort uniq cut awk diff cmp sha256sum md5sum certutil node python python3 git docker supabase get-childitem get-content select-string test-path get-item get-itemproperty resolve-path measure-object start-process start invoke-item tasklist netstat findstr sleep ps get-process where-object select-object sort-object group-object format-table format-list out-string get-location get-date get-command".split(
     " ",
   ),
 );
@@ -260,6 +260,8 @@ export function commandPaths(command: string, folder: string, tempDirs: string[]
         continue;
       }
       if (NULL_DEVICE.test(ws[i].replace(/^\d?>>?/, ""))) continue;
+      // Lo que sigue a -match, -like, -replace… es un patrón, no una ruta ('\\.git\\' no es C:\.git).
+      if (/^-(not)?(match|like)$|^-(i|c)?(replace|split|eq|ne)$/i.test(ws[i - 1] ?? "")) continue;
       const p = pathOf(ws[i], cwd);
       if (!p) continue;
       all.push(p);
