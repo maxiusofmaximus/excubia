@@ -405,6 +405,13 @@ pub fn agent_engine(state: State<'_, AgentState>, engine: Option<String>) -> Res
             "chatgpt" => "chatgpt",
             _ => "claude",
         };
+        // Al cambiar de motor, el modelo elegido era del anterior: se olvida (la ventana pone el que recuerda de este).
+        if hub.engine() != e {
+            hub.set_model(None);
+            if let Some(path) = state.model_file.get() {
+                let _ = std::fs::remove_file(path);
+            }
+        }
         hub.set_engine(Some(e));
         if let Some(path) = state.engine_file.get() {
             let _ = std::fs::write(path, e);

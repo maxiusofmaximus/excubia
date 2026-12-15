@@ -33,3 +33,10 @@ describe("clave rechazada por el proveedor", () => {
     expect(classifyEngineError({ text: "not logged in" }).titulo).toBe("El motor no tiene sesión iniciada");
   });
 });
+
+describe("modelo que el motor no acepta", () => {
+  it("pide elegir otro modelo", () => {
+    const e = classifyEngineError({ text: "The 'nvidia/nvidia/nemotron-3.5' model is not supported when using Codex with a ChatGPT account." });
+    expect(e.titulo).toBe("Ese modelo no sirve con este motor");
+  });
+});

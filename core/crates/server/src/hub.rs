@@ -113,6 +113,17 @@ fn str_of(v: &Value, k: &str) -> String {
 }
 
 /// La copia separada en la que trabaja ahora la conversación (si tiene una).
+/// Si un modelo guardado es de ese motor (se guarda uno solo, el último elegido).
+fn model_fits(engine: &str, model: &str) -> bool {
+    let claude = matches!(model, "sonnet" | "opus");
+    match engine {
+        "claude" => claude,
+        "opencode" => model.contains('/'),
+        "chatgpt" => !claude && !model.contains('/'),
+        _ => !claude,
+    }
+}
+
 fn active_copy(history: &[Value]) -> Option<Value> {
     let mut out = None;
     for e in history {
@@ -760,7 +771,8 @@ impl Hub {
         if let Some(sid) = session_id.filter(|_| !moved) {
             msg["sessionId"] = json!(sid);
         }
-        if let Some(m) = model {
+        // El modelo solo viaja si es de ese motor: uno de Opencode («nvidia/…») no sirve a ChatGPT ni a Claude.
+        if let Some(m) = model.filter(|m| model_fits(engine.as_deref().unwrap_or("claude"), m)) {
             msg["model"] = json!(m);
         }
         if let Some(m) = mode {
@@ -1565,6 +1577,16 @@ mod tests {
         assert_eq!(hub.answer("a1", false, false, "escritorio"), Err(HubError::NotPending));
         assert_eq!(rx.try_recv().unwrap()["allow"], json!(true));
         assert_eq!(hub.history(&id).unwrap().last().unwrap()["type"], json!("approval_answered"));
+    }
+
+    #[test]
+    fn a_model_of_another_engine_is_not_sent() {
+        assert!(model_fits("opencode", "nvidia/nemotron"));
+        assert!(!model_fits("chatgpt", "nvidia/nvidia/nemotron-3.5"));
+        assert!(model_fits("chatgpt", "gpt-6.3-astra"));
+        assert!(!model_fits("chatgpt", "sonnet"));
+        assert!(!model_fits("claude", "opencode/x"));
+        assert!(model_fits("claude", "opus"));
     }
 
     #[test]
