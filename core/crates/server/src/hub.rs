@@ -228,6 +228,14 @@ fn pending_decisions(history: &[Value]) -> Vec<Value> {
     history.iter().filter(|e| kind(e) == Some("decision") && e.get("id").and_then(Value::as_str).is_some_and(|id| !answered.contains(id))).cloned().collect()
 }
 
+/// Decisiones sin contestar que quedaron atrás: se preguntaron antes del último mensaje de la persona y
+/// Alfred ya terminó el turno de ese mensaje (si aún las necesita, las vuelve a preguntar).
+fn stale_decisions(history: &[Value]) -> Vec<String> {
+    let Some(last_user) = history.iter().rposition(|e| kind(e) == Some("user")) else { return Vec::new() };
+    let open: HashSet<String> = pending_decisions(history).iter().filter_map(|d| d.get("id").and_then(Value::as_str).map(str::to_owned)).collect();
+    history[..last_user].iter().filter(|e| kind(e) == Some("decision")).filter_map(|e| e.get("id").and_then(Value::as_str)).filter(|id| open.contains(*id)).map(str::to_owned).collect()
+}
+
 /// Respuestas a decisiones que Alfred aún no recibió: las dadas después del último mensaje a Alfred.
 /// Viajan juntas en el siguiente (las de antes iban una a una, cada una con su mensaje).
 fn unsent_answers(history: &[Value]) -> Vec<(String, String)> {
@@ -644,7 +652,12 @@ impl Hub {
         }
         for id in expired {
             self.publish(json!({ "type": "approval_answered", "id": id, "allow": false, "origin": "caducada", "conversationId": cid }));
-        }        if lost {
+        }        if let (Some("done"), Some(c)) = (k.as_deref(), &cid) {
+            for id in stale_decisions(&self.history(c).unwrap_or_default()) {
+                self.publish(json!({ "type": "decision_answered", "id": id, "descartada": true, "origin": "superada", "conversationId": c }));
+            }
+        }
+        if lost {
             // Marca en el historial: el próximo mensaje va sin sesión y con un resumen de lo hablado.
             self.publish(json!({ "type": "session_lost", "conversationId": cid }));
         }
@@ -1597,6 +1610,18 @@ mod tests {
         assert_eq!(hub.answer("a1", false, false, "escritorio"), Err(HubError::NotPending));
         assert_eq!(rx.try_recv().unwrap()["allow"], json!(true));
         assert_eq!(hub.history(&id).unwrap().last().unwrap()["type"], json!("approval_answered"));
+    }
+
+    #[test]
+    fn a_decision_left_behind_by_a_newer_message_is_dropped_when_that_turn_ends() {
+        let (hub, mut rx) = Hub::with_store(temp_store("superada"));
+        let id = hub.prompt("haz la app", None, Some("D:/p"), "pc").unwrap();
+        reply(&hub, &id, &[json!({ "type": "decision", "id": "d1", "pregunta": "¿Me reenvías el encargo?", "opciones": [] }), json!({ "type": "done" })]);
+        assert_eq!(pending_decisions(&hub.history(&id).unwrap()).len(), 1, "sigue esperando mientras no escribas");
+        hub.prompt("cambio de plan: escribe el manual", Some(&id), None, "pc").unwrap();
+        reply(&hub, &id, &[json!({ "type": "text", "text": "Hecho" }), json!({ "type": "done" })]);
+        assert!(pending_decisions(&hub.history(&id).unwrap()).is_empty());
+        while rx.try_recv().is_ok() {}
     }
 
     #[test]
