@@ -138,12 +138,21 @@ fn active_copy(history: &[Value]) -> Option<Value> {
 
 /// Si la conversación cambió de carpeta de trabajo (entró en una copia o volvió) después de su última sesión:
 /// el motor guarda la sesión por carpeta, así que no se puede retomar y Alfred recibe un resumen.
-fn moved_since_session(history: &[Value]) -> bool {
+fn moved_since_session(history: &[Value], engine: &str) -> bool {
     let last = |f: &dyn Fn(&Value) -> bool| history.iter().rposition(|e| f(e));
-    match (last(&|e| matches!(kind(e), Some("worktree") | Some("worktree_done"))), last(&|e| e.get("sessionId").is_some())) {
-        (Some(moved), Some(session)) => moved > session,
-        _ => false,
+    let Some(session) = last(&|e| e.get("sessionId").is_some()) else { return false };
+    // La sesión es de un motor: con otro motor no sirve (el de ahora no la conoce).
+    if history[session].get("engine").and_then(Value::as_str).is_some_and(|e| e != engine) {
+        return true;
     }
+    // Cambió de carpeta (copia) o el motor perdió la sesión: se sigue con un resumen.
+    last(&|e| matches!(kind(e), Some("worktree") | Some("worktree_done") | Some("session_lost"))).is_some_and(|moved| moved > session)
+}
+
+/// El motor dice que ya no tiene esa sesión (cambio de motor, sesión borrada…).
+fn lost_session(event: &Value) -> bool {
+    let detail = event.pointer("/error/detalle").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+    ["no conversation found with session id", "session not found", "thread not found", "no rollout found"].iter().any(|p| detail.contains(p))
 }
 
 /// Lo último que se habló (para seguir sin la sesión del motor): hasta 6 intervenciones, recortadas.
@@ -558,6 +567,7 @@ impl Hub {
             }
         }
         let mut expired = Vec::new();
+        let mut lost = false;
         {
             let mut s = self.lock();
             match k.as_deref() {
@@ -569,6 +579,13 @@ impl Hub {
                 Some("session") => {
                     if let (Some(c), Some(id)) = (&cid, event.get("sessionId").and_then(Value::as_str)) {
                         s.sessions.insert(c.clone(), id.to_owned());
+                        event["engine"] = json!(s.engine.clone().unwrap_or_else(|| "claude".to_owned()));
+                    }
+                }
+                Some("engine_error") if lost_session(&event) => {
+                    if let Some(c) = &cid {
+                        s.sessions.remove(c);
+                        lost = true;
                     }
                 }
                 Some("grants") => s.grants = Some(event.clone()),
@@ -627,6 +644,9 @@ impl Hub {
         }
         for id in expired {
             self.publish(json!({ "type": "approval_answered", "id": id, "allow": false, "origin": "caducada", "conversationId": cid }));
+        }        if lost {
+            // Marca en el historial: el próximo mensaje va sin sesión y con un resumen de lo hablado.
+            self.publish(json!({ "type": "session_lost", "conversationId": cid }));
         }
     }
 
@@ -748,7 +768,7 @@ impl Hub {
         // Si otra conversación ya trabaja en esta carpeta, esta trabaja en su propia copia (si es git).
         let copy = if general { None } else { self.copy_for(&id, &folder) };
         let past = self.history(&id).unwrap_or_default();
-        let moved = moved_since_session(&past);
+        let moved = moved_since_session(&past, &self.engine());
         // Lo que recibe Alfred: con un resumen de lo hablado si su sesión quedó en otra carpeta.
         let mut for_alfred = text.to_owned();
         if moved {
@@ -1577,6 +1597,33 @@ mod tests {
         assert_eq!(hub.answer("a1", false, false, "escritorio"), Err(HubError::NotPending));
         assert_eq!(rx.try_recv().unwrap()["allow"], json!(true));
         assert_eq!(hub.history(&id).unwrap().last().unwrap()["type"], json!("approval_answered"));
+    }
+
+    #[test]
+    fn changing_engine_or_losing_the_session_continues_with_a_recap() {
+        let (hub, mut rx) = Hub::with_store(temp_store("motor"));
+        hub.set_engine(Some("chatgpt"));
+        let id = hub.prompt("haz la app", None, Some("D:/p"), "pc").unwrap();
+        rx.try_recv().unwrap();
+        reply(&hub, &id, &[json!({ "type": "session", "sessionId": "codex-1" }), json!({ "type": "text", "text": "Hecha la lógica" }), json!({ "type": "done" })]);
+        // Mismo motor: sigue la sesión.
+        hub.prompt("sigue", Some(&id), None, "pc").unwrap();
+        assert_eq!(rx.try_recv().unwrap()["sessionId"], json!("codex-1"));
+        reply(&hub, &id, &[json!({ "type": "done" })]);
+        // Otro motor: sin la sesión de ChatGPT y con lo hablado.
+        hub.set_engine(Some("claude"));
+        hub.prompt("termina", Some(&id), None, "pc").unwrap();
+        let msg = rx.try_recv().unwrap();
+        assert!(msg.get("sessionId").is_none());
+        assert!(msg["text"].as_str().unwrap().contains("Hecha la lógica"));
+        reply(&hub, &id, &[json!({ "type": "session", "sessionId": "claude-1" })]);
+        // El motor perdió la sesión: el siguiente va sin ella.
+        hub.publish(json!({ "type": "engine_error", "conversationId": id, "error": { "detalle": "No conversation found with session ID: claude-1" } }));
+        hub.publish(json!({ "type": "done", "conversationId": id }));
+        while rx.try_recv().is_ok() {}
+        hub.prompt("otra vez", Some(&id), None, "pc").unwrap();
+        let msg = rx.try_recv().unwrap();
+        assert!(msg.get("sessionId").is_none(), "{msg}");
     }
 
     #[test]
