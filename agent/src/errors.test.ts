@@ -40,3 +40,11 @@ describe("modelo que el motor no acepta", () => {
     expect(e.titulo).toBe("Ese modelo no sirve con este motor");
   });
 });
+
+describe("límite de uso con hora", () => {
+  it("dice cuándo vuelve", () => {
+    const e = classifyEngineError({ text: "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 11:47 PM." });
+    expect(e.kind).toBe("sin_cuota");
+    expect(e.queHacer).toContain("a las 11:47 PM");
+  });
+});

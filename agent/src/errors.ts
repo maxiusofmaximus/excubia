@@ -64,6 +64,10 @@ export function classifyEngineError(source: {
   // La cuenta está conectada pero el proveedor no acepta la clave (Opencode lo dice así): decirlo claro.
   if (kind === "sin_sesion" && /provider authentication|\b401\b|unauthori[sz]ed|invalid api key|authorization failed/i.test(source.text ?? ""))
     return { kind, titulo: "El proveedor rechazó la clave", queHacer: "Revisa la clave en Ajustes › Motores (completa, sin espacios) y guárdala de nuevo; después pulsa «Reintentar».", detalle: source.text };
+  // Límite de uso con hora de vuelta (ChatGPT lo dice así): decir cuándo y ofrecer otro motor.
+  const back = kind === "sin_cuota" ? /try again (at|in) ([^.;\n]{1,30})/i.exec(source.text ?? "") : null;
+  if (back)
+    return { kind, titulo: "El motor llegó a su límite de uso", queHacer: `Vuelve a estar disponible ${back[1] === "at" ? "a las" : "en"} ${back[2].trim()}. Mientras tanto puedes cambiar de motor (abajo, junto a la carpeta) y pulsar «Reintentar».`, detalle: source.text };
   // El motor no acepta ese modelo (p. ej. uno de otro motor o de otro plan).
   if (kind === "motor" && /model is not supported|model[^.]{0,40}(not found|does not exist|not available)|unknown model/i.test(source.text ?? ""))
     return { kind, titulo: "Ese modelo no sirve con este motor", queHacer: "Elige otro modelo en la lista junto al motor (abajo, al lado de la carpeta) y pulsa «Reintentar».", detalle: source.text };
