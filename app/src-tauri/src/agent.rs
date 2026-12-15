@@ -275,8 +275,10 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
 #[tauri::command]
 pub async fn engines_status(app: AppHandle) -> Result<Vec<Value>, String> {
     let dir = data_dir(&app)?;
+    // Claude se descarga solo al abrir Excubia: «instalado» cuando ya está en disco (en desarrollo, el del PATH).
+    let claude_ready = app.path().resource_dir().ok().and_then(|d| crate::engine::EngineSpec::load(&d.join("motor.json"))).map_or(true, |s| s.exe_in(&dir).exists());
     tauri::async_runtime::spawn_blocking(move || {
-        let mut out = vec![json!({ "engine": "claude", "installed": true, "connected": crate::claude_auth::load().is_some(), "installable": false })];
+        let mut out = vec![json!({ "engine": "claude", "installed": claude_ready, "connected": crate::claude_auth::load().is_some(), "installable": false })];
         for e in ["chatgpt", "opencode", "antigravity"] {
             let exe = crate::engines::find(&dir, e);
             let managed = crate::engines::managed_exe(&dir, e).is_some_and(|m| exe.as_ref() == Some(&m));

@@ -113,7 +113,7 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
       {shown.map((e) => {
         const info = INFO[e.engine];
         const pct = installing[e.engine];
-        const state = e.connected ? "Conectado" : e.installed ? "Instalado, falta conectar la cuenta" : "No instalado";
+        const state = e.connected ? "Conectado" : e.installed ? "Instalado, falta conectar la cuenta" : e.engine === "claude" ? "Preparándose…" : "No instalado";
         return (
           <div key={e.engine} className={cn("space-y-2 border-2 bg-card p-4", current === e.engine ? "border-[var(--accent-text)]" : "border-border")}>
             <div className="flex items-baseline justify-between gap-2">
@@ -145,7 +145,8 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
               </div>
             )}
 
-            {e.engine === "claude" && !e.connected && <ConnectClaude onConnected={() => { void refresh(); onReady?.(); }} />}
+            {e.engine === "claude" && !e.installed && <p className="text-xs">Excubia está descargando el motor de Claude (unos 300 MB); esto se actualiza solo.</p>}
+            {e.engine === "claude" && e.installed && !e.connected && <ConnectClaude onConnected={() => { void refresh(); onReady?.(); }} />}
             {e.engine !== "claude" && e.installed && !e.connected && (
               waiting === e.engine ? (
                 <p className="text-xs">Termina de entrar en el navegador; esto se actualiza solo…</p>
@@ -175,6 +176,20 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
   );
 }
 
+/** Prefijos fijos de las claves (igual que en engines.rs) para avisar antes de guardar. */
+const KEY_PREFIX: Record<string, string> = { nvidia: "nvapi-", openai: "sk-", "openai-codex": "sk-", openrouter: "sk-or-", groq: "gsk_" };
+
+/** Qué le pasa a lo pegado, si no parece una clave (otro texto del portapapeles, un trozo, un salto de línea). */
+export function keyProblem(provider: string, raw: string): string {
+  const key = raw.trim();
+  if (!key) return "";
+  if (/[^\x21-\x7e]/.test(key) || key.length > 400) return `Eso no parece una clave: son ${key.length} caracteres con espacios o saltos de línea. ¿Pegaste otro texto?`;
+  const p = KEY_PREFIX[provider];
+  if (p && !key.startsWith(p)) return `Las claves de este proveedor empiezan por «${p}» y esta no.`;
+  if (key.length < 8) return "Esa clave es demasiado corta.";
+  return "";
+}
+
 /** Conectar con una clave de API: a la vista (no escondida), con «Otro proveedor» para cualquiera que el motor conozca. */
 function KeyForm({ providers, title = "Con la clave de un proveedor", onSaved }: { providers: Array<{ id: string; name: string }>; title?: string; onSaved: () => void }) {
   const [provider, setProvider] = useState(providers[0].id);
@@ -182,6 +197,8 @@ function KeyForm({ providers, title = "Con la clave de un proveedor", onSaved }:
   const [key, setKey] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
+  const problem = keyProblem(provider, key);
   const save = async () => {
     setBusy(true);
     setMsg("");
@@ -210,10 +227,12 @@ function KeyForm({ providers, title = "Con la clave de un proveedor", onSaved }:
           <input value={other} onChange={(e) => setOther(e.target.value)} placeholder="id del proveedor (p. ej. together)"
             className="w-44 border bg-background px-2 py-1 font-mono outline-none focus:border-primary" />
         )}
-        <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Pega aquí tu clave"
+        <input type={show ? "text" : "password"} value={key} onChange={(e) => setKey(e.target.value)} placeholder="Pega aquí tu clave"
           className="min-w-40 flex-1 border bg-background px-2 py-1 font-mono outline-none focus:border-primary" />
-        <button onClick={() => void save()} disabled={busy || key.trim().length < 8 || (provider === "otro" && !other.trim())} className="border-2 border-foreground px-3 py-1 font-semibold hover:bg-muted disabled:opacity-50">Guardar</button>
+        <button type="button" onClick={() => setShow(!show)} className="border px-2 py-1 hover:bg-muted">{show ? "Ocultar" : "Mostrar"}</button>
+        <button onClick={() => void save()} disabled={busy || !key.trim() || !!problem || (provider === "otro" && !other.trim())} className="border-2 border-foreground px-3 py-1 font-semibold hover:bg-muted disabled:opacity-50">Guardar</button>
       </div>
+      {problem && <p className="mt-1 text-destructive">{problem}</p>}
       <p className="mt-1 text-muted-foreground">Se guarda en el propio motor, no en Excubia.</p>
       {msg && <p className="mt-1">{msg}</p>}
     </div>

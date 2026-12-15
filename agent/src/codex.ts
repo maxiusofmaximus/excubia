@@ -153,10 +153,12 @@ export class CodexEngine {
 
     const fileChanges = new Map<string, string[]>();
     let turnId: string | undefined;
-    let denied = 0;
+    const refused: string[] = [];
     let spokeAfterDeny = true;
     let finished!: (err?: string) => void;
-    const done = new Promise<string | undefined>((r) => (finished = r));
+    let done!: Promise<string | undefined>;
+    const nextTurn = () => (done = new Promise<string | undefined>((r) => (finished = r)));
+    nextTurn();
 
     const onNote = (method: string, p: any) => {
       if (method === "item/started") {
@@ -179,7 +181,7 @@ export class CodexEngine {
       const verdict = async (tool: string, input: Record<string, unknown>) => {
         const v = await gate({ tool, input });
         if (v === "deny") {
-          denied++;
+          refused.push(`${tool} «${String(input.command ?? input.file_path ?? "").slice(0, 150)}»`);
           spokeAfterDeny = false;
         }
         return v;
@@ -216,11 +218,23 @@ export class CodexEngine {
     };
     opts.signal.addEventListener("abort", cancel, { once: true });
     try {
-      const r = await this.request("turn/start", { threadId: thread.id, input: [{ type: "text", text: opts.text, text_elements: [] }] });
-      turnId = r?.turn?.id;
-      const err = await done;
-      if (err) throw new Error(err);
-      if (denied > 0 && !spokeAfterDeny) send({ type: "text", text: "ChatGPT paró al rechazarse un paso. Dime cómo seguir." });
+      let text = opts.text;
+      // Si cierra el turno justo después de un «No», se le pide (hasta 2 veces) que siga sin ese paso, igual que en ACP.
+      for (let round = 0; ; round++) {
+        const r = await this.request("turn/start", { threadId: thread.id, input: [{ type: "text", text, text_elements: [] }] });
+        turnId = r?.turn?.id;
+        const err = await done;
+        if (err) throw new Error(err);
+        if (spokeAfterDeny || !refused.length || opts.signal.aborted) break;
+        if (round >= 2) {
+          send({ type: "text", text: "ChatGPT paró al rechazarse un paso. Dime cómo seguir." });
+          break;
+        }
+        text = `No se permitió: ${refused.join("; ")}. No lo repitas ni lo intentes por otro camino. Sigue con lo que falta sin ese paso y, al terminar, resume lo que hiciste, cómo usarlo y qué quedó pendiente.`;
+        refused.length = 0;
+        spokeAfterDeny = true;
+        nextTurn();
+      }
       send({ type: "done", sessionId: thread.id, result: "ok" });
     } finally {
       opts.signal.removeEventListener("abort", cancel);

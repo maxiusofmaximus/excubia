@@ -146,16 +146,43 @@ fn first_url(text: &str) -> Option<String> {
     (end < rest.len()).then(|| url.to_owned())
 }
 
+/// Prefijo con el que empiezan siempre las claves de los proveedores que lo tienen.
+pub fn key_prefix(provider: &str) -> Option<&'static str> {
+    match provider {
+        "nvidia" => Some("nvapi-"),
+        "openai" => Some("sk-"),
+        "anthropic" => Some("sk-ant-"),
+        "openrouter" => Some("sk-or-"),
+        "groq" => Some("gsk_"),
+        _ => None,
+    }
+}
+
+/// Una clave es una sola palabra: sin espacios ni saltos de línea y de largo razonable. Así no se guarda
+/// por error otro texto pegado (pasó: se guardó el portapapeles con un mensaje entero).
+pub fn check_key<'a>(provider: &str, key: &'a str) -> Result<&'a str, String> {
+    let key = key.trim();
+    if key.len() < 8 {
+        return Err("Esa clave es demasiado corta.".to_owned());
+    }
+    if key.chars().any(|c| c.is_whitespace() || !c.is_ascii_graphic()) || key.len() > 400 {
+        return Err(format!("Eso no parece una clave: tiene {} caracteres con espacios o saltos de línea. ¿Pegaste otro texto? Copia de nuevo solo la clave.", key.chars().count()));
+    }
+    if let Some(p) = key_prefix(provider) {
+        if !key.starts_with(p) {
+            return Err(format!("Las claves de este proveedor empiezan por «{p}» y esta no. Copia de nuevo la clave completa."));
+        }
+    }
+    Ok(key)
+}
+
 /// Guardar en Opencode la clave de un proveedor (p. ej. NVIDIA): sin consola, con su propio importador.
 pub fn opencode_key(exe: &Path, provider: &str, key: &str) -> Result<(), String> {
     let provider = provider.trim().to_lowercase();
     if provider.is_empty() || !provider.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err("Ese proveedor no es válido.".to_owned());
     }
-    let key = key.trim();
-    if key.len() < 8 {
-        return Err("Esa clave es demasiado corta.".to_owned());
-    }
+    let key = check_key(&provider, key)?;
     let entry = serde_json::json!([{ "id": format!("cred_excubia_{provider}"), "integrationID": provider, "label": provider, "active": true, "value": { "type": "key", "key": key } }]);
     let mut child = command(exe).args(["auth", "import", "--standalone"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     child.stdin.take().ok_or("sin entrada")?.write_all(entry.to_string().as_bytes()).map_err(|e| e.to_string())?;
@@ -170,10 +197,7 @@ pub fn opencode_key(exe: &Path, provider: &str, key: &str) -> Result<(), String>
 
 /// Conectar ChatGPT (Codex) con una clave de API de OpenAI en vez de la cuenta: la recibe por la entrada.
 pub fn codex_key(exe: &Path, key: &str) -> Result<(), String> {
-    let key = key.trim();
-    if key.len() < 8 {
-        return Err("Esa clave es demasiado corta.".to_owned());
-    }
+    let key = check_key("openai", key)?;
     let mut child = command(exe).args(["login", "--with-api-key"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     child.stdin.take().ok_or("sin entrada")?.write_all(key.as_bytes()).map_err(|e| e.to_string())?;
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
@@ -283,6 +307,15 @@ fn unzip(file: &Path, dest: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rechaza_texto_que_no_es_clave() {
+        assert!(check_key("nvidia", "Quiero una app web para gestionar citas").is_err());
+        assert!(check_key("nvidia", "abc123defg").is_err()); // sin nvapi-
+        assert_eq!(check_key("nvidia", "  nvapi-abcdefgh12345 \n"), Ok("nvapi-abcdefgh12345"));
+        assert!(check_key("together", "tok_1234567890").is_ok()); // proveedor sin prefijo conocido
+        assert!(check_key("openai", "sk-abc def ghi").is_err());
+    }
+
     use super::*;
 
     #[test]

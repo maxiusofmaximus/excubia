@@ -101,13 +101,29 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
   const ctl = new AbortController();
   runs.get(cid)?.abort();
   runs.set(cid, ctl);
+  // Vigía: si el motor pasa muchos minutos sin decir nada (y no espera a la persona), se avisa una vez.
+  let lastAt = Date.now();
+  let lastType = "";
+  let warned = false;
+  const stallMs = Number(process.env.EXCUBIA_STALL_MIN ?? 8) * 60_000;
+  const watch = setInterval(() => {
+    if (warned || runs.get(cid) !== ctl || lastType === "approval_request" || Date.now() - lastAt < stallMs) return;
+    warned = true;
+    send({ type: "problem", que: `Alfred lleva ${Math.round(stallMs / 60_000)} minutos sin dar señales`, porque: "El motor puede estar atascado o con un paso muy largo. Puedes esperar o pulsar Detener y pedírselo de nuevo.", conversationId: cid } as Outbound);
+  }, 30_000);
   const emit: Emit = (o) => {
+    lastAt = Date.now();
+    lastType = o.type;
     // Con «done» el turno acabó para Excubia, que puede mandar ya el siguiente (la cola): este turno deja
     // de ser el que se cancela, para que el siguiente no lo corte mientras el juez revisa.
-    if (o.type === "done" && runs.get(cid) === ctl) runs.delete(cid);
+    if (o.type === "done") {
+      clearInterval(watch);
+      if (runs.get(cid) === ctl) runs.delete(cid);
+    }
     send(Object.assign({}, o, { conversationId: cid }));
   };
   const release = () => {
+    clearInterval(watch);
     if (runs.get(cid) === ctl) runs.delete(cid);
   };
 
