@@ -111,6 +111,7 @@ export class CodexEngine {
     const r = await this.request("model/list", { includeHidden: false });
     const data = (r?.data ?? []) as Array<{ id: string; model: string; displayName: string; hidden: boolean }>;
     send({ type: "models", engine: "chatgpt", options: data.filter((d) => !d.hidden).map((d) => ({ value: d.model ?? d.id, name: d.displayName ?? d.model })) });
+    this.sleepWhenIdle();
   }
 
   /** Cambió la cuenta o la clave: se reinicia (sin hilos viejos) en cuanto no esté trabajando. */
@@ -119,6 +120,22 @@ export class CodexEngine {
     this.stale = true;
     this.restartIfIdle();
   }
+  /** Sin uso durante un rato, el proceso del motor se cierra (la sesión se reabre al volver: session/load,
+   *  thread/resume). Así un motor que solo se abrió para listar modelos no se queda ocupando memoria. */
+  private idleTimer?: ReturnType<typeof setTimeout>;
+  private sleepWhenIdle(): void {
+    clearTimeout(this.idleTimer);
+    const ms = Number(process.env.EXCUBIA_ENGINE_IDLE_MIN ?? 10) * 60_000;
+    this.idleTimer = setTimeout(() => {
+      if (this.listeners.size > 0) return this.sleepWhenIdle();
+      this.threads.clear();
+      this.child?.kill();
+      this.child = undefined;
+      this.ready = undefined;
+    }, ms);
+    this.idleTimer.unref?.();
+  }
+
   private restartIfIdle(): void {
     if (!this.stale || this.listeners.size > 0) return;
     this.stale = false;
@@ -135,6 +152,7 @@ export class CodexEngine {
 
   async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; resume?: string; recap?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
     const { send, gate } = opts;
+    clearTimeout(this.idleTimer);
     this.restartIfIdle();
     await this.start();
     let thread = this.threads.get(opts.key);
@@ -253,6 +271,7 @@ export class CodexEngine {
     } finally {
       opts.signal.removeEventListener("abort", cancel);
       this.listeners.delete(thread.id);
+      this.sleepWhenIdle();
     }
   }
 }

@@ -46,3 +46,24 @@ describe("ACP tras reiniciarse", () => {
     expect(said.text).toContain("sigue");
   });
 });
+
+describe("motor en reposo", () => {
+  it("se cierra sin uso y, al volver, reabre la misma sesión", async () => {
+    process.env.EXCUBIA_ENGINE_IDLE_MIN = "0.001"; // 60 ms
+    try {
+      const engine = fakeEngine(true);
+      const got: Outbound[] = [];
+      const ask = (resume?: string) => engine.prompt({ key: "c1", text: "hola", folder: tmpdir(), resume, send: (m) => got.push(m), gate: async () => "allow", signal: new AbortController().signal });
+      await ask();
+      expect(got).toContainEqual({ type: "session", sessionId: "nueva" });
+      await new Promise((r) => setTimeout(r, 300));
+      got.length = 0;
+      await ask("nueva");
+      expect(got).toContainEqual({ type: "session", sessionId: "nueva" });
+      expect(got).toContainEqual({ type: "text", text: "hola" }); // sin resumen: la sesión se reabrió
+      engine.stop();
+    } finally {
+      delete process.env.EXCUBIA_ENGINE_IDLE_MIN;
+    }
+  });
+});

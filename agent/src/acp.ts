@@ -192,6 +192,7 @@ export class AcpEngine {
   /** Corre un mensaje en la sesión de esa carpeta y traduce lo que pasa a eventos de Excubia. */
   async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; resume?: string; recap?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
     const { send, gate } = opts;
+    clearTimeout(this.idleTimer);
     this.restartIfIdle();
     await this.start();
     let sessionId = this.sessions.get(opts.key);
@@ -297,6 +298,7 @@ export class AcpEngine {
     } finally {
       opts.signal.removeEventListener("abort", cancel);
       this.listeners.delete(sessionId);
+      this.sleepWhenIdle();
     }
   }
 
@@ -305,6 +307,7 @@ export class AcpEngine {
     await this.start();
     const s = await this.request("session/new", { cwd, mcpServers: [] });
     this.announceModels(s, send);
+    this.sleepWhenIdle();
   }
 
   /** Los modelos que ofrece el motor, para que la persona elija en la cabecera. */
@@ -330,6 +333,22 @@ export class AcpEngine {
     this.stale = true;
     this.restartIfIdle();
   }
+  /** Sin uso durante un rato, el proceso del motor se cierra (la sesión se reabre al volver: session/load,
+   *  thread/resume). Así un motor que solo se abrió para listar modelos no se queda ocupando memoria. */
+  private idleTimer?: ReturnType<typeof setTimeout>;
+  private sleepWhenIdle(): void {
+    clearTimeout(this.idleTimer);
+    const ms = Number(process.env.EXCUBIA_ENGINE_IDLE_MIN ?? 10) * 60_000;
+    this.idleTimer = setTimeout(() => {
+      if (this.listeners.size > 0) return this.sleepWhenIdle();
+      this.sessions.clear();
+      this.child?.kill();
+      this.child = undefined;
+      this.ready = undefined;
+    }, ms);
+    this.idleTimer.unref?.();
+  }
+
   private restartIfIdle(): void {
     if (!this.stale || this.listeners.size > 0) return;
     this.stale = false;
