@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialSession, reduce, type AgentEvent } from "./session";
+import { initialSession, reduce, retryText, type AgentEvent } from "./session";
 
 const run = (events: AgentEvent[]) => events.reduce(reduce, initialSession);
 
@@ -148,5 +148,15 @@ describe("copia separada", () => {
     expect(s.copy).toBeUndefined();
     expect(s.copyBrought).toBe(true);
     expect(reduce(s, { type: "user", text: "otra" }).copyBrought).toBe(false);
+  });
+});
+
+describe("retryText", () => {
+  it("reenvía el encargo y lo añadido en cola si Alfred no contestó", () => {
+    expect(retryText([{ kind: "user", text: "Haz la app" }, { kind: "user", text: "Y el CSV con ;" }])).toBe("Haz la app\n\nY el CSV con ;");
+  });
+  it("si Alfred ya contestó, solo lo último", () => {
+    expect(retryText([{ kind: "user", text: "a" }, { kind: "agent", text: "hecho" }, { kind: "user", text: "b" }])).toBe("b");
+    expect(retryText([{ kind: "user", text: "a" }, { kind: "agent", text: "hecho" }])).toBe("a");
   });
 });

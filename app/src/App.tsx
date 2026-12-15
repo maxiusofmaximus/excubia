@@ -25,6 +25,7 @@ import { useConversations } from "@/lib/useConversations";
 import { Home } from "@/components/Home";
 import { MakeProject, ProjectBoard } from "@/components/ProjectBoard";
 import { DEMO_FOLDER } from "@/lib/demo";
+import { retryText } from "@/lib/session";
 
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
@@ -88,8 +89,8 @@ export default function App() {
   };
 
   const busy = session.status === "working" || session.status === "blocked";
-  const lastText = [...session.thread].reverse().find((e) => e.kind === "user")?.text;
-  // Reintentar = volver a pedir lo último, en la misma carpeta.
+  const lastText = retryText(session.thread);
+  // Reintentar = volver a pedir lo que quedó sin respuesta, en la misma carpeta.
   const retry = () => {
     if (lastText && folder) void prompt(lastText, folder);
   };

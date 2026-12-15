@@ -167,3 +167,16 @@ export function reduce(s0: Session, e: AgentEvent): Session {
       return s;
   }
 }
+
+/** Qué reenviar con «Reintentar»: todos los mensajes que Alfred no llegó a contestar (el encargo y lo que
+ *  se añadió en cola), no solo el último; si ya había contestado, el último mensaje. */
+export function retryText(thread: ThreadEntry[]): string | undefined {
+  const pending: string[] = [];
+  for (let i = thread.length - 1; i >= 0; i--) {
+    const e = thread[i];
+    if (e.kind === "user") pending.unshift(e.text);
+    else if (e.kind === "agent" || e.kind === "verdict") break;
+  }
+  if (pending.length) return pending.join("\n\n");
+  return [...thread].reverse().find((e) => e.kind === "user")?.text;
+}
