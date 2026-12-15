@@ -366,7 +366,7 @@ class _ChatScreenState extends State<ChatScreen> {
           child: Padding(
             padding: const EdgeInsets.all(10),
             child: Text(
-              c.link == Link.connecting ? 'Conectando con el PC…' : 'Sin conexión con el PC (¿está abierto Excubia?). Toca para reintentar.',
+              c.link == Link.connecting ? 'Conectando con el PC…' : 'Sin conexión con el PC. ¿Está abierto Excubia? Si el PC se reinició, mira en él si Excubia avisa de la red. Toca para reintentar.',
               style: const TextStyle(color: Noche.muted),
             ),
           ),

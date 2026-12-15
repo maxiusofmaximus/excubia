@@ -104,7 +104,9 @@ pub fn run() {
             agent::mobile_devices,
             agent::mobile_revoke,
             firewall::firewall_ok,
-            firewall::firewall_allow
+            firewall::firewall_allow,
+            firewall::public_networks,
+            firewall::open_network_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

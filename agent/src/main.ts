@@ -215,7 +215,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
         key: msg.copy ? `${cid}:copia` : cid,
         resume: msg.sessionId,
         recap: msg.recap,
-        text: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general),
+        text: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known),
         folder: msg.folder,
         // «sonnet»/«opus» son de Claude; el resto es un modelo que el propio motor listó.
         model: msg.model && msg.model !== "sonnet" && msg.model !== "opus" ? msg.model : undefined,
@@ -260,7 +260,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
   let ctxModel: string | undefined;
   try {
     for await (const m of query({
-      prompt: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general),
+      prompt: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known),
       options: {
         cwd: msg.folder,
         resume: msg.sessionId,

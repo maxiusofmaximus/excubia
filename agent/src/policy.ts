@@ -82,7 +82,7 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
   // Como en decide(): fuera el «cd» inicial y el envoltorio de shell (Codex manda «powershell.exe -Command "…"»).
   const command = unwrapShell(String(input.command ?? "").replace(/^cd\s+("[^"]+"|\S+)\s*&&\s*/, "")).replace(HARMLESS_REDIRECT, "");
   if (/>/.test(unquoted(command))) return false;
-  for (const part of splitCommands(command)) {
+  for (const part of splitCommands(command).flatMap(psPieces)) {
     const ws = words(part.trim());
     if (ws.length === 0) continue;
     const verb = path.basename(ws[0]).toLowerCase().replace(/\.exe$/, "");
@@ -90,6 +90,44 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
     if (!PLAN_COMMANDS.has(verb) || (verb === "git" && GIT_WRITES.test(ws[1] ?? ""))) return false;
   }
   return true;
+}
+
+/** Lo que PowerShell entiende como valor y no ejecuta nada: textos, números, variables y listas de ellos. */
+const PS_VALUE = /^(("[^"]*"|'[^']*'|\$[\w:]+|\d+)\s*,?\s*)+$|^@\(\s*(("[^"]*"|'[^']*'|\$[\w:]+|\d+)\s*,?\s*)*\)$/;
+
+/**
+ * Un script corto de PowerShell en sus órdenes sueltas: «$x = …», «foreach ($a in $b) { … }» e «if (…) { … }»
+ * no ejecutan nada por sí mismos; lo que va dentro se revisa como cualquier otra orden. Lo que no se
+ * reconoce se deja tal cual, y el filtro de verbos lo rechaza.
+ */
+function psPieces(part: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quote: string | null = null;
+  for (const c of part) {
+    if (quote) {
+      cur += c;
+      if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      cur += c;
+    } else if (c === "{" || c === "}") {
+      out.push(cur);
+      cur = "";
+    } else cur += c;
+  }
+  out.push(cur);
+  const pieces: string[] = [];
+  for (let p of out.map((x) => x.trim()).filter(Boolean)) {
+    if (/^foreach\s*\(\s*\$\w+\s+in\s+\$[\w:]+\s*\)$/i.test(p) || /^else$/i.test(p)) continue;
+    const cond = /^(?:if|elseif)\s*\((.*)\)$/i.exec(p);
+    if (cond) p = cond[1].trim().replace(/^-not\s+|^!\s*/i, "").replace(/^\((.*)\)$/, "$1").trim();
+    const assign = /^\$[\w:]+\s*[+]?=\s*(.*)$/.exec(p);
+    if (assign) p = assign[1].trim();
+    if (!p || PS_VALUE.test(p)) continue;
+    pieces.push(p);
+  }
+  return pieces;
 }
 
 function nativePath(p: string): string {

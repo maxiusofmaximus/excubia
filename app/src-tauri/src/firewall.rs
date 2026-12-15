@@ -42,3 +42,32 @@ pub fn firewall_allow() -> Result<bool, String> {
     #[allow(unreachable_code)]
     Ok(true)
 }
+
+/// Redes en las que Windows está como «pública»: ahí la regla no deja entrar al móvil (pasa, por ejemplo,
+/// cuando Windows olvida el perfil del Wi-Fi tras un apagado inesperado).
+#[tauri::command]
+pub fn public_networks() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        let out = hidden(std::process::Command::new("powershell").args([
+            "-NoProfile",
+            "-Command",
+            "Get-NetConnectionProfile | Where-Object NetworkCategory -eq 'Public' | ForEach-Object { $_.Name }",
+        ]))
+        .output();
+        if let Ok(o) = out {
+            return String::from_utf8_lossy(&o.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect();
+        }
+    }
+    Vec::new()
+}
+
+/// Abre la página de Windows donde se elige si la red es privada.
+#[tauri::command]
+pub fn open_network_settings() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe").arg("ms-settings:network-status").spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}

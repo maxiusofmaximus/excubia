@@ -163,6 +163,28 @@ describe("modo plan", () => {
   });
 });
 
+describe("scripts cortos de PowerShell (conversación sin carpeta o modo plan)", () => {
+  it("un script que solo lista carpetas se permite", () => {
+    const listar = '$roots = @("$HOME\\Desktop","$HOME\\Documents","D:\\Documentos\\Projects"); foreach($r in $roots){ if(Test-Path $r){ Get-ChildItem $r -Directory | Select-Object FullName, LastWriteTime } }';
+    expect(planAllows("PowerShell", { command: listar })).toBe(true);
+    expect(planAllows("PowerShell", { command: '$p = Get-ChildItem D:\\x -Directory; $p | Sort-Object Name | Format-Table' })).toBe(true);
+    expect(planAllows("PowerShell", { command: 'if (-not (Test-Path D:\\x)) { Write-Output "no" } else { Get-Content D:\\x\\README.md }' })).toBe(true);
+  });
+  it("lo que escribe sigue sin pasar aunque vaya dentro de un if, un foreach o una variable", () => {
+    for (const command of [
+      'foreach($r in $roots){ Remove-Item $r -Recurse }',
+      'if (Test-Path x) { Set-Content x "hola" }',
+      '$x = Remove-Item D:\\x',
+      '$f = Get-Item x; $f.Delete()',
+      '[IO.File]::WriteAllText("x", "y")',
+      '$a = @(Remove-Item x)',
+      'foreach($r in Get-ChildItem){ $r }',
+      'Get-ChildItem | ForEach-Object { Remove-Item $_ }',
+    ])
+      expect(planAllows("PowerShell", { command }), command).toBe(false);
+  });
+});
+
 describe("redirecciones", () => {
   const folder = "D:\\Documentos\\Projects\\excubia-pruebas\\propinas";
   it("mandar la salida a la nada no cuenta como escribir fuera", () => {

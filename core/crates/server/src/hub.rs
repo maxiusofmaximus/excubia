@@ -824,6 +824,11 @@ impl Hub {
         msg["judge"] = json!(self.judge());
         if general {
             msg["general"] = json!(true);
+            // Sin carpeta, Alfred no sabe dónde trabaja la persona: le decimos las carpetas que Excubia ya conoce.
+            let known = self.known_folders();
+            if !known.is_empty() {
+                msg["known"] = json!(known);
+            }
         }
         if let Some(c) = &copy {
             msg["folder"] = c["cwd"].clone();
@@ -1220,6 +1225,39 @@ impl Hub {
     }
 
     /// Los proyectos con su avance: objetivo, tablero, % hecho, y sus conversaciones (lo que te necesita).
+/// Las carpetas en las que la persona ya trabajó con Excubia (las más recientes primero), con el objetivo
+    /// y el avance si son proyecto. Para las conversaciones sin carpeta.
+    pub fn known_folders(&self) -> Vec<Value> {
+        let s = self.lock();
+        let mut last: HashMap<String, (u64, String, String)> = HashMap::new();
+        for m in s.conversations.values().filter(|m| !m.general) {
+            let e = last.entry(key(&m.folder)).or_insert((0, m.folder.clone(), String::new()));
+            if m.created >= e.0 {
+                *e = (m.created, m.folder.clone(), m.title.clone());
+            }
+        }
+        for p in s.projects.values() {
+            if let Some(f) = p["folder"].as_str() {
+                last.entry(key(f)).or_insert((0, f.to_owned(), String::new()));
+            }
+        }
+        let mut list: Vec<(u64, String, String)> = last.into_values().collect();
+        list.sort_by(|a, b| b.0.cmp(&a.0));
+        list.into_iter()
+            .take(30)
+            .map(|(_, folder, title)| {
+                let mut v = json!({ "folder": folder, "last": title });
+                if let Some(p) = s.projects.get(&key(&folder)) {
+                    let tasks = p["tasks"].as_array().cloned().unwrap_or_default();
+                    v["goal"] = p["goal"].clone();
+                    v["done"] = json!(tasks.iter().filter(|t| t["estado"] == "hecho").count());
+                    v["total"] = json!(tasks.len());
+                }
+                v
+            })
+            .collect()
+    }
+
     pub fn projects(&self) -> Vec<Value> {
         let projects: Vec<Value> = self.lock().projects.values().cloned().collect();
         let conversations = self.conversations();
@@ -1656,6 +1694,20 @@ mod tests {
         hub.prompt("otra vez", Some(&id), None, "pc").unwrap();
         let msg = rx.try_recv().unwrap();
         assert!(msg.get("sessionId").is_none(), "{msg}");
+    }
+
+    #[test]
+    fn a_conversation_without_folder_knows_the_folders_already_used() {
+        let (hub, mut rx) = Hub::with_store(temp_store("conocidas"));
+        let id = hub.prompt("haz la tienda", None, Some("D:/Proyectos/tienda"), "pc").unwrap();
+        rx.try_recv().unwrap();
+        reply(&hub, &id, &[json!({ "type": "done" })]);
+        while rx.try_recv().is_ok() {}
+        hub.prompt("¿cómo van mis proyectos?", None, None, "movil").unwrap();
+        let msg = rx.try_recv().unwrap();
+        assert_eq!(msg["general"], json!(true), "{msg}");
+        assert_eq!(msg["known"][0]["folder"], json!("D:/Proyectos/tienda"), "{msg}");
+        assert_eq!(msg["known"][0]["last"], json!("haz la tienda"), "{msg}");
     }
 
     #[test]

@@ -7,6 +7,7 @@ import { Waiting } from "@/components/Waiting";
 import { ApprovalBubble } from "@/components/ApprovalCard";
 import { CostLine } from "@/components/CostLine";
 import { ContextMeter } from "@/components/ContextMeter";
+import { NetworkWarning } from "@/components/NetworkWarning";
 import { askYesNo } from "@/lib/confirm";
 import { DecisionCard, SavedAnswers } from "@/components/DecisionCard";
 import { invoke } from "@tauri-apps/api/core";
@@ -128,6 +129,7 @@ export default function App() {
       <Nav screen={screen} onSelect={setScreen} counts={{ home: needsYou }} version={listVersion} current={conversationId} onOpen={(id) => { void open(id); setConverting(false); }} onNew={() => { startNew(); setConverting(false); }}
         onProject={(f) => { setProjectFolder(f); setScreen("project"); }} projectOf={projectOf} />
       <main className="flex min-w-0 flex-1 flex-col">
+        <NetworkWarning />
         <header className="mx-6 mt-4 flex min-w-0 items-center gap-3">
           <div className="comic-slab flex min-w-0 flex-1 items-center gap-3 px-6 py-2.5" style={{ "--slab-bg": "var(--secondary)" } as React.CSSProperties}>
             <AlfredFace status={session.status} size={44} />

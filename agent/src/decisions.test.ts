@@ -85,3 +85,18 @@ describe("conversación sin carpeta", () => {
     expect(withProject("¿Qué opinas?")).toBe("¿Qué opinas?");
   });
 });
+
+describe("conversación sin carpeta", () => {
+  it("Alfred sabe en qué carpetas ya trabajó la persona, sin pedirle rutas", () => {
+    const t = withProject("¿Cómo van mis proyectos?", undefined, [], undefined, true, [
+      { folder: "D:\\Documentos\\Projects\\tienda", goal: "Tienda de camisetas", done: 1, total: 6, last: "Arregla el carrito" },
+      { folder: "D:\\Documentos\\Projects\\notas" },
+    ]);
+    expect(t).toContain("D:\\Documentos\\Projects\\tienda · proyecto: «Tienda de camisetas» (1 de 6 tareas hechas) · última conversación: «Arregla el carrito»");
+    expect(t).toContain("- D:\\Documentos\\Projects\\notas");
+    expect(t.endsWith("¿Cómo van mis proyectos?")).toBe(true);
+  });
+  it("con carpeta no añade la lista", () => {
+    expect(withProject("Hola", undefined, [], undefined, false, [{ folder: "D:\\x" }])).toBe("Hola");
+  });
+});

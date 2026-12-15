@@ -16,11 +16,20 @@ export interface DecidedContext {
   fecha: string;
 }
 
+/** Una carpeta en la que la persona ya trabajó con Excubia (para las conversaciones sin carpeta). */
+export interface KnownFolder {
+  folder: string;
+  last?: string;
+  goal?: string;
+  done?: number;
+  total?: number;
+}
+
 /**
  * Lo que Alfred lee antes del mensaje: el proyecto (objetivo y tablero) y las decisiones vigentes de la
  * carpeta. Va en cada turno, así que siempre está al día sin reiniciar el motor ni la app.
  */
-export function withProject(text: string, p?: ProjectContext, decided: DecidedContext[] = [], profile?: Record<string, string>, general = false): string {
+export function withProject(text: string, p?: ProjectContext, decided: DecidedContext[] = [], profile?: Record<string, string>, general = false, folders: KnownFolder[] = []): string {
   const blocks: string[] = [];
   const known = Object.entries(profile ?? {}).filter(([, v]) => v);
   if (known.length) {
@@ -35,7 +44,13 @@ export function withProject(text: string, p?: ProjectContext, decided: DecidedCo
         "[Excubia] MODO PLAN: el proyecto está empezando y la persona aún no aprobó el plan. Lee e investiga lo que haga falta, pero no cambies nada (Excubia bloquea editar, escribir y ejecutar lo que no sea mirar). Deja el plan como tareas del tablero y pregunta con líneas DECISIÓN, todas juntas, cada una con tu recomendada y su porqué, lo que haya que definir para empezar. Cuando no quede nada por definir, dilo: la persona pulsará «Aprobar plan» y entonces empiezas.",
       );
   }
-  if (general) blocks.push("[Excubia] Conversación sin carpeta: la persona quiere hablar, preguntar o pensar contigo, no trabajar en un proyecto. Responde y conversa; puedes buscar en internet, pero no crees ni cambies archivos. Si para lo que pide hace falta trabajar en una carpeta, díselo para que abra una conversación allí.");
+  if (general) blocks.push("[Excubia] Conversación sin carpeta: la persona quiere hablar, preguntar o pensar contigo, no trabajar en un proyecto. Responde y conversa; puedes leer y buscar en el PC y en internet, pero no crees ni cambies archivos. Si para lo que pide hace falta trabajar en una carpeta, díselo para que abra una conversación allí.");
+  if (general && folders.length) {
+    const list = folders
+      .map((f) => `- ${f.folder}${f.goal ? ` · proyecto: «${f.goal}»${f.total ? ` (${f.done ?? 0} de ${f.total} tareas hechas)` : ""}` : ""}${f.last ? ` · última conversación: «${f.last}»` : ""}`)
+      .join("\n");
+    blocks.push(`[Excubia] Carpetas en las que la persona ya trabajó con Excubia (la más reciente primero). Si pregunta por sus proyectos, empieza por aquí en vez de pedirle rutas; puedes mirarlas solo leyendo:\n${list}`);
+  }
   if (decided.length) {
     const list = decided.map((d) => `- ${d.fecha} · «${d.pregunta}» → ${d.respuesta}`).join("\n");
     blocks.push(`[Excubia] Decisiones vigentes de la persona en esta carpeta (mandan sobre lo que digan los documentos; no las vuelvas a preguntar):\n${list}\nSi una deja viejo un documento, un plan o una regla de esta carpeta, no lo ignores: propón actualizarlo${p ? " con una línea TAREA" : ""}.`);
@@ -44,7 +59,7 @@ export function withProject(text: string, p?: ProjectContext, decided: DecidedCo
 }
 
 export type Inbound =
-  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext; decisions?: DecidedContext[]; profile?: Record<string, string>; judge?: "auto" | "no"; general?: boolean; copy?: { root: string; branch: string }; recap?: string }
+  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext; decisions?: DecidedContext[]; profile?: Record<string, string>; judge?: "auto" | "no"; general?: boolean; known?: KnownFolder[]; copy?: { root: string; branch: string }; recap?: string }
   | { type: "approval"; id: string; allow: boolean; always?: boolean }
   | { type: "stop"; conversationId?: string }
   | { type: "list_grants" }
