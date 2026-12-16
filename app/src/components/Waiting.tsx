@@ -23,7 +23,8 @@ export function waitingSteps(started: boolean, seconds: number): WaitingStep[] {
       label: "Alfred está pensando",
       state: started ? "active" : "pending",
       // El motor ya arrancó: si el modelo no contesta, que la persona sepa que puede cambiarlo.
-      note: started && seconds >= 90 ? "El modelo está tardando en contestar. Si se alarga, pulsa Parar (■) y prueba con otro modelo." : undefined,
+      // Tardar no es estar parado: hay proveedores que tardan media hora o más. Se tranquiliza, no se alarma.
+      note: started && seconds >= 90 ? "Algunos modelos tardan varios minutos (o mucho más) en contestar. Alfred sigue esperando; no hace falta hacer nada." : undefined,
     },
   ];
 }
@@ -74,6 +75,36 @@ export function Waiting({ started = false }: { started?: boolean }) {
           </motion.li>
         ))}
       </ol>
+    </motion.div>
+  );
+}
+
+export interface QuotaWait { porque: string; hasta: number; intento: number }
+
+/** Lo que se dice mientras Alfred espera a que vuelva la cuota: a qué hora sigue y cuánto falta. */
+export function quotaWaitText(w: QuotaWait, now = Date.now()): { title: string; when: string } {
+  const left = Math.max(0, Math.round((w.hasta - now) / 1000));
+  const h = Math.floor(left / 3600);
+  const rest = h ? `${h} h ${Math.floor((left % 3600) / 60)} min` : clock(left);
+  const at = new Date(w.hasta).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+  return { title: `${w.porque}: Alfred espera y seguirá solo`, when: `Vuelve a intentarlo a las ${at} (faltan ${rest}).` };
+}
+
+/** Corte pasajero (sin cuota o proveedor saturado): el trabajo no se da por parado, solo espera. */
+export function QuotaWaiting({ wait }: { wait: QuotaWait }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const { title, when } = quotaWaitText(wait, now);
+  return (
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex items-start gap-3 border bg-card px-4 py-3 text-sm" role="status" aria-live="polite">
+      <span className="mt-0.5"><Dot state="active" /></span>
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{title}</p>
+        <p className="text-muted-foreground">{when} No hace falta hacer nada; si prefieres no esperar, pulsa Parar (■).</p>
+      </div>
     </motion.div>
   );
 }

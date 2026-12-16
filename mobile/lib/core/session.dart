@@ -93,6 +93,14 @@ class Check {
   final String? missing;
 }
 
+/// Corte pasajero (sin cuota, proveedor saturado): Alfred espera hasta [hasta] y sigue solo.
+class QuotaWait {
+  const QuotaWait(this.porque, this.hasta, this.intento);
+  final String porque;
+  final DateTime hasta;
+  final int intento;
+}
+
 class Session {
   const Session({
     this.status = Status.idle,
@@ -110,6 +118,7 @@ class Session {
     this.copyBranch,
     this.contextPct,
     this.started = false,
+    this.waiting,
   });
 
   final Status status;
@@ -144,6 +153,9 @@ class Session {
   /// El motor ya abrió la sesión de este turno (ya no está arrancando: está pensando).
   final bool started;
 
+  /// Alfred espera a que vuelva la cuota (o a que el proveedor se desature) y seguirá solo.
+  final QuotaWait? waiting;
+
   Session copy({
     Status? status,
     List<Entry>? thread,
@@ -165,6 +177,8 @@ class Session {
     int? contextPct,
     bool clearContext = false,
     bool? started,
+    QuotaWait? waiting,
+    bool clearWaiting = false,
   }) =>
       Session(
         status: status ?? this.status,
@@ -182,12 +196,21 @@ class Session {
         copyBranch: clearCopy ? null : (copyBranch ?? this.copyBranch),
         contextPct: clearContext ? null : (contextPct ?? this.contextPct),
         started: started ?? this.started,
+        waiting: clearWaiting ? null : (waiting ?? this.waiting),
       );
 }
 
 String _s(Map<String, dynamic> e, String k) => e[k] is String ? e[k] as String : '';
 
+/// Tras la espera, cualquier señal del motor (o el final) quita el aviso de espera.
+const _endsWait = {'user', 'session', 'text', 'tool', 'approval_request', 'engine_error', 'done', 'exited'};
+
 Session reduce(Session s, Map<String, dynamic> e) {
+  final r = _reduce(s, e);
+  return r.waiting != null && _endsWait.contains(e['type']) ? r.copy(clearWaiting: true) : r;
+}
+
+Session _reduce(Session s, Map<String, dynamic> e) {
   switch (e['type']) {
     case 'decision':
       final id = _s(e, 'id');
@@ -220,6 +243,10 @@ Session reduce(Session s, Map<String, dynamic> e) {
         folder: e['folder'] is String ? e['folder'] as String : null,
         thread: [...s.thread, UserEntry(_s(e, 'text'), fromPhone: e['origin'] == 'movil')],
       );
+    case 'waiting_quota':
+      final hasta = e['hasta'] is num ? DateTime.fromMillisecondsSinceEpoch((e['hasta'] as num).toInt()) : DateTime.now();
+      final intento = e['intento'] is num ? (e['intento'] as num).toInt() : 1;
+      return s.copy(status: Status.working, problems: s.problems.where((p) => !p.stall).toList(), waiting: QuotaWait(_s(e, 'porque'), hasta, intento));
     case 'session':
       return s.copy(started: true);
     case 'text':

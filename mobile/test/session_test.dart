@@ -162,7 +162,19 @@ void main() {
     expect(run([{'type': 'user', 'text': 'x'}, {'type': 'session', 'sessionId': 's'}]).started, isTrue);
     expect(waitingSteps(false, 30).map((s) => s.state), [StepState.done, StepState.active, StepState.pending]);
     expect(waitingSteps(true, 30).map((s) => s.state), [StepState.done, StepState.done, StepState.active]);
-    expect(waitingSteps(true, 120)[2].note, contains('prueba con otro modelo'));
+    expect(waitingSteps(true, 120)[2].note, contains('Alfred sigue esperando'));
   });
 
+
+  test('corte pasajero: Alfred espera la cuota y sigue solo, sin darlo por fallo', () {
+    var s = reduce(const Session(), {'type': 'user', 'text': 'x'});
+    s = reduce(s, {'type': 'waiting_quota', 'porque': 'El motor llegó a su límite de uso', 'hasta': DateTime(2026, 12, 16, 16, 5).millisecondsSinceEpoch, 'intento': 1});
+    expect(s.status, Status.working);
+    expect(s.engineError, isNull);
+    final t = quotaWaitText(s.waiting!, DateTime(2026, 12, 16, 14));
+    expect(t.title, 'El motor llegó a su límite de uso: Alfred espera y seguirá solo');
+    expect(t.when, 'Vuelve a intentarlo a las 16:05 (faltan 2 h 5 min).');
+    s = reduce(s, {'type': 'text', 'text': 'sigo'});
+    expect(s.waiting, isNull);
+  });
 }

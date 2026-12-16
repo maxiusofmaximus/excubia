@@ -82,6 +82,8 @@ export type Outbound =
   | { type: "models"; engine: string; current?: string; options: Array<{ value: string; name: string }> }
   | { type: "grants"; grants: Array<{ folder: string; grantedAt: string; rules: string[]; never: string[] }> }
   | { type: "problem"; que: string; porque: string; stall?: boolean }
+  /** Corte pasajero (sin cuota, saturado): Alfred espera hasta `hasta` (ms) y sigue solo; Parar lo cancela. */
+  | { type: "waiting_quota"; porque: string; hasta: number; intento: number; detalle?: string }
   | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number; contextPct?: number }
   /** El motor resumió la conversación por su cuenta para seguir con espacio. */
   | { type: "compacted" }

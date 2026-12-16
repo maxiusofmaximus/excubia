@@ -17,6 +17,7 @@ export type AgentEvent =
   | ({ type: "decision" } & Decision)
   | { type: "decision_answered"; id: string; respuesta?: string; origin?: string; descartada?: boolean }
   | { type: "exited" }
+  | { type: "waiting_quota"; porque: string; hasta: number; intento: number; detalle?: string }
   | { type: "user"; text: string; origin?: string; folder?: string }
   | { type: "queued"; text: string; origin?: string }
   | { type: "queue_cleared"; origin?: string }
@@ -81,6 +82,8 @@ export interface Session {
   started?: boolean;
   /** Sube cuando algo pudo cambiar la lista de proyectos (para refrescarla). */
   revision: number;
+  /** Corte pasajero: Alfred espera hasta `hasta` y sigue solo (se borra con lo siguiente que haga). */
+  waiting?: { porque: string; hasta: number; intento: number };
   /** Modelos que ofrece el motor (Opencode los lista al abrir sesión). */
   models?: EngineModels;
 }
@@ -88,7 +91,15 @@ export interface Session {
 export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [], grants: [], decisions: [], queued: [], ready: 0, revision: 0 };
 
 
+/** Tras la espera, cualquier señal del motor (o el final) quita el aviso de espera. */
+const ENDS_WAIT = new Set(["user", "session", "text", "tool", "approval_request", "engine_error", "done", "exited"]);
+
 export function reduce(s0: Session, e: AgentEvent): Session {
+  const r = reduceEvent(s0, e);
+  return r.waiting && ENDS_WAIT.has(e.type) ? { ...r, waiting: undefined } : r;
+}
+
+function reduceEvent(s0: Session, e: AgentEvent): Session {
   const bump = ["decision", "decision_answered", "done", "grants", "user"].includes(e.type);
   const s = bump ? { ...s0, revision: s0.revision + 1 } : s0;
   switch (e.type) {
@@ -114,6 +125,8 @@ export function reduce(s0: Session, e: AgentEvent): Session {
       return { ...s, copy: undefined, copyBrought: e.merged === true };
     case "queue_cleared":
       return { ...s, queued: [] };
+    case "waiting_quota":
+      return { ...s, status: "working", problems: withoutStall(s.problems), waiting: { porque: e.porque, hasta: e.hasta, intento: e.intento } };
     case "session":
       return { ...s, sessionId: e.sessionId, downloadPercent: undefined, started: true };
     case "text":

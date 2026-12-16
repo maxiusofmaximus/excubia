@@ -186,7 +186,7 @@ describe("pruebas que no se pudieron ejecutar", () => {
 });
 
 describe("mientras Alfred no contesta", () => {
-  it("«Preparando» solo mientras el motor arranca; si ya arrancó y tarda, sugiere otro modelo", () => {
+  it("«Preparando» solo mientras el motor arranca; si ya arrancó y tarda, tranquiliza (tardar no es estar parado)", () => {
     expect(run([{ type: "user", text: "x" }]).started).toBe(false);
     expect(run([{ type: "user", text: "x" }, { type: "session", sessionId: "s" }]).started).toBe(true);
     const arrancando = waitingSteps(false, 30);
@@ -196,7 +196,7 @@ describe("mientras Alfred no contesta", () => {
     const pensando = waitingSteps(true, 30);
     expect(pensando.map((s) => s.state)).toEqual(["done", "done", "active"]);
     expect(pensando[2].note).toBeUndefined();
-    expect(waitingSteps(true, 120)[2].note).toContain("prueba con otro modelo");
+    expect(waitingSteps(true, 120)[2].note).toContain("Alfred sigue esperando");
   });
 });
 
@@ -211,5 +211,16 @@ describe("el aviso del vigía", () => {
     expect(s.status).toBe("done");
     expect(s.problems).toHaveLength(0);
     expect(run([{ type: "user", text: "x" }, { type: "problem", que: "la clave", porque: "falta" }, { type: "done" }]).status).toBe("blocked");
+  });
+});
+
+describe("corte pasajero: Alfred espera la cuota y sigue solo", () => {
+  it("la espera no es un fallo y se quita cuando el motor vuelve a hablar", () => {
+    let s = run([{ type: "user", text: "x" }, { type: "waiting_quota", porque: "El motor llegó a su límite de uso", hasta: 1_000_000, intento: 1 }]);
+    expect(s.status).toBe("working");
+    expect(s.engineError).toBeUndefined();
+    expect(s.waiting).toMatchObject({ intento: 1 });
+    s = reduce(s, { type: "text", text: "sigo" });
+    expect(s.waiting).toBeUndefined();
   });
 });

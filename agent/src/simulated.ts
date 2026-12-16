@@ -12,7 +12,8 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function simulate(text: string, send: (m: Outbound) => void, ask: Ask, delayMs = 0): Promise<void> {
   const sessionId = `sim-${randomUUID()}`;
   send({ type: "session", sessionId });
-  if (/sin cuota/i.test(text)) {
+  // «sin cuota»: falla el primer intento; el reintento automático (lleva la nota) ya pasa.
+  if (/sin cuota/i.test(text) && !/Reintento automático/.test(text)) {
     send({ type: "engine_error", error: classifyEngineError({ assistantError: "billing_error" }) });
     send({ type: "done", sessionId, costUsd: 0, turns: 0 });
     return;

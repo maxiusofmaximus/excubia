@@ -45,7 +45,7 @@ const BY_ASSISTANT_ERROR: Partial<Record<SDKAssistantMessageError, EngineErrorKi
 };
 
 const BY_TEXT: Array<[RegExp, EngineErrorKind]> = [
-  [/credit balance|billing|quota|usage limit|no free usage|insufficient/i, "sin_cuota"],
+  [/credit balance|billing|quota|usage limit|limit reached|hit your limit|no free usage|insufficient/i, "sin_cuota"],
   [/api key|authenticat|unauthori[sz]ed|\b401\b|\/login|not logged in/i, "sin_sesion"],
   [/rate.?limit|\b429\b|overloaded|\b529\b/i, "ocupado"],
   [/maximum number of turns|max.?turns|max_budget/i, "tope"],
@@ -72,4 +72,45 @@ export function classifyEngineError(source: {
   if (kind === "motor" && /model is not supported|model[^.]{0,40}(not found|does not exist|not available)|unknown model/i.test(source.text ?? ""))
     return { kind, titulo: "Ese modelo no sirve con este motor", queHacer: "Elige otro modelo en la lista junto al motor (abajo, al lado de la carpeta) y pulsa «Reintentar».", detalle: source.text };
   return { kind, ...MESSAGES[kind], detalle: source.text ?? source.assistantError };
+}
+
+/** Un corte que se arregla solo con esperar: proveedor saturado (429/529) o sin cuota hasta que se renueve o recargue.
+ *  Devuelve cuánto esperar antes de seguir solo; `null` = error de verdad (sesión, motor, tope): se avisa y para. */
+export function retryDelay(error: Pick<EngineError, "kind" | "detalle">, attempt: number, now = new Date()): { ms: number; porque: string } | null {
+  const min = 60_000;
+  if (error.kind === "ocupado") {
+    const ms = ([1, 2, 5, 10, 15][attempt] ?? 30) * min;
+    return { ms, porque: "El proveedor está saturado ahora mismo" };
+  }
+  if (error.kind !== "sin_cuota") return null;
+  const text = error.detalle ?? "";
+  const until = quotaBack(text, now);
+  if (until && until > now.getTime()) return { ms: until - now.getTime() + min, porque: "El motor llegó a su límite de uso" };
+  // Sin hora conocida (p. ej. saldo agotado): se prueba cada 30 minutos hasta que vuelva.
+  return { ms: 30 * min, porque: "El motor se quedó sin cuota" };
+}
+
+/** La hora en que vuelve la cuota, si el proveedor la dice («try again in 2 hours», «at 3:45 PM», «resets 3pm», «|1734567890»). */
+export function quotaBack(text: string, now = new Date()): number | undefined {
+  const epoch = /\|(\d{10})\b/.exec(text);
+  if (epoch) return Number(epoch[1]) * 1000;
+  const inMatch = /(?:try again|resets?|available)\s+in\s+((?:\d+\s*(?:days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b[\s,and]*)+)/i.exec(text);
+  if (inMatch) {
+    const unit: Record<string, number> = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 };
+    let ms = 0;
+    for (const [, n, u] of inMatch[1].matchAll(/(\d+)\s*(d|h|m|s)/gi)) ms += Number(n) * unit[u.toLowerCase()];
+    if (ms > 0) return now.getTime() + ms;
+  }
+  const at = /(?:try again at|resets?(?: at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(text);
+  if (at) {
+    let h = Number(at[1]) % 24;
+    const pm = at[3]?.toLowerCase();
+    if (pm === "pm" && h < 12) h += 12;
+    if (pm === "am" && h === 12) h = 0;
+    const t = new Date(now);
+    t.setHours(h, Number(at[2] ?? 0), 0, 0);
+    if (t.getTime() <= now.getTime()) t.setDate(t.getDate() + 1);
+    return t.getTime();
+  }
+  return undefined;
 }

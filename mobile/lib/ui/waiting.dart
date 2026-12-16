@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../core/session.dart' show QuotaWait;
 import 'theme.dart';
 
 enum StepState { done, active, pending }
@@ -22,16 +23,29 @@ List<WaitingStep> waitingSteps(bool started, int seconds) => [
       WaitingStep(
         'Alfred está pensando',
         started ? StepState.active : StepState.pending,
-        started && seconds >= 90 ? 'El modelo está tardando en contestar. Si se alarga, pulsa Parar (■) y prueba con otro modelo.' : null,
+        // Tardar no es estar parado: hay proveedores que tardan media hora o más. Se tranquiliza, no se alarma.
+        started && seconds >= 90 ? 'Algunos modelos tardan varios minutos (o mucho más) en contestar. Alfred sigue esperando; no hace falta hacer nada.' : null,
       ),
     ];
 
 String _clock(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 
+/// Lo que se dice mientras Alfred espera la cuota: a qué hora sigue y cuánto falta (igual que en el PC).
+({String title, String when}) quotaWaitText(QuotaWait w, DateTime now) {
+  final left = w.hasta.difference(now).inSeconds.clamp(0, 1 << 31);
+  final h = left ~/ 3600;
+  final rest = h > 0 ? '$h h ${(left % 3600) ~/ 60} min' : _clock(left);
+  final at = '${w.hasta.hour.toString().padLeft(2, '0')}:${w.hasta.minute.toString().padLeft(2, '0')}';
+  return (title: '${w.porque}: Alfred espera y seguirá solo', when: 'Vuelve a intentarlo a las $at (faltan $rest).');
+}
+
 /// Mientras Alfred no ha dicho nada todavía: qué está pasando, paso a paso, y cuánto lleva.
 class Waiting extends StatefulWidget {
-  const Waiting({super.key, required this.started});
+  const Waiting({super.key, required this.started, this.wait});
   final bool started;
+
+  /// Corte pasajero: en vez de los pasos, a qué hora sigue solo.
+  final QuotaWait? wait;
 
   @override
   State<Waiting> createState() => _WaitingState();
@@ -103,7 +117,9 @@ class _WaitingState extends State<Waiting> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final steps = waitingSteps(widget.started, _seconds);
+    final w = widget.wait;
+    final q = w == null ? null : quotaWaitText(w, DateTime.now());
+    final steps = q == null ? waitingSteps(widget.started, _seconds) : [WaitingStep(q.title, StepState.active, '${q.when} No hace falta hacer nada; si prefieres no esperar, pulsa Parar (■).')];
     return Container(
       key: const Key('espera'),
       margin: const EdgeInsets.only(top: 8),
@@ -126,7 +142,7 @@ class _WaitingState extends State<Waiting> with SingleTickerProviderStateMixin {
                         fontWeight: s.state == StepState.active ? FontWeight.w600 : FontWeight.normal,
                       ),
                     ),
-                    if (s.state == StepState.active)
+                    if (s.state == StepState.active && q == null)
                       TextSpan(text: '  ${_clock(_seconds)}', style: const TextStyle(fontSize: 12, color: Noche.muted, fontFamily: 'monospace')),
                   ])),
                   if (s.note != null) Text(s.note!, style: const TextStyle(fontSize: 12, color: Noche.muted)),

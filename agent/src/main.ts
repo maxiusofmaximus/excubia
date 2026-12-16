@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResult, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { decide, planAllows } from "./policy.ts";
-import { classifyEngineError } from "./errors.ts";
+import { classifyEngineError, retryDelay, type EngineError } from "./errors.ts";
 import { runCheck, workSnapshot } from "./check.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -96,12 +96,54 @@ const makeTools = (emit: Emit) => createSdkMcpServer({
   ],
 });
 
-async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<void> {
+type PromptMsg = Extract<Inbound, { type: "prompt" }>;
+/** Lo que un intento deja apartado cuando el corte se arregla esperando (sin cuota, saturado). */
+interface Hold { attempt: number; error?: EngineError; sessionId?: string }
+
+const RETRY_NOTE = "(Reintento automático: el proveedor cortó este turno por límite de uso o saturación y ya volvió. Si ya habías empezado, continúa donde lo dejaste sin repetir lo hecho.)";
+
+/** Un turno no se da por terminado por un corte pasajero: sin cuota o con el proveedor saturado, Alfred
+ *  espera (lo dice con la hora) y sigue solo. Solo lo paran un error de verdad o la persona (Parar). */
+async function runPrompt(msg: PromptMsg): Promise<void> {
+  const cid = msg.conversationId ?? "principal";
+  const original = msg.text;
+  for (let attempt = 0; ; attempt++) {
+    const hold: Hold = { attempt };
+    await runPromptOnce({ ...msg, text: attempt ? `${RETRY_NOTE}\n\n${original}` : original }, hold);
+    const wait = hold.error && retryDelay(hold.error, attempt);
+    if (!hold.error || !wait) return;
+    const ctl = new AbortController();
+    runs.get(cid)?.abort();
+    runs.set(cid, ctl);
+    // EXCUBIA_RETRY_MS: solo para pruebas (no esperar media hora).
+    if (process.env.EXCUBIA_RETRY_MS) wait.ms = Number(process.env.EXCUBIA_RETRY_MS);
+    const hasta = Date.now() + wait.ms;
+    send({ type: "waiting_quota", conversationId: cid, porque: wait.porque, hasta, intento: attempt + 1, detalle: hold.error.detalle } as Outbound);
+    await new Promise<void>((resume) => {
+      const t = setTimeout(resume, wait.ms);
+      ctl.signal.addEventListener("abort", () => (clearTimeout(t), resume()), { once: true });
+    });
+    if (ctl.signal.aborted) {
+      // Parar: el turno acaba aquí. Si lo sustituyó un mensaje nuevo, ese turno sigue y no se cierra nada.
+      if (runs.get(cid) === ctl) {
+        runs.delete(cid);
+        send({ type: "done", conversationId: cid, result: "Paraste la espera; no se reintentó." } as Outbound);
+      }
+      return;
+    }
+    if (runs.get(cid) === ctl) runs.delete(cid);
+    msg = { ...msg, sessionId: hold.sessionId ?? msg.sessionId };
+  }
+}
+
+async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   const cid = msg.conversationId ?? "principal";
   const ctl = new AbortController();
   runs.get(cid)?.abort();
   runs.set(cid, ctl);
-  // Vigía: si el motor pasa muchos minutos sin decir nada (y no espera a la persona), se avisa una vez.
+  // Vigía: si el motor pasa muchos minutos sin decir nada (y no espera a la persona), se dice una vez, con calma.
+  // Tardar no es estar parado: hay proveedores (NVIDIA) que tardan 30 minutos o una hora. Parado es un error
+  // de verdad o que el proceso del motor se cierre, y eso ya llega como engine_error.
   let lastAt = Date.now();
   let lastType = "";
   let warned = false;
@@ -109,11 +151,26 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
   const watch = setInterval(() => {
     if (warned || runs.get(cid) !== ctl || lastType === "approval_request" || Date.now() - lastAt < stallMs) return;
     warned = true;
-    send({ type: "problem", que: `Alfred lleva ${Math.round(stallMs / 60_000)} minutos sin dar señales`, porque: "El motor puede estar atascado o con un paso muy largo. Puedes esperar o pulsar Parar (■) y pedírselo de nuevo.", stall: true, conversationId: cid } as Outbound);
+    send({ type: "problem", que: "El proveedor está tardando en responder", porque: "Alfred sigue esperando su respuesta: algunos proveedores tardan 30 minutos o más. No hace falta hacer nada; si prefieres no esperar, pulsa Parar (■).", stall: true, conversationId: cid } as Outbound);
   }, 30_000);
   const emit: Emit = (o) => {
     lastAt = Date.now();
     lastType = o.type;
+    if (o.type === "session") hold.sessionId = o.sessionId;
+    // Corte pasajero: no se muestra como fallo ni cierra el turno; runPrompt espera y vuelve a intentarlo.
+    if (o.type === "engine_error" && !ctl.signal.aborted && retryDelay(o.error, hold.attempt)) {
+      hold.error ??= o.error;
+      return;
+    }
+    if (o.type === "done" && hold.error) {
+      if (o.result === undefined) {
+        hold.sessionId = o.sessionId ?? hold.sessionId;
+        clearInterval(watch);
+        if (runs.get(cid) === ctl) runs.delete(cid);
+        return;
+      }
+      hold.error = undefined; // el motor se recuperó por su cuenta y terminó bien
+    }
     // Con «done» el turno acabó para Excubia, que puede mandar ya el siguiente (la cola): este turno deja
     // de ser el que se cancela, para que el siguiente no lo corte mientras el juez revisa.
     if (o.type === "done") {
@@ -163,7 +220,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
   let lastCheck: { command: string; ok: boolean; output: string; missing?: string } | undefined;
   let judged = false;
   const maybeJudge = () => {
-    if (judged || ctl.signal.aborted || msg.judge === "no" || msg.general || lastText === undefined || !changed()) return;
+    if (judged || hold.error || ctl.signal.aborted || msg.judge === "no" || msg.general || lastText === undefined || !changed()) return;
     judged = true;
     void runJudge(cid, msg.folder, msg.engine, msg.text, lastText, lastCheck, emit);
   };

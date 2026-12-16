@@ -164,7 +164,10 @@ class _ChatScreenState extends State<ChatScreen> {
                               textAlign: TextAlign.center, style: TextStyle(color: Noche.muted)),
                         ),
                       ..._thread(s),
-                      if (s.status == Status.working && s.thread.isNotEmpty && s.thread.last is UserEntry) Waiting(started: s.started),
+                      if (s.waiting != null)
+                        Waiting(started: true, wait: s.waiting)
+                      else if (s.status == Status.working && s.thread.isNotEmpty && s.thread.last is UserEntry)
+                        Waiting(started: s.started),
                       if (s.judging != null)
                         Padding(
                           padding: const EdgeInsets.only(left: 52, top: 8),
@@ -173,7 +176,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       if (s.copyBranch != null) _copyBanner(s),
                       ..._nextDecision(s),
                       for (final a in s.approvals) _approval(a),
-                      for (final p in s.problems) _note(p.stall ? p.que : 'A Alfred le falta algo: ${p.que}', p.porque, Noche.blocked),
+                      for (final p in s.problems) _note(p.stall ? p.que : 'A Alfred le falta algo: ${p.que}', p.porque, p.stall ? Noche.line : Noche.blocked),
                       if (s.check?.missing != null)
                         _note('No pude ejecutar las pruebas: «${s.check!.missing}» no está instalado en este PC',
                             'Instálalo para que Excubia las compruebe (${s.check!.command}).', Noche.muted)

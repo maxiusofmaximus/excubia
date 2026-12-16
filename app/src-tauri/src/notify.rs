@@ -43,7 +43,12 @@ impl Notifier {
                 None
             }
             "approval_request" => notice("Alfred pide permiso", text("summary")),
-            "problem" if e.get("stall").and_then(Value::as_bool) == Some(true) => notice("Alfred no da señales", text("que")),
+            // Tardar no es estar parado: el aviso tranquilo del vigía no merece una notificación.
+            "problem" if e.get("stall").and_then(Value::as_bool) == Some(true) => None,
+            // Corte pasajero: se avisa una vez (el primer intento) y Alfred sigue solo.
+            "waiting_quota" if e.get("intento").and_then(Value::as_u64) == Some(1) => {
+                notice("Alfred espera y seguirá solo", &format!("{}. Retoma el trabajo en cuanto vuelva.", text("porque")))
+            }
             "problem" => notice("A Alfred le falta algo", text("que")),
             "engine_error" => {
                 self.failed.insert(cid);
@@ -124,6 +129,15 @@ mod tests {
         assert_eq!(ev(&mut n, json!({ "type": "verdict", "veredicto": "mal", "resumen": "x", "error": true })), None, "el juez que falló no es un veredicto");
         assert_eq!(ev(&mut n, json!({ "type": "verdict", "veredicto": "revisar", "resumen": "Falta probar el carrito" })).unwrap().body, "Falta probar el carrito");
         assert_eq!(n.notice(&json!({ "type": "done" })), None, "sin conversación no hay aviso");
+    }
+
+    #[test]
+    fn tardar_o_esperar_cuota_no_es_detenerse() {
+        let mut n = Notifier::default();
+        assert_eq!(ev(&mut n, json!({ "type": "problem", "que": "El proveedor está tardando", "stall": true })), None);
+        let w = ev(&mut n, json!({ "type": "waiting_quota", "porque": "El motor llegó a su límite de uso", "intento": 1 })).unwrap();
+        assert_eq!((w.head, w.body.as_str()), ("Alfred espera y seguirá solo", "El motor llegó a su límite de uso. Retoma el trabajo en cuanto vuelva."));
+        assert_eq!(ev(&mut n, json!({ "type": "waiting_quota", "porque": "x", "intento": 2 })), None, "solo el primer aviso");
     }
 
     #[test]

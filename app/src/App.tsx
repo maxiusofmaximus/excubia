@@ -3,7 +3,7 @@ import { Archive, ArrowDown, ArrowUp, FolderOpen, Loader2, MessageCircle, Mic, P
 import { Button } from "@/components/ui/button";
 import { Nav, type Screen } from "@/components/Nav";
 import { Thread } from "@/components/Thread";
-import { Waiting } from "@/components/Waiting";
+import { QuotaWaiting, Waiting } from "@/components/Waiting";
 import { ApprovalBubble } from "@/components/ApprovalCard";
 import { CostLine } from "@/components/CostLine";
 import { ContextMeter } from "@/components/ContextMeter";
@@ -222,7 +222,7 @@ export default function App() {
                     </div>
                   </div>
                 )}
-                {session.status === "working" && session.downloadPercent === undefined && session.thread[session.thread.length - 1]?.kind === "user" && <Waiting started={session.started === true} />}
+                {session.waiting ? <QuotaWaiting wait={session.waiting} /> : session.status === "working" && session.downloadPercent === undefined && session.thread[session.thread.length - 1]?.kind === "user" && <Waiting started={session.started === true} />}
                 {(() => {
                   // De una en una, como una conversación: la siguiente aparece al responder.
                   const queue = [...session.decisions.filter((d) => !later.includes(d.id)), ...session.decisions.filter((d) => later.includes(d.id))];
@@ -245,7 +245,7 @@ export default function App() {
                 <SavedAnswers count={session.ready} left={session.decisions.length} working={session.status === "working" || session.status === "blocked"}
                   onSend={() => void invoke("decisions_send", { conversationId }).catch((err) => window.alert(String(err)))} />
                 {session.problems.map((p, i) => (
-                  <div key={i} className="border-l-4 border-state-blocked bg-card px-4 py-3 text-sm">
+                  <div key={i} className={`border-l-4 bg-card px-4 py-3 text-sm ${p.stall ? "border-border" : "border-state-blocked"}`}>
                     <p className="font-semibold">{p.stall ? p.que : `A Alfred le falta algo: ${p.que}`}</p>
                     <p className="text-muted-foreground">{p.porque}</p>
                   </div>
