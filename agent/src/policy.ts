@@ -101,6 +101,10 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
 /** Lo que PowerShell entiende como valor y no ejecuta nada: textos, números, variables y listas de ellos. */
 const PS_VALUE = /^(("[^"]*"|'[^']*'|\$[\w:]+|\d+)\s*,?\s*)+$|^@\(\s*(("[^"]*"|'[^']*'|\$[\w:]+|\d+)\s*,?\s*)*\)$/;
 
+/** Una condición que solo compara valores: «$LASTEXITCODE -eq 0», «$n -gt 3 -and $ok». */
+const PS_ATOM = String.raw`("[^"]*"|'[^']*'|\$[\w:.]+|\d+|\$(true|false|null))`;
+const PS_COMPARE = new RegExp(String.raw`^${PS_ATOM}(\s+-(c|i)?(eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|notcontains|in|notin|and|or|xor)\s+${PS_ATOM})+$`, "i");
+
 /**
  * Un script corto de PowerShell en sus órdenes sueltas: «$x = …», «foreach ($a in $b) { … }» e «if (…) { … }»
  * no ejecutan nada por sí mismos; lo que va dentro se revisa como cualquier otra orden. Lo que no se
@@ -130,7 +134,7 @@ function psPieces(part: string): string[] {
     if (cond) p = cond[1].trim().replace(/^-not\s+|^!\s*/i, "").replace(/^\((.*)\)$/, "$1").trim();
     const assign = /^\$[\w:]+\s*[+]?=\s*(.*)$/.exec(p);
     if (assign) p = assign[1].trim();
-    if (!p || PS_VALUE.test(p)) continue;
+    if (!p || PS_VALUE.test(p) || PS_COMPARE.test(p)) continue;
     pieces.push(p);
   }
   return pieces;

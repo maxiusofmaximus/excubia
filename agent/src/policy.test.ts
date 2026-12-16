@@ -289,3 +289,12 @@ describe("descargar programas de internet (ronda 3: ChatGPT bajó un Node portá
     expect(decide("Bash", { command: "Get-Content tools\\build.ps1" }, repo).kind).toBe("allow");
   });
 });
+
+describe("condiciones de PowerShell en el juez (ronda 3: se le negó un git status con if/else)", () => {
+  it("una comparación de valores es solo lectura; un comando escondido en ella no", () => {
+    const leer = String.raw`"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git --no-optional-locks status --short; if ($LASTEXITCODE -eq 0) { git --no-optional-locks diff HEAD --stat } else { Get-ChildItem -Force | Select-Object Name,LastWriteTime }; Get-Content -Encoding UTF8 PLAN.md'`;
+    expect(planAllows("Bash", { command: leer })).toBe(true);
+    expect(planAllows("Bash", { command: "if ($n -gt 3 -and $ok) { git log -1 }" })).toBe(true);
+    expect(planAllows("Bash", { command: "if ($x -eq (Remove-Item a.txt)) { ls }" })).toBe(false);
+  });
+});

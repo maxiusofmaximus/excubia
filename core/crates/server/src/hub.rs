@@ -229,9 +229,13 @@ fn pending_decisions(history: &[Value]) -> Vec<Value> {
 }
 
 /// Decisiones sin contestar que quedaron atrás: se preguntaron antes del último mensaje de la persona y
-/// Alfred ya terminó el turno de ese mensaje (si aún las necesita, las vuelve a preguntar).
+/// en el turno de ese mensaje Alfred volvió a preguntar (las nuevas reemplazan a las viejas). Si no preguntó
+/// nada, las viejas siguen esperando: «sigue con el plan» no debe borrar las decisiones del plan.
 fn stale_decisions(history: &[Value]) -> Vec<String> {
     let Some(last_user) = history.iter().rposition(|e| kind(e) == Some("user")) else { return Vec::new() };
+    if !history[last_user..].iter().any(|e| kind(e) == Some("decision")) {
+        return Vec::new();
+    }
     let open: HashSet<String> = pending_decisions(history).iter().filter_map(|d| d.get("id").and_then(Value::as_str).map(str::to_owned)).collect();
     history[..last_user].iter().filter(|e| kind(e) == Some("decision")).filter_map(|e| e.get("id").and_then(Value::as_str)).filter(|id| open.contains(*id)).map(str::to_owned).collect()
 }
@@ -1658,14 +1662,20 @@ mod tests {
     }
 
     #[test]
-    fn a_decision_left_behind_by_a_newer_message_is_dropped_when_that_turn_ends() {
+    fn a_decision_left_behind_is_replaced_only_when_alfred_asks_again() {
         let (hub, mut rx) = Hub::with_store(temp_store("superada"));
         let id = hub.prompt("haz la app", None, Some("D:/p"), "pc").unwrap();
         reply(&hub, &id, &[json!({ "type": "decision", "id": "d1", "pregunta": "¿Me reenvías el encargo?", "opciones": [] }), json!({ "type": "done" })]);
         assert_eq!(pending_decisions(&hub.history(&id).unwrap()).len(), 1, "sigue esperando mientras no escribas");
+        // «Sigue» sin preguntas nuevas: la vieja sigue esperando (ronda 3: se borraban las 6 decisiones de un plan).
+        hub.prompt("sigue con el plan", Some(&id), None, "pc").unwrap();
+        reply(&hub, &id, &[json!({ "type": "text", "text": "Sigo" }), json!({ "type": "done" })]);
+        assert_eq!(pending_decisions(&hub.history(&id).unwrap()).len(), 1);
+        // Si Alfred vuelve a preguntar, las nuevas reemplazan a la vieja.
         hub.prompt("cambio de plan: escribe el manual", Some(&id), None, "pc").unwrap();
-        reply(&hub, &id, &[json!({ "type": "text", "text": "Hecho" }), json!({ "type": "done" })]);
-        assert!(pending_decisions(&hub.history(&id).unwrap()).is_empty());
+        reply(&hub, &id, &[json!({ "type": "decision", "id": "d2", "pregunta": "¿Manual en PDF o Markdown?", "opciones": [] }), json!({ "type": "done" })]);
+        let open: Vec<String> = pending_decisions(&hub.history(&id).unwrap()).iter().map(|d| d["id"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(open, vec!["d2".to_owned()]);
         while rx.try_recv().is_ok() {}
     }
 
