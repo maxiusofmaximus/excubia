@@ -109,7 +109,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
   const watch = setInterval(() => {
     if (warned || runs.get(cid) !== ctl || lastType === "approval_request" || Date.now() - lastAt < stallMs) return;
     warned = true;
-    send({ type: "problem", que: `Alfred lleva ${Math.round(stallMs / 60_000)} minutos sin dar señales`, porque: "El motor puede estar atascado o con un paso muy largo. Puedes esperar o pulsar Detener y pedírselo de nuevo.", conversationId: cid } as Outbound);
+    send({ type: "problem", que: `Alfred lleva ${Math.round(stallMs / 60_000)} minutos sin dar señales`, porque: "El motor puede estar atascado o con un paso muy largo. Puedes esperar o pulsar Parar (■) y pedírselo de nuevo.", conversationId: cid } as Outbound);
   }, 30_000);
   const emit: Emit = (o) => {
     lastAt = Date.now();
