@@ -41,3 +41,16 @@ describe("ACP: lo que pide Opencode pasa por la misma política", () => {
     expect(decide(r.tool, r.input, folder).kind).toBe("ask");
   });
 });
+
+describe("Parar con un proveedor colgado", () => {
+  it("si el motor no contesta al cancelar, el turno se da por parado a los pocos segundos", async () => {
+    const { untilStopped } = await import("./acp.ts");
+    const ctl = new AbortController();
+    const never = new Promise<{ stopReason: string }>(() => undefined);
+    const p = untilStopped(never, ctl.signal, 20);
+    ctl.abort();
+    expect(await p).toEqual({ stopReason: "cancelled" });
+    // Sin parar, espera la respuesta del motor.
+    expect(await untilStopped(Promise.resolve({ stopReason: "end_turn" }), new AbortController().signal, 20)).toEqual({ stopReason: "end_turn" });
+  });
+});

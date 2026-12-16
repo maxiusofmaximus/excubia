@@ -2,6 +2,7 @@
 // Inicia sesión con la cuenta de ChatGPT de la persona («codex login»). Un proceso vivo, un hilo por carpeta.
 // Codex pregunta (approvalPolicy «untrusted») y cada petición pasa por la misma política que los demás motores.
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { untilStopped } from "./acp.ts";
 import { withRecap } from "./acp.ts";
 import { contextPct, type Outbound } from "./protocol.ts";
 import type { Gate } from "./acp.ts";
@@ -262,8 +263,9 @@ export class CodexEngine {
       for (let round = 0; ; round++) {
         const r = await this.request("turn/start", { threadId: thread.id, input: [{ type: "text", text, text_elements: [] }] });
         turnId = r?.turn?.id;
-        const err = await done;
-        if (err) throw new Error(err);
+        // Con Parar y un turno que no se deja interrumpir, se da por parado a los pocos segundos.
+        const err = await untilStopped(done, opts.signal);
+        if (typeof err === "string" && err) throw new Error(err);
         if (spokeAfterDeny || !refused.length || opts.signal.aborted) break;
         if (round >= 2) {
           send({ type: "text", text: "ChatGPT paró al rechazarse un paso. Dime cómo seguir." });

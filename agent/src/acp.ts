@@ -99,6 +99,33 @@ export function withRecap(text: string, recap?: string): string {
   return recap ? `(Excubia se reinició y el motor no conservó esta conversación; esto es lo último que hablamos.)\n\n${recap}\n\n---\n\n${text}` : text;
 }
 
+/**
+ * Espera la respuesta del motor, pero si la persona pulsa Parar y el motor no contesta al «session/cancel» en
+ * unos segundos (un proveedor colgado), el turno se da por parado igual: antes se quedaba «Trabajando…» para siempre.
+ */
+export function untilStopped<T>(work: Promise<T>, signal: AbortSignal, graceMs = 5000): Promise<T | { stopReason: "cancelled" }> {
+  return new Promise((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => {
+      timer = setTimeout(() => resolve({ stopReason: "cancelled" }), graceMs);
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (v) => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
+  });
+}
+
 export class AcpEngine {
   private child?: ChildProcessWithoutNullStreams;
   private nextId = 0;
@@ -284,7 +311,7 @@ export class AcpEngine {
       // ACP no tiene «prompt de sistema»: las instrucciones de Alfred van delante del primer mensaje.
       const said = lost ? withRecap(opts.text, opts.recap) : opts.text;
       const body = fresh && opts.preamble ? `<instrucciones>\n${opts.preamble}\n</instrucciones>\n\n${said}` : said;
-      let r = await this.request("session/prompt", { sessionId, prompt: [{ type: "text", text: body }] });
+      let r = await untilStopped(this.request("session/prompt", { sessionId, prompt: [{ type: "text", text: body }] }), opts.signal);
       flush();
       // Estos motores cortan el turno cuando se rechaza un paso. Como con Claude, Alfred sigue sin ese paso y
       // termina con un resumen (hasta dos veces; si vuelve a cortarse, se le dice a la persona).
@@ -293,7 +320,7 @@ export class AcpEngine {
         spokeAfterDeny = true;
         const follow = `No se permitió: ${refused.join("; ")}. No lo repitas ni lo intentes por otro camino. Sigue con lo que falta sin ese paso y, al terminar, resume lo que hiciste, cómo usarlo y qué quedó pendiente.`;
         refused.length = 0;
-        r = await this.request("session/prompt", { sessionId, prompt: [{ type: "text", text: follow }] });
+        r = await untilStopped(this.request("session/prompt", { sessionId, prompt: [{ type: "text", text: follow }] }), opts.signal);
         flush();
       }
       if (denied > 0 && (!spokeAfterDeny || r?.stopReason !== "end_turn"))
