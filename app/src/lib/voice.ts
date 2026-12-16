@@ -47,7 +47,17 @@ export type DictationState =
   | { kind: "installing"; percent: number }
   | { kind: "recording"; seconds: number }
   | { kind: "transcribing" }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; privacy?: boolean };
+
+/** Qué decir cuando el micrófono no arranca: sin jerga y con el arreglo concreto. */
+export function micError(e: unknown): Extract<DictationState, { kind: "error" }> {
+  const name = (e as { name?: string } | null)?.name ?? "";
+  if (name === "NotFoundError" || name === "OverconstrainedError")
+    return { kind: "error", message: "No encuentro ningún micrófono. Conecta uno y vuelve a pulsar el micrófono." };
+  if (name === "NotReadableError" || name === "AbortError")
+    return { kind: "error", message: "Otra aplicación está usando el micrófono. Ciérrala y vuelve a probar." };
+  return { kind: "error", privacy: true, message: "Windows no deja que las aplicaciones usen el micrófono. Actívalo en sus ajustes y vuelve a probar." };
+}
 
 /** Dictado: pulsar para hablar y otra vez para terminar; el texto se transcribe en este PC. */
 export function useDictation(onText: (text: string) => void) {
@@ -81,8 +91,8 @@ export function useDictation(onText: (text: string) => void) {
       const timer = window.setInterval(() => setState({ kind: "recording", seconds: Math.floor((Date.now() - begun) / 1000) }), 500);
       rec.current = { media, stream, chunks, timer };
       setState({ kind: "recording", seconds: 0 });
-    } catch {
-      setState({ kind: "error", message: "No pude usar el micrófono. Revisa que esté conectado y que Windows deje a Excubia usarlo (Configuración › Privacidad › Micrófono)." });
+    } catch (e) {
+      setState(micError(e));
     }
   }, []);
 
@@ -110,5 +120,6 @@ export function useDictation(onText: (text: string) => void) {
 
   const toggle = useCallback(() => (rec.current ? stop() : state.kind === "idle" || state.kind === "error" ? start() : undefined), [start, stop, state.kind]);
   const dismiss = () => setState({ kind: "idle" });
-  return { state, toggle, dismiss };
+  const openSettings = () => void invoke("mic_settings").catch(() => undefined);
+  return { state, toggle, dismiss, openSettings };
 }

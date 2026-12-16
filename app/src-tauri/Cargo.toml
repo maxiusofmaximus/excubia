@@ -34,6 +34,11 @@ reqwest = { version = "0.13.5", default-features = false, features = ["blocking"
 tauri-plugin-notification = "2"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
+[target.'cfg(windows)'.dependencies]
+# Misma versión que usa wry (tauri 2.13): para conceder el micrófono sin el cuadro de WebView2.
+webview2-com = "0.39"
+windows = "0.62"
+
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

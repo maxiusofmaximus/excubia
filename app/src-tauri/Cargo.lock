@@ -1394,6 +1394,8 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-opener",
  "tokio",
+ "webview2-com",
+ "windows",
  "zip",
 ]
 

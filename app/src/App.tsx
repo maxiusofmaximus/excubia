@@ -322,7 +322,7 @@ export default function App() {
                   {dict.kind === "installing" && <>Descargando el dictado (solo la primera vez)… {dict.percent}%</>}
                   {dict.kind === "recording" && <><span className="size-2 animate-pulse rounded-full bg-destructive motion-reduce:animate-none" />Escuchando… {Math.floor(dict.seconds / 60)}:{String(dict.seconds % 60).padStart(2, "0")} · pulsa el micrófono para terminar</>}
                   {dict.kind === "transcribing" && <><Loader2 className="size-4 animate-spin motion-reduce:animate-none" />Pasando tu voz a texto…</>}
-                  {dict.kind === "error" && <>{dict.message} <button onClick={dictation.dismiss} className="underline">Cerrar</button></>}
+                  {dict.kind === "error" && <>{dict.message} {dict.privacy && <button onClick={dictation.openSettings} className="underline">Abrir ajustes del micrófono</button>} <button onClick={dictation.dismiss} className="underline">Cerrar</button></>}
                 </p>
               )}
               {(att.items.length > 0 || att.error || att.dragging) && (

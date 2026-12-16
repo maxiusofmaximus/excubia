@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { encodeWav } from "./voice";
+import { encodeWav, micError } from "./voice";
 
 describe("dictado: WAV para whisper.cpp", () => {
   it("cabecera RIFF/WAVE PCM 16 bits mono a 16 kHz y muestras recortadas", () => {
@@ -11,5 +11,15 @@ describe("dictado: WAV para whisper.cpp", () => {
     expect(v.getUint32(40, true)).toBe(8);
     expect([v.getInt16(44, true), v.getInt16(46, true), v.getInt16(48, true), v.getInt16(50, true)]).toEqual([0, 32767, -32767, 32767]);
     expect(wav.length).toBe(52);
+  });
+});
+
+describe("dictado: mensajes del micrófono", () => {
+  it("dice qué pasa y solo ofrece los ajustes cuando Windows lo bloquea", () => {
+    expect(micError({ name: "NotFoundError" }).privacy).toBeFalsy();
+    expect(micError({ name: "NotFoundError" }).message).toContain("Conecta uno");
+    expect(micError({ name: "NotReadableError" }).message).toContain("Otra aplicación");
+    expect(micError({ name: "NotAllowedError" })).toMatchObject({ privacy: true });
+    expect(micError(null).message).not.toMatch(/localhost|getUserMedia/);
   });
 });

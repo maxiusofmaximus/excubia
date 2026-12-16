@@ -4,6 +4,7 @@ mod claude_auth;
 mod engine;
 mod engines;
 mod firewall;
+mod mic;
 mod voice;
 
 use tauri::menu::{Menu, MenuItem};
@@ -52,6 +53,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(agent::AgentState::default())
         .setup(|app| {
+            if let Some(w) = app.get_webview_window("main") {
+                mic::grant(&w);
+            }
             agent::setup(app.handle())?;
             tray(app.handle())?;
             Ok(())
@@ -112,7 +116,8 @@ pub fn run() {
             firewall::firewall_ok,
             firewall::firewall_allow,
             firewall::public_networks,
-            firewall::open_network_settings
+            firewall::open_network_settings,
+            mic::mic_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
