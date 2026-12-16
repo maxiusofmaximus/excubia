@@ -68,6 +68,8 @@ pub fn run() {
             agent::agent_mode,
             agent::agent_engine,
             agent::conversation_send,
+            agent::attachment_save,
+            agent::attachment_import,
             agent::conversations_list,
             agent::conversation_history,
             agent::conversation_stop,

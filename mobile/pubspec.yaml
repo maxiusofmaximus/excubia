@@ -9,6 +9,7 @@ environment:
 dependencies:
   apk_core:
     path: rust_builder
+  file_picker: 13.6.3
   flutter:
     sdk: flutter
   flutter_markdown_plus: 1.1.0

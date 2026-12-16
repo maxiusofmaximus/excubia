@@ -1071,6 +1071,12 @@ impl Hub {
         Ok(())
     }
 
+    /// Guarda un adjunto (de cualquier dispositivo) en `adjuntos/`, junto a las conversaciones.
+    pub fn save_attachment(&self, name: &str, bytes: &[u8]) -> Result<std::path::PathBuf, String> {
+        let root = self.dir.as_ref().map(|d| d.with_file_name("adjuntos")).unwrap_or_else(|| std::env::temp_dir().join("excubia-adjuntos"));
+        crate::attachments::save(&root, name, bytes)
+    }
+
     /// Todas las conversaciones, la más reciente primero, con lo que espera a la persona.
     pub fn conversations(&self) -> Vec<Value> {
         let (metas, running, cards) = {

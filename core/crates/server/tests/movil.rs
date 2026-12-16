@@ -176,6 +176,18 @@ async fn pair_watch_and_approve_from_the_phone() {
     let (status, _) = request(&mut tls, "POST", path, &signed(&key, &device, "POST", path, body.as_bytes()), body.as_bytes()).await;
     assert_eq!(status, 409);
 
+    // Un adjunto desde el móvil: se guarda en el PC y vuelve su ruta; una «imagen» falsa se rechaza.
+    let png = [0x89u8, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+    use base64::Engine;
+    let body = json!({ "name": "foto.png", "data": base64::engine::general_purpose::STANDARD.encode(png) }).to_string();
+    let path = "/v1/attachments";
+    let (status, saved) = request(&mut tls, "POST", path, &signed(&key, &device, "POST", path, body.as_bytes()), body.as_bytes()).await;
+    assert_eq!(status, 201);
+    assert_eq!(std::fs::read(saved["path"].as_str().unwrap()).unwrap(), png);
+    let body = json!({ "name": "foto.png", "data": base64::engine::general_purpose::STANDARD.encode(b"no soy png") }).to_string();
+    let (status, _) = request(&mut tls, "POST", path, &signed(&key, &device, "POST", path, body.as_bytes()), body.as_bytes()).await;
+    assert_eq!(status, 422);
+
     // Revocado, deja de entrar.
     assert!(server.revoke(&device).unwrap());
     let (status, _) = request(&mut tls, "GET", "/v1/state", &signed(&key, &device, "GET", "/v1/state", b""), b"").await;

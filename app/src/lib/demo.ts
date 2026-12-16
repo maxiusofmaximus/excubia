@@ -16,5 +16,9 @@ export const DEMO_EVENTS: AgentEvent[] = [
 /** Demos de la espera (?demo=arrancando, ?demo=pensando): el mensaje enviado y, en la segunda, el motor ya arrancado. */
 export const DEMO_WAITING: Record<string, AgentEvent[]> = {
   arrancando: [{ type: "user", text: "Agrega edición de productos con sus pruebas" }],
+  adjuntos: [
+    { type: "user", text: "Revisa esta factura y la captura del error, por favor.\n\n📎 Adjuntos (léelos antes de responder):\n- C:\\Users\\demo\\AppData\\Roaming\\dev.excubia.app\\adjuntos\\19a\\factura-diciembre.pdf\n- C:\\Users\\demo\\AppData\\Roaming\\dev.excubia.app\\adjuntos\\19b\\captura.png" },
+    { type: "session", sessionId: "demo" },
+  ],
   pensando: [{ type: "user", text: "Agrega edición de productos con sus pruebas" }, { type: "session", sessionId: "demo" }],
 };

@@ -1,5 +1,7 @@
 import type { Status, ThreadEntry } from "@/lib/session";
 import { Md, userText } from "@/components/Markdown";
+import { AttachmentChips } from "@/components/Attachments";
+import { parseAttachments } from "@/lib/attachments";
 import { AlfredFace } from "@/components/Alfred";
 
 type VerdictEntry = Extract<ThreadEntry, { kind: "verdict" }>;
@@ -97,7 +99,7 @@ export function Thread({ entries, status, onOpenFile, onFix, judging }: { entrie
           return (
             <div key={i} className="msg-user msg-new ml-auto flex w-fit max-w-[80%] flex-col">
               <span className="msg-author">Tú</span>
-              <div className="msg-bubble"><Md text={userText(e.text)} onOpenFile={onOpenFile} /></div>
+              <UserBubble text={e.text} onOpenFile={onOpenFile} />
             </div>
           );
         }
@@ -115,6 +117,17 @@ export function Thread({ entries, status, onOpenFile, onFix, judging }: { entrie
         );
       })}
       {judging && <p className="ml-[52px] animate-pulse font-mono text-xs text-muted-foreground">El juez ({judging}) está revisando el trabajo…</p>}
+    </div>
+  );
+}
+
+/** El mensaje de la persona: su texto y, si adjuntó archivos, sus fichas (no las rutas). */
+function UserBubble({ text, onOpenFile }: { text: string; onOpenFile?: (path: string) => void }) {
+  const { body, files } = parseAttachments(text);
+  return (
+    <div className="msg-bubble">
+      {body.trim() && <Md text={userText(body)} onOpenFile={onOpenFile} />}
+      <AttachmentChips files={files} className={body.trim() ? "mt-2" : ""} />
     </div>
   );
 }

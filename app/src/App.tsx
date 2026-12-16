@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, ArrowDown, ArrowUp, FolderOpen, MessageCircle, Square } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, FolderOpen, MessageCircle, Paperclip, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Nav, type Screen } from "@/components/Nav";
 import { Thread } from "@/components/Thread";
@@ -28,6 +28,8 @@ import { Home } from "@/components/Home";
 import { MakeProject, ProjectBoard } from "@/components/ProjectBoard";
 import { DEMO_FOLDER } from "@/lib/demo";
 import { checkMissingText, retryText } from "@/lib/session";
+import { useAttachments, withAttachments } from "@/lib/attachments";
+import { AttachmentChips } from "@/components/Attachments";
 
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
@@ -64,6 +66,7 @@ export default function App() {
     if (!picked) void invoke<string | null>("last_folder").then((f) => f && setFolder(f)).catch(() => undefined);
   }, [picked]);
   const [text, setText] = useState("");
+  const att = useAttachments();
   // «Hoy» y las fechas del registro, en tu hora local.
   useEffect(() => void invoke("set_utc_offset", { secs: -new Date().getTimezoneOffset() * 60 }).catch(() => undefined), []);
 
@@ -80,15 +83,16 @@ export default function App() {
   };
 
   const submit = async () => {
-    if (!text.trim() || (!folder && !(general && !conversationId))) return;
+    if ((!text.trim() && att.items.length === 0) || (!folder && !(general && !conversationId))) return;
     // Dos conversaciones cambiando la misma carpeta a la vez pueden pisarse los archivos.
     const same = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
     const other = general && !conversationId ? undefined : conversations.find((c) => c.running && c.id !== conversationId && same(c.folder, folder));
     // En un repositorio git no hace falta avisar: la segunda conversación trabaja en su propia copia.
     const git = other ? await invoke<boolean>("folder_is_git", { folder }).catch(() => false) : false;
     if (other && !git && !(await askYesNo(`Alfred ya está trabajando en esta carpeta en «${other.title}». Si las dos conversaciones cambian los mismos archivos, una puede pisar el trabajo de la otra.\n\n¿Enviar igualmente?`))) return;
-    void prompt(text.trim(), general && !conversationId ? "" : folder);
+    void prompt(withAttachments(text.trim() || "Te adjunto esto.", att.items.map((a) => a.path)), general && !conversationId ? "" : folder);
     setText("");
+    att.clear();
   };
 
   const busy = session.status === "working" || session.status === "blocked";
@@ -310,8 +314,20 @@ export default function App() {
                     <ArrowDown className="size-3.5" /> Ir al final
                   </button>
                 )}
+              {(att.items.length > 0 || att.error || att.dragging) && (
+                <div className="mb-2 space-y-1">
+                  {att.dragging && <p className="border-2 border-dashed border-primary px-3 py-2 text-sm text-primary">Suelta aquí para adjuntar los archivos</p>}
+                  <AttachmentChips files={att.items} onRemove={att.remove} />
+                  {att.error && <p role="alert" className="text-xs text-destructive">{att.error}</p>}
+                </div>
+              )}
               <div className="composer flex items-end gap-3 py-2.5 pr-4 pl-7">
+                <button onClick={() => void att.pick()} aria-label="Adjuntar archivos" title="Adjuntar archivos (también puedes pegarlos o arrastrarlos)"
+                  className="mb-1 shrink-0 text-muted-foreground hover:text-foreground">
+                  <Paperclip className="size-5" />
+                </button>
                 <textarea
+                  onPaste={att.onPaste}
                   rows={1}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
@@ -337,7 +353,7 @@ export default function App() {
                     <Square className="size-4" />
                   </button>
                 ) : (
-                  <button onClick={submit} disabled={!text.trim() || (!folder && !isGeneral)} aria-label="Enviar" title="Enviar"
+                  <button onClick={submit} disabled={(!text.trim() && att.items.length === 0) || (!folder && !isGeneral)} aria-label="Enviar" title="Enviar"
                     className="comic-slab grid size-10 shrink-0 place-items-center text-primary-foreground disabled:opacity-60">
                     <ArrowUp className="size-5" />
                   </button>

@@ -9,6 +9,7 @@ import 'pake_pairing.dart';
 import 'pinned_client.dart';
 import 'session.dart';
 import 'store.dart';
+import 'attachments.dart';
 
 class ClientException implements Exception {
   const ClientException(this.message);
@@ -164,6 +165,17 @@ class ExcubiaClient {
     );
     pairing = pairing.preferring(answer.address);
     return answer;
+  }
+
+  /// Sube un adjunto al PC (se guarda en sus adjuntos) y devuelve su ruta allí.
+  Future<Attached> uploadAttachment(String name, List<int> bytes) async {
+    final a = await _post('/v1/attachments', {'name': name, 'data': base64Encode(bytes)});
+    if (a.status == 401) throw const ClientException('El PC ya no reconoce este móvil: vuelve a emparejar.');
+    if (a.status == 413) throw ClientException('«$name» es demasiado grande para adjuntarlo.');
+    if (a.status == 422) throw ClientException((jsonDecode(a.body) as Map)['message']?.toString() ?? 'El PC no aceptó «$name».');
+    if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
+    final m = jsonDecode(a.body) as Map;
+    return Attached(m['path'] as String, (m['name'] as String?) ?? name, size: (m['size'] as num?)?.toInt());
   }
 
   /// Escribir a Alfred en una conversación, o empezar una nueva en una carpeta concedida. Devuelve su id.

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'client.dart';
 import 'session.dart';
+import 'attachments.dart';
 
 enum Link { connecting, live, offline }
 
@@ -208,6 +209,15 @@ class Conversation extends ChangeNotifier {
     session = Session(grants: session.grants);
     notifyListeners();
     unawaited(refreshList());
+  }
+
+  /// Sube un adjunto al PC; devuelve el adjunto o el error para mostrar.
+  Future<(Attached?, String?)> upload(String name, List<int> bytes) async {
+    try {
+      return (await client.uploadAttachment(name, bytes), null);
+    } on Object catch (e) {
+      return (null, e.toString());
+    }
   }
 
   Future<String?> send(String text) async {

@@ -3,6 +3,7 @@
 //! después firma cada petición con su clave. Las piezas de seguridad vienen del Excubia viejo
 //! (`excubia-old/core/crates/api`: `tls.rs`, `pake_slot.rs`, `routes/pake.rs`, `middleware.rs`).
 
+pub mod attachments;
 pub mod hub;
 pub mod preview;
 pub mod worktree;
@@ -110,6 +111,8 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/v1/events", get(events))
         .route("/v1/state", get(app_state))
         .route("/v1/messages", post(message))
+        // Un adjunto en base64 ocupa un tercio más que el archivo.
+        .route("/v1/attachments", post(attachment).layer(axum::extract::DefaultBodyLimit::max(crate::attachments::MAX_BYTES / 3 * 4 + 64 * 1024)))
         .route("/v1/approvals/{id}", post(approval))
         .route("/v1/conversations", get(conversations))
         .route("/v1/conversations/{id}", get(conversation))
@@ -403,6 +406,22 @@ async fn message(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
     match state.hub.send(m.text.trim(), m.conversation_id.as_deref(), m.folder.as_deref(), "movil") {
         Ok(id) => (StatusCode::ACCEPTED, Json(json!({ "conversationId": id }))).into_response(),
         Err(e) => hub_error(&e),
+    }
+}
+
+/// Un adjunto desde el celular: se guarda en el PC y vuelve su ruta, que el mensaje lleva en su bloque «📎 Adjuntos».
+async fn attachment(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        name: String,
+        data: String,
+    }
+    use base64::Engine;
+    let Ok(b) = serde_json::from_slice::<Body>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b.data.trim()) else { return refuse(StatusCode::BAD_REQUEST, "invalid_data") };
+    match state.hub.save_attachment(&b.name, &bytes) {
+        Ok(path) => (StatusCode::CREATED, Json(json!({ "path": path, "name": path.file_name().map(|n| n.to_string_lossy().into_owned()), "size": bytes.len() }))).into_response(),
+        Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "error": "attachment", "message": e }))).into_response(),
     }
 }
 

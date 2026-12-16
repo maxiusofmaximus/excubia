@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
+import 'package:file_picker/file_picker.dart';
+
+import '../core/attachments.dart';
 import '../core/controller.dart';
 import '../core/session.dart';
 import 'decision_card.dart';
@@ -52,9 +55,32 @@ class _ChatScreenState extends State<ChatScreen> {
     if (message != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// Adjuntos del mensaje que se escribe: ya subidos al PC (sus rutas allí).
+  final List<Attached> _attached = [];
+  bool _uploading = false;
+
+  Future<void> _pick() async {
+    final picked = await FilePicker.pickFiles(dialogTitle: 'Archivos para Alfred');
+    if (picked.isEmpty) return;
+    setState(() => _uploading = true);
+    for (final f in picked) {
+      if (_attached.length >= maxAttachments) {
+        _toast('Como mucho $maxAttachments adjuntos por mensaje.');
+        break;
+      }
+      final (a, err) = await c.upload(f.name, await f.readAsBytes());
+      if (a != null) setState(() => _attached.add(a));
+      _toast(err);
+    }
+    if (mounted) setState(() => _uploading = false);
+  }
+
   Future<void> _send() async {
-    final t = _text.text.trim();
-    if (t.isEmpty) return;
+    final typed = _text.text.trim();
+    if (typed.isEmpty && _attached.isEmpty) return;
+    if (_uploading) return _toast('Espera a que terminen de subir los adjuntos.');
+    final t = withAttachments(typed.isEmpty ? 'Te adjunto esto.' : typed, [for (final a in _attached) a.path]);
+    setState(_attached.clear);
     _text.clear();
     FocusScope.of(context).unfocus(); // que el teclado no tape la respuesta de Alfred
     _toast(await c.send(t));
@@ -391,7 +417,7 @@ class _ChatScreenState extends State<ChatScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 const AuthorTag('Tú', color: Noche.accent, ink: Noche.onAccent),
                 const SizedBox(height: 4),
-                Bubble(color: Noche.pale, mirror: true, child: Md(text, color: Noche.onPale, bold: true)),
+                Bubble(color: Noche.pale, mirror: true, child: _userBody(text)),
               ]),
             ),
           );
@@ -503,12 +529,55 @@ class _ChatScreenState extends State<ChatScreen> {
         ]),
       );
 
+  /// El mensaje de la persona: su texto y, si adjuntó archivos, sus fichas (no las rutas).
+  Widget _userBody(String text) {
+    final (:body, :files) = parseAttachments(text);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      if (body.trim().isNotEmpty) Md(body, color: Noche.onPale, bold: true),
+      if (files.isNotEmpty) Padding(padding: EdgeInsets.only(top: body.trim().isEmpty ? 0 : 8), child: _chips(files, Noche.onPale)),
+    ]);
+  }
+
+  Widget _chips(List<Attached> files, Color ink, {void Function(Attached)? onRemove}) => Wrap(
+        key: const Key('adjuntos'),
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final f in files)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(border: Border.all(color: ink.withValues(alpha: 0.35))),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(RegExp(r'\.(png|jpe?g|gif|webp|bmp)$', caseSensitive: false).hasMatch(f.name) ? Icons.image_outlined : Icons.insert_drive_file_outlined, size: 14, color: ink),
+                const SizedBox(width: 4),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 180),
+                  child: Text(f.name, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: ink, fontWeight: FontWeight.w600)),
+                ),
+                if (f.size != null) Text('  ${humanSize(f.size)}', style: TextStyle(fontSize: 11, color: ink.withValues(alpha: 0.6))),
+                if (onRemove != null)
+                  InkWell(onTap: () => onRemove(f), child: Padding(padding: const EdgeInsets.only(left: 4), child: Icon(Icons.close, size: 14, color: ink))),
+              ]),
+            ),
+        ],
+      );
+
   Widget _composer() => Padding(
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
-        child: Slab(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (_attached.isNotEmpty || _uploading)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _chips(_attached, Noche.text, onRemove: (a) => setState(() => _attached.remove(a))),
+                if (_uploading) const Padding(padding: EdgeInsets.only(top: 4), child: Text('Subiendo al PC…', style: TextStyle(fontSize: 12, color: Noche.muted))),
+              ]),
+            ),
+          Slab(
           color: Noche.pale,
-          padding: const EdgeInsets.fromLTRB(20, 2, 6, 2),
+          padding: const EdgeInsets.fromLTRB(4, 2, 6, 2),
           child: Row(children: [
+            IconButton(key: const Key('adjuntar'), tooltip: 'Adjuntar archivos', onPressed: _uploading ? null : _pick, icon: const Icon(Icons.attach_file, color: Noche.onPale)),
             Expanded(
               child: TextField(
                 key: const Key('mensaje'),
@@ -522,7 +591,8 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             IconButton(key: const Key('enviar'), onPressed: _send, icon: const Icon(Icons.arrow_upward, color: Noche.onPale)),
           ]),
-        ),
+          ),
+        ]),
       );
 }
 

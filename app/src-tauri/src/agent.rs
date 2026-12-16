@@ -432,6 +432,33 @@ pub fn conversation_send(state: State<'_, AgentState>, text: String, conversatio
     hub.send(text.trim(), conversation_id.as_deref(), folder.as_deref(), "escritorio").map_err(|e| e.to_string())
 }
 
+/// Un adjunto pegado (por ejemplo una captura): llega en base64 y se guarda en `adjuntos/`.
+#[tauri::command]
+pub fn attachment_save(state: State<'_, AgentState>, name: String, data: String) -> Result<Value, String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|_| "El adjunto llegó dañado.".to_owned())?;
+    let path = hub(&state)?.save_attachment(&name, &bytes)?;
+    Ok(json!({ "path": path, "name": path.file_name().map(|n| n.to_string_lossy().into_owned()), "size": bytes.len() }))
+}
+
+/// Un adjunto elegido con el clip o arrastrado a la ventana: se copia a `adjuntos/` (el original no se toca).
+#[tauri::command]
+pub fn attachment_import(state: State<'_, AgentState>, path: String) -> Result<Value, String> {
+    let src = std::path::Path::new(&path);
+    if src.is_dir() {
+        return Err(format!("«{}» es una carpeta; adjunta archivos sueltos.", src.display()));
+    }
+    let max = excubia_server::attachments::MAX_BYTES;
+    let size = std::fs::metadata(src).map_err(|e| format!("No pude leer «{}»: {e}", src.display()))?.len() as usize;
+    if size > max {
+        return Err(format!("«{}» pesa {} MB; el máximo es {} MB.", src.display(), size / (1024 * 1024), max / (1024 * 1024)));
+    }
+    let bytes = std::fs::read(src).map_err(|e| format!("No pude leer «{}»: {e}", src.display()))?;
+    let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "adjunto".into());
+    let saved = hub(&state)?.save_attachment(&name, &bytes)?;
+    Ok(json!({ "path": saved, "name": saved.file_name().map(|n| n.to_string_lossy().into_owned()), "size": size }))
+}
+
 /// Todas las conversaciones (la más reciente primero), con sus decisiones pendientes.
 #[tauri::command]
 pub fn conversations_list(state: State<'_, AgentState>) -> Result<Vec<Value>, String> {

@@ -298,3 +298,11 @@ describe("condiciones de PowerShell en el juez (ronda 3: se le negó un git stat
     expect(planAllows("Bash", { command: "if ($x -eq (Remove-Item a.txt)) { ls }" })).toBe(false);
   });
 });
+
+describe("adjuntos", () => {
+  it("Alfred lee los adjuntos de la persona, pero no el resto de los datos de Excubia", () => {
+    const folder = "D:\\p";
+    expect(decide("Read", { file_path: "C:\\Users\\x\\AppData\\Roaming\\dev.excubia.app\\adjuntos\\19a\\foto.png" }, folder).kind).toBe("allow");
+    expect(decide("Read", { file_path: "C:\\Users\\x\\AppData\\Roaming\\dev.excubia.app\\conversaciones\\c1.jsonl" }, folder).kind).toBe("ask");
+  });
+});
