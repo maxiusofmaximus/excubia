@@ -81,7 +81,7 @@ export type Outbound =
   | { type: "task"; titulo: string; estado: "pendiente" | "en curso" | "para revisar" | "hecho" | "quitar"; antes?: string }
   | { type: "models"; engine: string; current?: string; options: Array<{ value: string; name: string }> }
   | { type: "grants"; grants: Array<{ folder: string; grantedAt: string; rules: string[]; never: string[] }> }
-  | { type: "problem"; que: string; porque: string }
+  | { type: "problem"; que: string; porque: string; stall?: boolean }
   | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number; contextPct?: number }
   /** El motor resumió la conversación por su cuenta para seguir con espacio. */
   | { type: "compacted" }

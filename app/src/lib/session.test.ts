@@ -194,3 +194,17 @@ describe("mientras Alfred no contesta", () => {
     expect(waitingText(true, 120).note).toContain("prueba con otro modelo");
   });
 });
+
+describe("el aviso del vigía", () => {
+  it("no bloquea: se va si el motor contesta o el turno acaba (antes dejaba «TE NECESITA» tras Parar)", () => {
+    const stall = { type: "problem" as const, que: "Alfred lleva 8 minutos sin dar señales", porque: "…", stall: true };
+    let s = run([{ type: "user", text: "x" }, stall]);
+    expect(s.status).toBe("working");
+    expect(s.problems).toHaveLength(1);
+    expect(reduce(s, { type: "text", text: "sigo" }).problems).toHaveLength(0);
+    s = reduce(s, { type: "done" });
+    expect(s.status).toBe("done");
+    expect(s.problems).toHaveLength(0);
+    expect(run([{ type: "user", text: "x" }, { type: "problem", que: "la clave", porque: "falta" }, { type: "done" }]).status).toBe("blocked");
+  });
+});

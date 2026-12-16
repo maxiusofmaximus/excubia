@@ -98,7 +98,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       if (s.copyBranch != null) _copyBanner(s),
                       ..._nextDecision(s),
                       for (final a in s.approvals) _approval(a),
-                      for (final p in s.problems) _note('A Alfred le falta algo: ${p.que}', p.porque, Noche.blocked),
+                      for (final p in s.problems) _note(p.stall ? p.que : 'A Alfred le falta algo: ${p.que}', p.porque, Noche.blocked),
                       if (s.check?.missing != null)
                         _note('No pude ejecutar las pruebas: «${s.check!.missing}» no está instalado en este PC',
                             'Instálalo para que Excubia las compruebe (${s.check!.command}).', Noche.muted)

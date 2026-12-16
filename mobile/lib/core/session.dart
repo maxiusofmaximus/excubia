@@ -47,9 +47,12 @@ class Approval {
 }
 
 class Problem {
-  const Problem(this.que, this.porque);
+  const Problem(this.que, this.porque, {this.stall = false});
   final String que;
   final String porque;
+
+  /// El aviso del vigía (el motor no da señales): se va cuando el motor contesta o el turno acaba.
+  final bool stall;
 }
 
 /// Algo que Alfred necesita que la persona decida; queda en el proyecto hasta que responde.
@@ -213,6 +216,7 @@ Session reduce(Session s, Map<String, dynamic> e) {
     case 'text':
       return s.copy(
         status: s.approvals.isEmpty ? Status.working : Status.blocked,
+        problems: s.problems.where((p) => !p.stall).toList(),
         thread: [...s.thread, AgentEntry(_s(e, 'text'))],
       );
     case 'compacted':
@@ -240,7 +244,8 @@ Session reduce(Session s, Map<String, dynamic> e) {
       final left = s.approvals.where((a) => a.id != e['id']).toList();
       return s.copy(approvals: left, status: left.isEmpty ? Status.working : Status.blocked);
     case 'problem':
-      return s.copy(status: Status.blocked, problems: [...s.problems, Problem(_s(e, 'que'), _s(e, 'porque'))]);
+      final stall = e['stall'] == true;
+      return s.copy(status: stall ? s.status : Status.blocked, problems: [...s.problems, Problem(_s(e, 'que'), _s(e, 'porque'), stall: stall)]);
     case 'context':
       return e['folder'] is String ? s.copy(folder: e['folder'] as String) : s;
     case 'grants':
@@ -253,8 +258,10 @@ Session reduce(Session s, Map<String, dynamic> e) {
       return s.copy(status: Status.failed, engineError: EngineError(_s(err, 'kind'), _s(err, 'titulo'), _s(err, 'queHacer')));
     case 'done':
       final failed = s.engineError != null || (s.check?.ok == false && s.check?.missing == null);
+      final problems = s.problems.where((p) => !p.stall).toList();
       return s.copy(
-        status: failed ? Status.failed : (s.problems.isNotEmpty ? Status.blocked : Status.done),
+        problems: problems,
+        status: failed ? Status.failed : (problems.isNotEmpty ? Status.blocked : Status.done),
         approvals: const [],
         contextPct: e['contextPct'] is num ? (e['contextPct'] as num).round() : null,
       );

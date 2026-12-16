@@ -4,7 +4,9 @@ export interface EngineError { kind: EngineErrorKind; titulo: string; queHacer: 
 export interface Approval { id: string; tool: string; summary: string; reason: string; canAlways: boolean; context?: string }
 export interface EngineModels { engine: string; current?: string; options: Array<{ value: string; name: string }> }
 export interface Grant { folder: string; grantedAt: string; rules: string[]; never?: string[] }
-export interface Problem { que: string; porque: string }
+/** `stall`: el aviso del vigía (el motor no da señales); se va solo cuando el motor contesta o el turno acaba. */
+export interface Problem { que: string; porque: string; stall?: boolean }
+const withoutStall = (ps: Problem[]) => (ps.some((p) => p.stall) ? ps.filter((p) => !p.stall) : ps);
 /** Algo que Alfred necesita que la persona decida; se guarda en el proyecto hasta que responde. */
 export interface Decision { id: string; pregunta: string; opciones: string[]; recomendada?: string; porque?: string }
 
@@ -115,7 +117,7 @@ export function reduce(s0: Session, e: AgentEvent): Session {
     case "session":
       return { ...s, sessionId: e.sessionId, downloadPercent: undefined, started: true };
     case "text":
-      return { ...s, status: s.approvals.length ? "blocked" : "working", thread: [...s.thread, { kind: "agent", text: e.text }] };
+      return { ...s, status: s.approvals.length ? "blocked" : "working", problems: withoutStall(s.problems), thread: [...s.thread, { kind: "agent", text: e.text }] };
     case "models": {
       const { type: _t, ...models } = e;
       return { ...s, models };
@@ -137,7 +139,7 @@ export function reduce(s0: Session, e: AgentEvent): Session {
     }
     case "problem": {
       const { type: _t, ...p } = e;
-      return { ...s, status: "blocked", problems: [...s.problems, p] };
+      return { ...s, status: p.stall ? s.status : "blocked", problems: [...s.problems, p] };
     }
     case "grants":
       return { ...s, grants: e.grants };
@@ -158,15 +160,18 @@ export function reduce(s0: Session, e: AgentEvent): Session {
     }
     case "engine_error":
       return { ...s, status: "failed", engineError: e.error };
-    case "done":
+    case "done": {
+      const problems = withoutStall(s.problems);
       return {
         ...s,
-        status: s.engineError || (s.check?.ok === false && !s.check.missing) ? "failed" : s.problems.length ? "blocked" : "done",
+        problems,
+        status: s.engineError || (s.check?.ok === false && !s.check.missing) ? "failed" : problems.length ? "blocked" : "done",
         sessionId: e.sessionId ?? s.sessionId,
         lastCostUsd: e.costUsd,
         contextPct: e.contextPct ?? s.contextPct,
         approvals: [],
       };
+    }
     case "exited":
       return s.status === "working" || s.status === "blocked"
         ? { ...s, status: "failed", engineError: { kind: "motor", titulo: "El proceso del agente se cerró", queHacer: "Pulsa Reintentar; si se repite, revisa la consola." } }

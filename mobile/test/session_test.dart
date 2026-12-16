@@ -64,6 +64,16 @@ void main() {
     expect(s.status, Status.failed);
   });
 
+  test('el aviso del vigía no deja la conversación bloqueada al terminar', () {
+    final s = run([
+      {'type': 'user', 'text': 'x'},
+      {'type': 'problem', 'que': 'Alfred lleva 8 minutos sin dar señales', 'porque': '…', 'stall': true},
+      {'type': 'done'},
+    ]);
+    expect(s.status, Status.done);
+    expect(s.problems, isEmpty);
+  });
+
   test('si el programa de las pruebas no está instalado, no cuenta como fallo', () {
     final s = run([
       {'type': 'user', 'text': 'x'},

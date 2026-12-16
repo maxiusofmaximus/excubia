@@ -43,6 +43,7 @@ impl Notifier {
                 None
             }
             "approval_request" => notice("Alfred pide permiso", text("summary")),
+            "problem" if e.get("stall").and_then(Value::as_bool) == Some(true) => notice("Alfred no da señales", text("que")),
             "problem" => notice("A Alfred le falta algo", text("que")),
             "engine_error" => {
                 self.failed.insert(cid);

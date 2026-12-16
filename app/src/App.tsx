@@ -238,7 +238,7 @@ export default function App() {
                   onSend={() => void invoke("decisions_send", { conversationId }).catch((err) => window.alert(String(err)))} />
                 {session.problems.map((p, i) => (
                   <div key={i} className="border-l-4 border-state-blocked bg-card px-4 py-3 text-sm">
-                    <p className="font-semibold">A Alfred le falta algo: {p.que}</p>
+                    <p className="font-semibold">{p.stall ? p.que : `A Alfred le falta algo: ${p.que}`}</p>
                     <p className="text-muted-foreground">{p.porque}</p>
                   </div>
                 ))}
