@@ -2,9 +2,10 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { initialSession, reduce, type AgentEvent } from "./session";
-import { DEMO_EVENTS } from "./demo";
+import { DEMO_EVENTS, DEMO_WAITING } from "./demo";
 
 const isDemo = import.meta.env.DEV && new URLSearchParams(location.search).has("demo");
+const demoEvents = DEMO_WAITING[new URLSearchParams(location.search).get("demo") ?? ""] ?? DEMO_EVENTS;
 
 const send = (message: unknown) => invoke("agent_send", { message });
 
@@ -16,7 +17,7 @@ type Tagged = AgentEvent & { conversationId?: string };
  * puede haber cambiado la lista de conversaciones (otra trabajando, una nueva, una decisión).
  */
 export function useAgent() {
-  const [session, dispatch] = useReducer(reduce, isDemo ? DEMO_EVENTS.reduce(reduce, initialSession) : initialSession);
+  const [session, dispatch] = useReducer(reduce, isDemo ? demoEvents.reduce(reduce, initialSession) : initialSession);
   const [conversationId, setConversationId] = useState<string | undefined>();
   const [listVersion, setListVersion] = useState(0);
   const current = useRef<string | undefined>(undefined);

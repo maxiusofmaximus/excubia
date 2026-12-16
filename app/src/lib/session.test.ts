@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { waitingText } from "@/components/Waiting";
+import { waitingSteps } from "@/components/Waiting";
 import { checkMissingText, initialSession, reduce, retryText, type AgentEvent } from "./session";
 
 const run = (events: AgentEvent[]) => events.reduce(reduce, initialSession);
@@ -189,9 +189,14 @@ describe("mientras Alfred no contesta", () => {
   it("«Preparando» solo mientras el motor arranca; si ya arrancó y tarda, sugiere otro modelo", () => {
     expect(run([{ type: "user", text: "x" }]).started).toBe(false);
     expect(run([{ type: "user", text: "x" }, { type: "session", sessionId: "s" }]).started).toBe(true);
-    expect(waitingText(false, 30).title).toBe("Preparando a Alfred…");
-    expect(waitingText(true, 30)).toEqual({ title: "Alfred está pensando…" });
-    expect(waitingText(true, 120).note).toContain("prueba con otro modelo");
+    const arrancando = waitingSteps(false, 30);
+    expect(arrancando.map((s) => s.state)).toEqual(["done", "active", "pending"]);
+    expect(arrancando[1].note).toContain("primera vez");
+    expect(waitingSteps(false, 3)[1].note).toBeUndefined();
+    const pensando = waitingSteps(true, 30);
+    expect(pensando.map((s) => s.state)).toEqual(["done", "done", "active"]);
+    expect(pensando[2].note).toBeUndefined();
+    expect(waitingSteps(true, 120)[2].note).toContain("prueba con otro modelo");
   });
 });
 

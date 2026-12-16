@@ -5,6 +5,7 @@ import '../core/controller.dart';
 import '../core/session.dart';
 import 'decision_card.dart';
 import 'theme.dart';
+import 'waiting.dart';
 
 const _face = {
   Status.idle: 'neutral',
@@ -90,6 +91,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               textAlign: TextAlign.center, style: TextStyle(color: Noche.muted)),
                         ),
                       ..._thread(s),
+                      if (s.status == Status.working && s.thread.isNotEmpty && s.thread.last is UserEntry) Waiting(started: s.started),
                       if (s.judging != null)
                         Padding(
                           padding: const EdgeInsets.only(left: 52, top: 8),

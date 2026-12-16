@@ -43,7 +43,8 @@ function ago(secs: number): string {
 export default function App() {
   const { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, clearQueue, grant, revoke, addNever, removeNever } = useAgent();
   // Se abre en el inicio: lo que te necesita y cómo van los proyectos.
-  const [screen, setScreen] = useState<Screen>("home");
+  // En las demos de desarrollo (?demo=…) se abre directo la conversación.
+  const [screen, setScreen] = useState<Screen>(import.meta.env.DEV && new URLSearchParams(location.search).has("demo") ? "chat" : "home");
   const [bump, setBump] = useState(0);
   const { projects, of: projectOf } = useProjects(listVersion + bump);
   const { list: conversations, needsYou } = useConversations(listVersion + bump);

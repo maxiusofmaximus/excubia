@@ -1,4 +1,5 @@
 import 'package:excubia_movil/core/session.dart';
+import 'package:excubia_movil/ui/waiting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Session run(List<Map<String, dynamic>> events) => events.fold(const Session(), reduce);
@@ -155,4 +156,13 @@ void main() {
     expect(s.contextPct, isNull);
     expect((s.thread.last as ToolEntry).name, 'Resumen');
   });
+
+  test('mientras Alfred no contesta: arrancando y después pensando (como en el PC)', () {
+    expect(run([{'type': 'user', 'text': 'x'}]).started, isFalse);
+    expect(run([{'type': 'user', 'text': 'x'}, {'type': 'session', 'sessionId': 's'}]).started, isTrue);
+    expect(waitingSteps(false, 30).map((s) => s.state), [StepState.done, StepState.active, StepState.pending]);
+    expect(waitingSteps(true, 30).map((s) => s.state), [StepState.done, StepState.done, StepState.active]);
+    expect(waitingSteps(true, 120)[2].note, contains('prueba con otro modelo'));
+  });
+
 }

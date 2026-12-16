@@ -109,6 +109,7 @@ class Session {
     this.judging,
     this.copyBranch,
     this.contextPct,
+    this.started = false,
   });
 
   final Status status;
@@ -140,6 +141,9 @@ class Session {
   /// Cuánto de la memoria de la conversación ocupa ya (al terminar el último turno), en %.
   final int? contextPct;
 
+  /// El motor ya abrió la sesión de este turno (ya no está arrancando: está pensando).
+  final bool started;
+
   Session copy({
     Status? status,
     List<Entry>? thread,
@@ -160,6 +164,7 @@ class Session {
     bool clearCopy = false,
     int? contextPct,
     bool clearContext = false,
+    bool? started,
   }) =>
       Session(
         status: status ?? this.status,
@@ -176,6 +181,7 @@ class Session {
         judging: clearJudging ? null : (judging ?? this.judging),
         copyBranch: clearCopy ? null : (copyBranch ?? this.copyBranch),
         contextPct: clearContext ? null : (contextPct ?? this.contextPct),
+        started: started ?? this.started,
       );
 }
 
@@ -210,9 +216,12 @@ Session reduce(Session s, Map<String, dynamic> e) {
         ready: 0, // y lleva las respuestas guardadas
         queued: const [], // y lo que esperaba en cola
         clearJudging: true,
+        started: false,
         folder: e['folder'] is String ? e['folder'] as String : null,
         thread: [...s.thread, UserEntry(_s(e, 'text'), fromPhone: e['origin'] == 'movil')],
       );
+    case 'session':
+      return s.copy(started: true);
     case 'text':
       return s.copy(
         status: s.approvals.isEmpty ? Status.working : Status.blocked,

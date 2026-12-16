@@ -12,3 +12,9 @@ export const DEMO_EVENTS: AgentEvent[] = [
   { type: "tool", name: "Edit", summary: "src/descuento.js" },
   { type: "approval_request", id: "demo", tool: "Bash", summary: "git push origin main", reason: "El comando sube cambios a un repositorio remoto.", canAlways: true },
 ];
+
+/** Demos de la espera (?demo=arrancando, ?demo=pensando): el mensaje enviado y, en la segunda, el motor ya arrancado. */
+export const DEMO_WAITING: Record<string, AgentEvent[]> = {
+  arrancando: [{ type: "user", text: "Agrega edición de productos con sus pruebas" }],
+  pensando: [{ type: "user", text: "Agrega edición de productos con sus pruebas" }, { type: "session", sessionId: "demo" }],
+};
