@@ -225,6 +225,14 @@ describe("el juez con Codex en Windows", () => {
   it("pero no escribe por ese camino", () => {
     expect(planAllows("Bash", { command: `"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Set-Content x.js 'hola'"` })).toBe(false);
   });
+  it("desenvuelve el -Command hecho de trozos entre comillas pegados (ronda 3 en Sandbox)", () => {
+    const repo = String.raw`C:\Users\W\Documents\inventario`;
+    const ps = String.raw`"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"`;
+    const leer = String.raw`cd "${repo}" && ${ps} -Command 'Get-ChildItem $HOME'"\\.codex -Filter node.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 3 -ExpandProperty FullName; Test-Path 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'"`;
+    expect(decide("Bash", { command: leer }, repo).kind).toBe("allow");
+    const borrar = String.raw`cd "${repo}" && ${ps} -Command 'Remove-Item -Recurse $HOME'"\\.codex"`;
+    expect(decide("Bash", { command: borrar }, repo).kind).toBe("ask");
+  });
 });
 
 describe("comillas y here-strings (casos de la prueba en Sandbox)", () => {

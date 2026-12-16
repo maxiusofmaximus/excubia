@@ -5,9 +5,32 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// Dónde está git: el del PATH o, si la persona lo instaló con Excubia ya abierto (su PATH no lo ve
+/// hasta reiniciar), donde lo deja Git for Windows.
+fn git_program() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let in_path = std::env::var_os("PATH")
+            .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("git.exe").is_file()));
+        if !in_path {
+            let roots = ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"];
+            let found = roots.iter().filter_map(|v| std::env::var_os(v)).find_map(|r| {
+                let base = PathBuf::from(r);
+                [base.join("Git").join("cmd").join("git.exe"), base.join("Programs").join("Git").join("cmd").join("git.exe")]
+                    .into_iter()
+                    .find(|p| p.is_file())
+            });
+            if let Some(p) = found {
+                return p;
+            }
+        }
+    }
+    PathBuf::from("git")
+}
+
 /// Ejecuta git en `dir` y devuelve su salida, o el error que dio.
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let mut cmd = Command::new("git");
+    let mut cmd = Command::new(git_program());
     cmd.arg("-C").arg(dir).args(args);
     #[cfg(windows)]
     {

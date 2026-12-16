@@ -251,6 +251,13 @@ function targetPath(input: Record<string, unknown>): string | undefined {
 export function unwrapShell(command: string): string {
   let cmd = command.trim();
   for (let i = 0; i < 3; i++) {
+    // Codex arma el -Command con trozos entre comillas pegados al estilo bash: 'Get-ChildItem $HOME'"\\.codex …".
+    const ps = /^(?:&\s*)?"?[^"\s]*?\b(?:pwsh|powershell)(?:\.exe)?"?(?:\s+-(?:NoProfile|NoLogo|NonInteractive|ExecutionPolicy\s+\S+|InputFormat\s+\S+|OutputFormat\s+\S+))*\s+-(?:Command|c)\s+(?=["'])/i.exec(cmd);
+    const glued = ps ? shellWord(cmd.slice(ps[0].length)) : undefined;
+    if (glued && glued.parts > 1 && !glued.rest.trim()) {
+      cmd = glued.value.trim();
+      continue;
+    }
     const m =
       /^(?:&\s*)?"?[^"\s]*?\b(?:pwsh|powershell)(?:\.exe)?"?(?:\s+-(?:NoProfile|NoLogo|NonInteractive|ExecutionPolicy\s+\S+|InputFormat\s+\S+|OutputFormat\s+\S+))*\s+-(?:Command|c)\s+(["'])([\s\S]*)\1\s*$/i.exec(cmd) ??
       // -Command sin comillas: el resto de la línea es el script.
@@ -261,6 +268,25 @@ export function unwrapShell(command: string): string {
     cmd = m[2].replace(/\\"/g, '"').trim();
   }
   return cmd;
+}
+
+/** Una palabra de bash hecha de trozos entre comillas pegados ('a'"b"): su valor, cuántos trozos y lo que sobra. */
+function shellWord(s: string): { value: string; parts: number; rest: string } | undefined {
+  let value = "";
+  let parts = 0;
+  let i = 0;
+  while (i < s.length && (s[i] === "'" || s[i] === '"')) {
+    const q = s[i];
+    let j = i + 1;
+    for (; j < s.length && s[j] !== q; j++) {
+      if (q === '"' && s[j] === "\\" && /["\\$`]/.test(s[j + 1] ?? "")) value += s[++j];
+      else value += s[j];
+    }
+    if (j >= s.length) return undefined;
+    parts++;
+    i = j + 1;
+  }
+  return { value, parts, rest: s.slice(i) };
 }
 
 interface CommandPaths {

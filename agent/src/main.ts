@@ -410,9 +410,12 @@ rl.on("line", (line) => {
     sendGrants();
   } else if (msg.type === "list_models" && (ACP_SPECS[msg.engine] || msg.engine === "chatgpt")) {
     const listing = msg.engine === "chatgpt" ? (codex ??= new CodexEngine()).listModels(send) : acpEngine(msg.engine).listModels(tmpdir(), send);
-    listing.catch((err) =>
-      send({ type: "engine_error", error: { kind: "motor", titulo: `${ENGINE_NAME[msg.engine]} no responde`, queHacer: INSTALL_HELP[msg.engine], detalle: String(err) } }),
-    );
+    // Solo llena el selector de modelo: si el motor no está listo, el selector queda vacío y el error real
+    // (con qué hacer) sale cuando se le escribe; aquí tumbaría la conversación abierta por solo pasar por él.
+    listing.catch((err) => {
+      console.error(`list_models ${msg.engine}: ${String(err)}`);
+      send({ type: "models", engine: msg.engine, options: [] });
+    });
   } else if (msg.type === "engine_refresh") {
     // Nueva cuenta o clave: el motor se reinicia en cuanto esté libre (Codex lee su sesión en cada arranque).
     if (msg.engine === "chatgpt") codex?.refresh();

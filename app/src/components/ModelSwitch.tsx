@@ -46,11 +46,13 @@ export function ModelSwitch({ models }: { models?: EngineModels }) {
           className="border px-2 py-1 font-mono text-xs text-muted-foreground hover:text-foreground">
           {model === "opus" ? "Opus" : "Sonnet"}
         </button>
-      ) : engineModels ? (
+      ) : engineModels?.options.length ? (
         <select value={engineModels.options.some((o) => o.value === model) ? model : engineModels.current ?? ""} onChange={(e) => chooseModel(e.target.value)}
           title={`Modelo de ${ENGINE_LABEL[engine]}`} className="max-w-48 border bg-background px-1 py-1 font-mono text-xs text-muted-foreground">
           {engineModels.options.map((o) => <option key={o.value} value={o.value}>{o.name}</option>)}
         </select>
+      ) : engineModels ? (
+        <span className="px-1 font-mono text-xs text-muted-foreground" title="Conéctalo en Ajustes › Motores">sin conectar</span>
       ) : (
         <span className="px-1 font-mono text-xs text-muted-foreground">cargando modelos…</span>
       )}
