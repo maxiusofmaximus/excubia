@@ -22,13 +22,28 @@ fn cli(data_dir: &Path) -> PathBuf {
     dir(data_dir).join("Release").join("whisper-cli.exe")
 }
 
-/// Si el dictado está listo para usarse (programa y modelo descargados).
+/// El runtime de Visual C++ que necesita whisper.cpp (un Windows limpio no lo trae; va en el instalador).
+pub const VC_RUNTIME: [&str; 4] = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll"];
+
+/// Si el dictado está listo para usarse (programa, su runtime y modelo).
 pub fn ready(data_dir: &Path) -> bool {
-    cli(data_dir).is_file() && dir(data_dir).join(MODEL_FILE).is_file()
+    let release = dir(data_dir).join("Release");
+    cli(data_dir).is_file() && VC_RUNTIME.iter().all(|f| release.join(f).is_file()) && dir(data_dir).join(MODEL_FILE).is_file()
+}
+
+/// Copia junto a whisper el runtime de Visual C++ que trae el instalador de Excubia (`runtime`).
+fn place_runtime(data_dir: &Path, runtime: &Path) -> Result<(), String> {
+    let release = dir(data_dir).join("Release");
+    for f in VC_RUNTIME {
+        if !release.join(f).is_file() {
+            std::fs::copy(runtime.join(f), release.join(f)).map_err(|e| format!("Falta {f} en la instalación de Excubia ({e}); reinstala Excubia."))?;
+        }
+    }
+    Ok(())
 }
 
 /// Descarga el programa (0-10 %) y el modelo (10-100 %). Si algo no coincide con su hash, no queda nada a medias.
-pub fn install(data_dir: &Path, progress: impl Fn(u8)) -> Result<(), String> {
+pub fn install(data_dir: &Path, runtime: &Path, progress: impl Fn(u8)) -> Result<(), String> {
     let base = dir(data_dir);
     std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
     if !cli(data_dir).is_file() {
@@ -47,6 +62,7 @@ pub fn install(data_dir: &Path, progress: impl Fn(u8)) -> Result<(), String> {
         std::fs::rename(staging.join("Release"), base.join("Release")).map_err(|e| e.to_string())?;
         let _ = std::fs::remove_dir_all(&staging);
     }
+    place_runtime(data_dir, runtime)?;
     let model = base.join(MODEL_FILE);
     if !model.is_file() {
         let part = base.join("modelo.descarga");

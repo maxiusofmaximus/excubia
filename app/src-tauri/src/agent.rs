@@ -445,8 +445,9 @@ pub fn voice_status(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub async fn voice_install(app: AppHandle) -> Result<(), String> {
     let dir = data_dir(&app)?;
+    let runtime = app.path().resource_dir().map_err(|e| e.to_string())?.join("vcrt");
     let window = app.clone();
-    tauri::async_runtime::spawn_blocking(move || crate::voice::install(&dir, |pct| {
+    tauri::async_runtime::spawn_blocking(move || crate::voice::install(&dir, &runtime, |pct| {
         let _ = window.emit("voice_install", json!({ "percent": pct }));
     }))
     .await

@@ -39,7 +39,8 @@
       "binaries/excubia-agent"
     ],
     "resources": {
-      "resources/motor.json": "motor.json"
+      "resources/motor.json": "motor.json",
+      "resources/vcrt/": "vcrt/"
     },
     "windows": {
       "webviewInstallMode": {
