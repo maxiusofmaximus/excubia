@@ -211,6 +211,15 @@ class Conversation extends ChangeNotifier {
     unawaited(refreshList());
   }
 
+  /// Pasa a texto lo dictado (en el PC); devuelve el texto o el error para mostrar.
+  Future<(String?, String?)> transcribe(List<int> wav) async {
+    try {
+      return (await client.transcribe(wav), null);
+    } on Object catch (e) {
+      return (null, e.toString());
+    }
+  }
+
   /// Sube un adjunto al PC; devuelve el adjunto o el error para mostrar.
   Future<(Attached?, String?)> upload(String name, List<int> bytes) async {
     try {

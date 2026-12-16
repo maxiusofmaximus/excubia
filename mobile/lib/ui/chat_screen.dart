@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:record/record.dart';
 
 import '../core/attachments.dart';
 import '../core/controller.dart';
+import '../core/voice.dart';
 import '../core/session.dart';
 import 'decision_card.dart';
 import 'theme.dart';
@@ -42,6 +46,14 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _text = TextEditingController();
+
+  @override
+  void dispose() {
+    unawaited(_recSub?.cancel());
+    unawaited(_rec.dispose());
+    _text.dispose();
+    super.dispose();
+  }
   final _scroll = ScrollController();
 
   /// Mientras Alfred trabaja, las decisiones esperan plegadas en una barra hasta que la tocas.
@@ -53,6 +65,41 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _toast(String? message) {
     if (message != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Dictado: se graba aquí y se pasa a texto en el PC (whisper.cpp local, la voz no sale de casa).
+  final AudioRecorder _rec = AudioRecorder();
+  final List<int> _pcm = [];
+  StreamSubscription<List<int>>? _recSub;
+  String? _voice; // qué está pasando con el dictado, para mostrarlo encima del cuadro de escribir
+
+  Future<void> _dictate() async {
+    if (_recSub != null) return _finishDictation();
+    if (!await _rec.hasPermission()) return _toast('Excubia necesita el micrófono para dictar (Ajustes del celular › Apps › Excubia › Permisos).');
+    _pcm.clear();
+    final stream = await _rec.startStream(const RecordConfig(encoder: AudioEncoder.pcm16bits, sampleRate: dictationRate, numChannels: 1, echoCancel: true, noiseSuppress: true));
+    setState(() => _voice = 'Escuchando… toca el micrófono para terminar');
+    _recSub = stream.listen(_pcm.addAll);
+  }
+
+  Future<void> _finishDictation() async {
+    await _rec.stop();
+    await _recSub?.cancel();
+    _recSub = null;
+    if (_pcm.length < dictationRate * 2 ~/ 2) {
+      setState(() => _voice = null); // menos de medio segundo: nada que dictar
+      return;
+    }
+    setState(() => _voice = 'Pasando tu voz a texto en el PC…');
+    final (said, err) = await c.transcribe(wavFromPcm16(_pcm));
+    _pcm.clear();
+    if (!mounted) return;
+    setState(() => _voice = null);
+    if (err != null) return _toast(err);
+    if (said == null || said.isEmpty) return _toast('No entendí nada. Prueba a hablar más cerca del micrófono.');
+    final t = _text.text.trimRight();
+    _text.text = t.isEmpty ? said : '$t $said';
+    _text.selection = TextSelection.collapsed(offset: _text.text.length);
   }
 
   /// Adjuntos del mensaje que se escribe: ya subidos al PC (sus rutas allí).
@@ -565,6 +612,15 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _composer() => Padding(
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (_voice != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(children: [
+                if (_recSub != null) const Icon(Icons.fiber_manual_record, size: 12, color: Noche.blocked),
+                if (_recSub != null) const SizedBox(width: 6),
+                Expanded(child: Text(_voice!, key: const Key('dictado'), style: const TextStyle(fontSize: 13, color: Noche.muted))),
+              ]),
+            ),
           if (_attached.isNotEmpty || _uploading)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -588,6 +644,12 @@ class _ChatScreenState extends State<ChatScreen> {
                 decoration: const InputDecoration(border: InputBorder.none, hintText: 'Mensaje a Alfred', hintStyle: TextStyle(color: Color(0xAA0B1426))),
                 onSubmitted: (_) => _send(),
               ),
+            ),
+            IconButton(
+              key: const Key('dictar'),
+              tooltip: _recSub != null ? 'Terminar de dictar' : 'Dictar',
+              onPressed: _voice != null && _recSub == null ? null : _dictate,
+              icon: Icon(_recSub != null ? Icons.stop_circle_outlined : Icons.mic_none, color: _recSub != null ? Noche.blocked : Noche.onPale),
             ),
             IconButton(key: const Key('enviar'), onPressed: _send, icon: const Icon(Icons.arrow_upward, color: Noche.onPale)),
           ]),

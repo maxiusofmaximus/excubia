@@ -167,6 +167,16 @@ class ExcubiaClient {
     return answer;
   }
 
+  /// Dictado: manda la grabación (WAV) al PC, que la pasa a texto con su dictado local.
+  Future<String> transcribe(List<int> wav) async {
+    final a = await _post('/v1/transcribe', {'data': base64Encode(wav)});
+    if (a.status == 401) throw const ClientException('El PC ya no reconoce este móvil: vuelve a emparejar.');
+    if (a.status == 404) throw const ClientException('Actualiza Excubia en el PC para dictar desde el celular.');
+    if (a.status == 422) throw ClientException((jsonDecode(a.body) as Map)['message']?.toString() ?? 'El PC no pudo pasar la voz a texto.');
+    if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
+    return ((jsonDecode(a.body) as Map)['text'] as String? ?? '').trim();
+  }
+
   /// Sube un adjunto al PC (se guarda en sus adjuntos) y devuelve su ruta allí.
   Future<Attached> uploadAttachment(String name, List<int> bytes) async {
     final a = await _post('/v1/attachments', {'name': name, 'data': base64Encode(bytes)});
