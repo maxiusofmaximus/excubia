@@ -37,6 +37,12 @@ const ALWAYS_ASK: Rule[] = [
   ["irreversible", /(^|[;&|(]\s*|\n\s*)(format(\.com)?\s+[a-z]:|diskpart|bcdedit|shutdown(\.exe)?\s+[/-])|\brm\s+-[a-z]*r[a-z]*\s+(\/|~|\$HOME|C:[\\/]?)(\s|$)/i, "hace algo en el sistema que no tiene vuelta atrás"],
 ];
 
+/** Bajar de internet un programa o un comprimido (para ejecutarlo después): siempre con tarjeta, también en
+ *  la carpeta temporal. Un modelo flojo puede llenar el PC de programas de cualquier sitio. La dirección
+ *  puede ir en una variable de otra orden del mismo comando, por eso se miran las dos cosas por separado. */
+const DOWNLOAD = /\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer|bitsadmin|DownloadFile)\b|\bcertutil\b[^;&|\n]*-urlcache/i;
+const PROGRAM_FILE = /\.(exe|msi|msix|appx|zip|7z|rar|tgz|tar\.(gz|xz|bz2)|ps1|bat|cmd|vbs|dll|jar|scr)\b/i;
+
 /** Solo en «Solo lo importante»: cambian el PC o deshacen trabajo. */
 const ASK_WHEN_CAREFUL: Rule[] = [
   ["instalar", /\b(winget|choco|scoop)\s+install\b|\b(npm|pnpm)\s+(i|install|add)\s+(-g|--global)\b|\bcargo\s+install\b|\bpip\s+install\b(?![^|;&]*\s(-e|--user|-r)\b)/i, "instala programas en el sistema"],
@@ -368,6 +374,8 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
     for (const [id, pattern, reason] of ALWAYS_ASK) {
       if (pattern.test(command)) return { kind: "ask", reason: `El comando ${reason}.`, rule: `Bash:${id}` };
     }
+    if (DOWNLOAD.test(command) && PROGRAM_FILE.test(command))
+      return { kind: "ask", reason: "Alfred quiere descargar de internet un programa o un archivo comprimido (para usarlo en este PC).", rule: "Bash:programa" };
     if (mode === "libre") return { kind: "allow" };
     for (const [id, pattern, reason] of ASK_WHEN_CAREFUL) {
       if (pattern.test(command)) return { kind: "ask", reason: `El comando ${reason}.`, rule: `Bash:${id}` };

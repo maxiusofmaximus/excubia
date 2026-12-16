@@ -275,3 +275,17 @@ describe("PowerShell que solo lista", () => {
     expect(decide("PowerShell", { command: c }, "C:\\Users\\W\\Documents\\inventario", { mode: "importante", never: [] }).kind).toBe("allow");
   });
 });
+
+describe("descargar programas de internet (ronda 3: ChatGPT bajó un Node portátil sin preguntar)", () => {
+  const repo = String.raw`C:\Users\W\Documents\inventario`;
+  const bajarNode = String.raw`$dir=New-Item -ItemType Directory -Path (Join-Path $env:TEMP 'ferreNode224') -Force; $url='https://nodejs.org/dist/v22.14.0/node-v22.14.0-win-x64.zip'; Invoke-WebRequest $url -OutFile "$env:TEMP\n.zip"; Expand-Archive "$env:TEMP\n.zip" $dir`;
+  it("pide tarjeta aunque todo vaya a la carpeta temporal, también en «Sin preguntar»", () => {
+    expect(decide("Bash", { command: bajarNode }, repo)).toMatchObject({ kind: "ask", rule: "Bash:programa" });
+    expect(decide("Bash", { command: bajarNode }, repo, { mode: "libre" }).kind).toBe("ask");
+    expect(decide("Bash", { command: "curl -L -o setup.exe https://ejemplo.com/setup.exe" }, repo).kind).toBe("ask");
+  });
+  it("consultar una API o leer un script local no es descargar un programa", () => {
+    expect(decide("Bash", { command: "curl -s https://api.github.com/repos/a/b/releases/latest" }, repo).kind).toBe("allow");
+    expect(decide("Bash", { command: "Get-Content tools\\build.ps1" }, repo).kind).toBe("allow");
+  });
+});
