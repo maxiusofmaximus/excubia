@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/client.dart';
 import '../core/controller.dart';
+import 'alerts_ui.dart';
 import 'decision_card.dart';
 import 'profile_screen.dart';
 import 'theme.dart';
@@ -136,16 +137,19 @@ class HomeScreen extends StatelessWidget {
                     PopupMenuButton<String>(
                       onSelected: (v) => switch (v) {
                         'olvidar' => onUnpair(),
+                        'avisos' => showAlertsSheet(context),
                         'perfil' => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ProfileScreen(conversation: c))),
                         _ => c.reconnectNow(),
                       },
                       itemBuilder: (_) => const [
                         PopupMenuItem(value: 'perfil', child: Text('Sobre ti')),
+                        PopupMenuItem(value: 'avisos', child: Text('Avisos en este celular')),
                         PopupMenuItem(value: 'reconectar', child: Text('Reconectar')),
                         PopupMenuItem(value: 'olvidar', child: Text('Olvidar este PC')),
                       ],
                     ),
                   ]),
+                  const AlertsOffer(),
                   if (waiting.isNotEmpty || queue.isNotEmpty || c.list.any((x) => x.ready > 0)) ...[
                     _section('TE NECESITA · ${waiting.length + queue.length}'),
                     for (final x in waiting) _tile(x, needsYou: true),
