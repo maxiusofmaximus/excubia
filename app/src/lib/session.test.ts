@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { waitingText } from "@/components/Waiting";
 import { checkMissingText, initialSession, reduce, retryText, type AgentEvent } from "./session";
 
 const run = (events: AgentEvent[]) => events.reduce(reduce, initialSession);
@@ -181,5 +182,15 @@ describe("pruebas que no se pudieron ejecutar", () => {
     expect(s.status).toBe("done");
     expect(checkMissingText(check)).toContain("«node» no está instalado");
     expect(run([{ type: "user", text: "haz" }, { type: "check", command: "node --test", ok: false, output: "1 falló" }, { type: "done" }]).status).toBe("failed");
+  });
+});
+
+describe("mientras Alfred no contesta", () => {
+  it("«Preparando» solo mientras el motor arranca; si ya arrancó y tarda, sugiere otro modelo", () => {
+    expect(run([{ type: "user", text: "x" }]).started).toBe(false);
+    expect(run([{ type: "user", text: "x" }, { type: "session", sessionId: "s" }]).started).toBe(true);
+    expect(waitingText(false, 30).title).toBe("Preparando a Alfred…");
+    expect(waitingText(true, 30)).toEqual({ title: "Alfred está pensando…" });
+    expect(waitingText(true, 120).note).toContain("prueba con otro modelo");
   });
 });

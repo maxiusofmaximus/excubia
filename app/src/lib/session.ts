@@ -75,6 +75,8 @@ export interface Session {
   queued: string[];
   /** Respuestas guardadas que Alfred aún no recibió (le llegan juntas). */
   ready: number;
+  /** El motor ya abrió la sesión de este turno (ya no está arrancando: está pensando). */
+  started?: boolean;
   /** Sube cuando algo pudo cambiar la lista de proyectos (para refrescarla). */
   revision: number;
   /** Modelos que ofrece el motor (Opencode los lista al abrir sesión). */
@@ -101,7 +103,7 @@ export function reduce(s0: Session, e: AgentEvent): Session {
       return { ...s, decisions: s.decisions.filter((d) => d.id !== e.id), ready: e.descartada ? s.ready : s.ready + 1 };
     case "user":
       // Un mensaje nuevo responde a lo que faltaba: los avisos anteriores ya no bloquean.
-      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], ready: 0, queued: [], copyBrought: false, thread: [...s.thread, { kind: "user", text: e.text }] };
+      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], ready: 0, queued: [], copyBrought: false, started: false, thread: [...s.thread, { kind: "user", text: e.text }] };
     case "queued":
       return { ...s, queued: [...s.queued, e.text] };
     case "worktree":
@@ -111,7 +113,7 @@ export function reduce(s0: Session, e: AgentEvent): Session {
     case "queue_cleared":
       return { ...s, queued: [] };
     case "session":
-      return { ...s, sessionId: e.sessionId, downloadPercent: undefined };
+      return { ...s, sessionId: e.sessionId, downloadPercent: undefined, started: true };
     case "text":
       return { ...s, status: s.approvals.length ? "blocked" : "working", thread: [...s.thread, { kind: "agent", text: e.text }] };
     case "models": {
