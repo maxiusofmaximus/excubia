@@ -4,6 +4,7 @@ mod claude_auth;
 mod engine;
 mod engines;
 mod firewall;
+mod voice;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -69,6 +70,9 @@ pub fn run() {
             agent::agent_engine,
             agent::conversation_send,
             agent::attachment_save,
+            agent::voice_status,
+            agent::voice_install,
+            agent::voice_transcribe,
             agent::attachment_import,
             agent::conversations_list,
             agent::conversation_history,

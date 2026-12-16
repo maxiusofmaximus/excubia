@@ -112,6 +112,8 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/v1/state", get(app_state))
         .route("/v1/messages", post(message))
         // Un adjunto en base64 ocupa un tercio más que el archivo.
+        // Dictado desde el celular: el WAV se transcribe en el PC (no sale de casa).
+        .route("/v1/transcribe", post(transcribe).layer(axum::extract::DefaultBodyLimit::max(30 * 1024 * 1024)))
         .route("/v1/attachments", post(attachment).layer(axum::extract::DefaultBodyLimit::max(crate::attachments::MAX_BYTES / 3 * 4 + 64 * 1024)))
         .route("/v1/approvals/{id}", post(approval))
         .route("/v1/conversations", get(conversations))
@@ -406,6 +408,23 @@ async fn message(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
     match state.hub.send(m.text.trim(), m.conversation_id.as_deref(), m.folder.as_deref(), "movil") {
         Ok(id) => (StatusCode::ACCEPTED, Json(json!({ "conversationId": id }))).into_response(),
         Err(e) => hub_error(&e),
+    }
+}
+
+/// Dictado desde el celular: llega un WAV en base64 y vuelve el texto.
+async fn transcribe(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        data: String,
+    }
+    use base64::Engine;
+    let Ok(b) = serde_json::from_slice::<Body>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
+    let Ok(wav) = base64::engine::general_purpose::STANDARD.decode(b.data.trim()) else { return refuse(StatusCode::BAD_REQUEST, "invalid_data") };
+    let hub = state.hub.clone();
+    match tokio::task::spawn_blocking(move || hub.transcribe(&wav)).await {
+        Ok(Ok(text)) => Json(json!({ "text": text })).into_response(),
+        Ok(Err(e)) => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "error": "transcribe", "message": e }))).into_response(),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "transcribe_panicked"),
     }
 }
 

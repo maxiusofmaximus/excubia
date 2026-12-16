@@ -214,16 +214,34 @@ pub fn install(data_dir: &Path, engine: &str, progress: impl Fn(u8)) -> Result<P
     let base = data_dir.join("motores");
     std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
     let part = base.join(format!("{engine}.descarga"));
+    download(p.url, p.sha256, &part, progress)?;
+    let staging = base.join(format!("{engine}.nuevo"));
+    let _ = std::fs::remove_dir_all(&staging);
+    let extracted = if p.zip { unzip(&part, &staging) } else { untar(&part, &staging) };
+    let _ = std::fs::remove_file(&part);
+    extracted?;
+    if !staging.join(p.exe).exists() {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err("El paquete no trae el programa esperado.".to_owned());
+    }
+    let dest = base.join(engine);
+    let _ = std::fs::remove_dir_all(&dest);
+    std::fs::rename(&staging, &dest).map_err(|e| format!("No se pudo dejar instalado (¿está en uso?): {e}"))?;
+    Ok(dest.join(p.exe))
+}
+
+/// Descarga `url` a `dest` avisando del progreso (0-100); si el hash no es `sha256`, borra lo bajado y falla.
+pub fn download(url: &str, sha256: &str, dest: &Path, progress: impl Fn(u8)) -> Result<(), String> {
     let mut response = reqwest::blocking::Client::builder()
         .timeout(None)
         .build()
         .map_err(|e| e.to_string())?
-        .get(p.url)
+        .get(url)
         .send()
         .and_then(reqwest::blocking::Response::error_for_status)
         .map_err(|e| format!("No se pudo descargar: {e}"))?;
     let total = response.content_length().unwrap_or(0);
-    let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+    let mut file = std::fs::File::create(dest).map_err(|e| e.to_string())?;
     let mut hasher = Sha256::new();
     let (mut done, mut last) = (0u64, 255u8);
     let mut buf = vec![0u8; 256 * 1024];
@@ -245,23 +263,11 @@ pub fn install(data_dir: &Path, engine: &str, progress: impl Fn(u8)) -> Result<P
     }
     drop(file);
     let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if got != p.sha256 {
-        let _ = std::fs::remove_file(&part);
+    if got != sha256 {
+        let _ = std::fs::remove_file(dest);
         return Err("Lo descargado no coincide con lo esperado; no se instala.".to_owned());
     }
-    let staging = base.join(format!("{engine}.nuevo"));
-    let _ = std::fs::remove_dir_all(&staging);
-    let extracted = if p.zip { unzip(&part, &staging) } else { untar(&part, &staging) };
-    let _ = std::fs::remove_file(&part);
-    extracted?;
-    if !staging.join(p.exe).exists() {
-        let _ = std::fs::remove_dir_all(&staging);
-        return Err("El paquete no trae el programa esperado.".to_owned());
-    }
-    let dest = base.join(engine);
-    let _ = std::fs::remove_dir_all(&dest);
-    std::fs::rename(&staging, &dest).map_err(|e| format!("No se pudo dejar instalado (¿está en uso?): {e}"))?;
-    Ok(dest.join(p.exe))
+    Ok(())
 }
 
 /// Ruta segura dentro de `dest` (nada de `..` ni rutas absolutas en el paquete).
@@ -287,7 +293,7 @@ fn untar(file: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn unzip(file: &Path, dest: &Path) -> Result<(), String> {
+pub fn unzip(file: &Path, dest: &Path) -> Result<(), String> {
     let f = std::fs::File::open(file).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
     for i in 0..archive.len() {

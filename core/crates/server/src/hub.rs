@@ -84,7 +84,12 @@ pub struct Hub {
     /// Carpeta con una conversación por archivo (`<id>.jsonl`; la primera línea es su ficha).
     dir: Option<PathBuf>,
     seq: AtomicU64,
+    /// Dictado: voz (WAV) a texto. Lo pone la app de escritorio; sin él, el celular no puede dictar.
+    transcriber: Mutex<Option<Transcriber>>,
 }
+
+/// Convierte un WAV en texto.
+pub type Transcriber = std::sync::Arc<dyn Fn(&[u8]) -> Result<String, String> + Send + Sync>;
 
 /// Eventos que no forman parte de ninguna conversación guardada.
 fn is_noise(kind: Option<&str>) -> bool {
@@ -350,7 +355,7 @@ impl Hub {
     pub fn new() -> (Self, mpsc::UnboundedReceiver<Value>) {
         let (events, _) = broadcast::channel(1024);
         let (inbound, rx) = mpsc::unbounded_channel();
-        (Self { events, inbound, state: Mutex::default(), dir: None, seq: AtomicU64::new(0) }, rx)
+        (Self { events, inbound, state: Mutex::default(), dir: None, seq: AtomicU64::new(0), transcriber: Mutex::default() }, rx)
     }
 
     /// Como `new`, pero guarda las conversaciones en `conversaciones/` junto a `legacy` y las recupera al
@@ -1069,6 +1074,17 @@ impl Hub {
         self.publish(json!({ "type": "decision_answered", "id": id, "descartada": true, "origin": origin, "conversationId": conversation }));
         self.send_when_complete(conversation, origin);
         Ok(())
+    }
+
+    /// Quién convierte voz en texto (lo pone la app de escritorio, que tiene el dictado instalado).
+    pub fn set_transcriber(&self, t: Transcriber) {
+        *self.transcriber.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(t);
+    }
+
+    /// Transcribe un WAV con el dictado del PC (para el celular).
+    pub fn transcribe(&self, wav: &[u8]) -> Result<String, String> {
+        let t = self.transcriber.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        t.ok_or_else(|| "El dictado no está disponible en el PC.".to_owned())?(wav)
     }
 
     /// Guarda un adjunto (de cualquier dispositivo) en `adjuntos/`, junto a las conversaciones.

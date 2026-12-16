@@ -117,6 +117,9 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let (hub, mut to_agent) = Hub::with_store(data_dir.join("conversacion.jsonl"));
     let hub = Arc::new(hub);
+    // Dictado del celular: se transcribe con el de este PC (whisper.cpp local).
+    let voice_dir = data_dir.clone();
+    hub.set_transcriber(Arc::new(move |wav: &[u8]| crate::voice::transcribe(&voice_dir, wav, "es")));
     let preview_app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Ok(p) = excubia_server::preview::Preview::start().await {
@@ -430,6 +433,35 @@ pub fn conversation_send(state: State<'_, AgentState>, text: String, conversatio
         let _ = std::fs::write(path, f);
     }
     hub.send(text.trim(), conversation_id.as_deref(), folder.as_deref(), "escritorio").map_err(|e| e.to_string())
+}
+
+/// Si el dictado está instalado en este PC.
+#[tauri::command]
+pub fn voice_status(app: AppHandle) -> Result<bool, String> {
+    Ok(crate::voice::ready(&data_dir(&app)?))
+}
+
+/// Descarga el dictado (programa y modelo, ~200 MB, con hash comprobado). Avisa del progreso con «voice_install».
+#[tauri::command]
+pub async fn voice_install(app: AppHandle) -> Result<(), String> {
+    let dir = data_dir(&app)?;
+    let window = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::voice::install(&dir, |pct| {
+        let _ = window.emit("voice_install", json!({ "percent": pct }));
+    }))
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Transcribe lo dictado (WAV 16 kHz mono en base64) en este PC.
+#[tauri::command]
+pub async fn voice_transcribe(app: AppHandle, data: String, lang: Option<String>) -> Result<String, String> {
+    use base64::Engine;
+    let wav = base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|_| "El audio llegó dañado.".to_owned())?;
+    let dir = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || crate::voice::transcribe(&dir, &wav, lang.as_deref().unwrap_or("es")))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Un adjunto pegado (por ejemplo una captura): llega en base64 y se guarda en `adjuntos/`.

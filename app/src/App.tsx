@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, ArrowDown, ArrowUp, FolderOpen, MessageCircle, Paperclip, Square } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, FolderOpen, Loader2, MessageCircle, Mic, Paperclip, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Nav, type Screen } from "@/components/Nav";
 import { Thread } from "@/components/Thread";
@@ -29,6 +29,7 @@ import { MakeProject, ProjectBoard } from "@/components/ProjectBoard";
 import { DEMO_FOLDER } from "@/lib/demo";
 import { checkMissingText, retryText } from "@/lib/session";
 import { useAttachments, withAttachments } from "@/lib/attachments";
+import { useDictation } from "@/lib/voice";
 import { AttachmentChips } from "@/components/Attachments";
 
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -67,6 +68,8 @@ export default function App() {
   }, [picked]);
   const [text, setText] = useState("");
   const att = useAttachments();
+  const dictation = useDictation((said) => setText((t) => (t.trim() ? `${t.trimEnd()} ${said}` : said)));
+  const dict = dictation.state;
   // «Hoy» y las fechas del registro, en tu hora local.
   useEffect(() => void invoke("set_utc_offset", { secs: -new Date().getTimezoneOffset() * 60 }).catch(() => undefined), []);
 
@@ -314,6 +317,14 @@ export default function App() {
                     <ArrowDown className="size-3.5" /> Ir al final
                   </button>
                 )}
+              {dict.kind !== "idle" && (
+                <p role="status" className={`mb-2 flex items-center gap-2 text-sm ${dict.kind === "error" ? "text-destructive" : "text-muted-foreground"}`}>
+                  {dict.kind === "installing" && <>Descargando el dictado (solo la primera vez)… {dict.percent}%</>}
+                  {dict.kind === "recording" && <><span className="size-2 animate-pulse rounded-full bg-destructive motion-reduce:animate-none" />Escuchando… {Math.floor(dict.seconds / 60)}:{String(dict.seconds % 60).padStart(2, "0")} · pulsa el micrófono para terminar</>}
+                  {dict.kind === "transcribing" && <><Loader2 className="size-4 animate-spin motion-reduce:animate-none" />Pasando tu voz a texto…</>}
+                  {dict.kind === "error" && <>{dict.message} <button onClick={dictation.dismiss} className="underline">Cerrar</button></>}
+                </p>
+              )}
               {(att.items.length > 0 || att.error || att.dragging) && (
                 <div className="mb-2 space-y-1">
                   {att.dragging && <p className="border-2 border-dashed border-primary px-3 py-2 text-sm text-primary">Suelta aquí para adjuntar los archivos</p>}
@@ -325,6 +336,12 @@ export default function App() {
                 <button onClick={() => void att.pick()} aria-label="Adjuntar archivos" title="Adjuntar archivos (también puedes pegarlos o arrastrarlos)"
                   className="mb-1 shrink-0 text-muted-foreground hover:text-foreground">
                   <Paperclip className="size-5" />
+                </button>
+                <button onClick={() => void dictation.toggle()} disabled={dict.kind === "installing" || dict.kind === "transcribing"}
+                  aria-label={dict.kind === "recording" ? "Terminar de dictar" : "Dictar"} aria-pressed={dict.kind === "recording"}
+                  title={dict.kind === "recording" ? "Terminar de dictar" : "Dictar (tu voz se pasa a texto en este PC)"}
+                  className={`mb-1 shrink-0 disabled:opacity-50 ${dict.kind === "recording" ? "text-destructive" : "text-muted-foreground hover:text-foreground"}`}>
+                  <Mic className="size-5" />
                 </button>
                 <textarea
                   onPaste={att.onPaste}
