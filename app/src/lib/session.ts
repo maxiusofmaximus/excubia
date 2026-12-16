@@ -32,7 +32,7 @@ export type AgentEvent =
   | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number; contextPct?: number }
   | { type: "compacted" }
   | { type: "engine_error"; error: EngineError }
-  | { type: "check"; command: string; ok: boolean; output: string }
+  | { type: "check"; command: string; ok: boolean; output: string; missing?: string }
   | { type: "verdict_pending"; juez: string }
   | { type: "verdict"; juez: string; veredicto: "bien" | "revisar" | "mal"; resumen: string; error?: boolean }
   | { type: "grants"; grants: Grant[] }
@@ -57,7 +57,7 @@ export interface Session {
   lastCostUsd?: number;
   /** Cuánto de la memoria de la conversación ocupa ya (al terminar el último turno), en %. */
   contextPct?: number;
-  check?: { command: string; ok: boolean; output: string };
+  check?: { command: string; ok: boolean; output: string; missing?: string };
   grants: Grant[];
   /** Carpeta de la conversación actual (puede venir del móvil o de la última sesión). */
   folder?: string;
@@ -159,7 +159,7 @@ export function reduce(s0: Session, e: AgentEvent): Session {
     case "done":
       return {
         ...s,
-        status: s.engineError || s.check?.ok === false ? "failed" : s.problems.length ? "blocked" : "done",
+        status: s.engineError || (s.check?.ok === false && !s.check.missing) ? "failed" : s.problems.length ? "blocked" : "done",
         sessionId: e.sessionId ?? s.sessionId,
         lastCostUsd: e.costUsd,
         contextPct: e.contextPct ?? s.contextPct,
@@ -185,4 +185,9 @@ export function retryText(thread: ThreadEntry[]): string | undefined {
   }
   if (pending.length) return pending.join("\n\n");
   return [...thread].reverse().find((e) => e.kind === "user")?.text;
+}
+
+/** El aviso cuando el programa de las pruebas no está instalado: no es un fallo del trabajo. */
+export function checkMissingText(c: { command: string; missing?: string }): string {
+  return `No pude ejecutar las pruebas: «${c.missing}» no está instalado en este PC. Instálalo para que Excubia las compruebe (${c.command}).`;
 }

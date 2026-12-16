@@ -160,7 +160,7 @@ async function runPrompt(msg: Extract<Inbound, { type: "prompt" }>): Promise<voi
   let mayHaveWritten = false;
   const changed = () => !msg.general && (before !== undefined ? workSnapshot(msg.folder) !== before : mayHaveWritten);
   // El juez revisa después del turno, sin hacer esperar a la persona, si el turno cambió algo.
-  let lastCheck: { command: string; ok: boolean; output: string } | undefined;
+  let lastCheck: { command: string; ok: boolean; output: string; missing?: string } | undefined;
   let judged = false;
   const maybeJudge = () => {
     if (judged || ctl.signal.aborted || msg.judge === "no" || msg.general || lastText === undefined || !changed()) return;

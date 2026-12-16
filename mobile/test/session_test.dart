@@ -64,6 +64,16 @@ void main() {
     expect(s.status, Status.failed);
   });
 
+  test('si el programa de las pruebas no está instalado, no cuenta como fallo', () {
+    final s = run([
+      {'type': 'user', 'text': 'x'},
+      {'type': 'check', 'command': 'node --test', 'ok': false, 'output': '', 'missing': 'node'},
+      {'type': 'done'},
+    ]);
+    expect(s.status, Status.done);
+    expect(s.check?.missing, 'node');
+  });
+
   test('los eventos que no conoce no rompen nada', () {
     final s = run([{'type': 'grants', 'grants': []}, {'type': 'device_paired'}, {'type': 'ready'}]);
     expect(s.status, Status.idle);

@@ -46,7 +46,8 @@ export function detectTestCommand(folder: string): string | undefined {
   return undefined;
 }
 
-export interface CheckResult { command: string; ok: boolean; output: string }
+/** `missing`: el programa de las pruebas (node, cargo…) no está instalado; no es que fallen. */
+export interface CheckResult { command: string; ok: boolean; output: string; missing?: string }
 
 /**
  * Huella del estado de trabajo de un repo git (cambios sin commit y último commit), para saber si un turno
@@ -62,9 +63,11 @@ export function workSnapshot(folder: string): string | undefined {
   }
 }
 
-export function runCheck(folder: string, timeoutMs = 10 * 60_000): Promise<CheckResult | undefined> {
+export function runCheck(folder: string, timeoutMs = 10 * 60_000, available: (cmd: string) => boolean = onPath): Promise<CheckResult | undefined> {
   const command = detectTestCommand(folder);
   if (!command) return Promise.resolve(undefined);
+  const program = command.split(" ")[0];
+  if (!available(program)) return Promise.resolve({ command, ok: false, output: "", missing: program });
   return new Promise((resolve) => {
     exec(command, { cwd: folder, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
       const output = `${stdout}${stderr}`.slice(-4000);

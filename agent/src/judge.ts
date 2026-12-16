@@ -13,8 +13,10 @@ export function judgeEngine(worker: string | undefined): "chatgpt" | "claude" {
   return worker === "chatgpt" ? "claude" : "chatgpt";
 }
 
-export function judgePrompt(o: { request: string; reply: string; check?: { command: string; ok: boolean; output: string } }): string {
-  const check = o.check ? `Las pruebas del proyecto (${o.check.command}) ${o.check.ok ? "pasan" : "FALLAN"}:\n${o.check.output.slice(-1500)}` : "El proyecto no tiene pruebas que Excubia sepa ejecutar.";
+export function judgePrompt(o: { request: string; reply: string; check?: { command: string; ok: boolean; output: string; missing?: string } }): string {
+  const check = o.check?.missing
+    ? `Excubia no pudo ejecutar las pruebas (${o.check.command}): «${o.check.missing}» no está instalado en este PC. Comprueba si Alfred lo dijo claro y cómo las ejecutó.`
+    : o.check ? `Las pruebas del proyecto (${o.check.command}) ${o.check.ok ? "pasan" : "FALLAN"}:\n${o.check.output.slice(-1500)}` : "El proyecto no tiene pruebas que Excubia sepa ejecutar.";
   return [
     "Eres el juez de Excubia. Otro agente (Alfred) acaba de trabajar en esta carpeta. Revisa su trabajo con ojo crítico y en SOLO LECTURA: no cambies nada.",
     "Mira los cambios reales (git status y git diff si es un repositorio; si no, los archivos recientes), compáralos con lo que pidió la persona y comprueba que lo que Alfred dice es verdad.",

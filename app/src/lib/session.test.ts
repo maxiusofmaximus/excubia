@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialSession, reduce, retryText, type AgentEvent } from "./session";
+import { checkMissingText, initialSession, reduce, retryText, type AgentEvent } from "./session";
 
 const run = (events: AgentEvent[]) => events.reduce(reduce, initialSession);
 
@@ -171,5 +171,15 @@ describe("memoria de la conversación", () => {
     s = reduce(s, { type: "compacted" });
     expect(s.contextPct).toBeUndefined();
     expect(s.thread[s.thread.length - 1]).toMatchObject({ kind: "tool", name: "Resumen" });
+  });
+});
+
+describe("pruebas que no se pudieron ejecutar", () => {
+  it("sin el programa de las pruebas el turno no queda como fallido", () => {
+    const check = { command: "node --test", ok: false, output: "", missing: "node" };
+    const s = run([{ type: "user", text: "haz" }, { type: "check", ...check }, { type: "done" }]);
+    expect(s.status).toBe("done");
+    expect(checkMissingText(check)).toContain("«node» no está instalado");
+    expect(run([{ type: "user", text: "haz" }, { type: "check", command: "node --test", ok: false, output: "1 falló" }, { type: "done" }]).status).toBe("failed");
   });
 });

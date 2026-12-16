@@ -27,7 +27,7 @@ import { useConversations } from "@/lib/useConversations";
 import { Home } from "@/components/Home";
 import { MakeProject, ProjectBoard } from "@/components/ProjectBoard";
 import { DEMO_FOLDER } from "@/lib/demo";
-import { retryText } from "@/lib/session";
+import { checkMissingText, retryText } from "@/lib/session";
 
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
@@ -242,7 +242,9 @@ export default function App() {
                     <p className="text-muted-foreground">{p.porque}</p>
                   </div>
                 ))}
-                {session.check && (
+                {session.check?.missing ? (
+                  <p className="px-1 text-xs text-muted-foreground">{checkMissingText(session.check)}</p>
+                ) : session.check && (
                   // Excubia ejecuta las pruebas del proyecto cuando Alfred cambió algo. Si pasan, una línea;
                   // si fallan, la salida a la vista.
                   <details open={!session.check.ok} className={session.check.ok ? "px-1 text-xs text-muted-foreground" : "border-l-4 border-destructive bg-card px-4 py-3"}>

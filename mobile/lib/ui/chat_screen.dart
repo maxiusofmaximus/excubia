@@ -99,7 +99,10 @@ class _ChatScreenState extends State<ChatScreen> {
                       ..._nextDecision(s),
                       for (final a in s.approvals) _approval(a),
                       for (final p in s.problems) _note('A Alfred le falta algo: ${p.que}', p.porque, Noche.blocked),
-                      if (s.check != null)
+                      if (s.check?.missing != null)
+                        _note('No pude ejecutar las pruebas: «${s.check!.missing}» no está instalado en este PC',
+                            'Instálalo para que Excubia las compruebe (${s.check!.command}).', Noche.muted)
+                      else if (s.check != null)
                         _note(s.check!.ok ? '✓ Las pruebas del proyecto pasan' : 'Las pruebas del proyecto fallan', s.check!.command,
                             s.check!.ok ? Noche.done : Noche.blocked),
                       if (s.engineError != null)

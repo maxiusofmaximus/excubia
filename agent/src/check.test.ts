@@ -39,6 +39,10 @@ describe("runCheck", () => {
     expect((await runCheck(ok))?.ok).toBe(true);
     expect((await runCheck(ko))?.ok).toBe(false);
   });
+  it("si el programa de las pruebas no está instalado lo dice, sin ejecutarlo (Sandbox sin Node)", async () => {
+    const d = dir({ "app.test.js": "" });
+    expect(await runCheck(d, 1000, () => false)).toEqual({ command: "node --test", ok: false, output: "", missing: "node" });
+  });
 });
 
 describe("pruebas de Node sin package.json", () => {

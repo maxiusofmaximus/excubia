@@ -86,7 +86,7 @@ export type Outbound =
   /** El motor resumió la conversación por su cuenta para seguir con espacio. */
   | { type: "compacted" }
   | { type: "engine_error"; error: EngineError }
-  | { type: "check"; command: string; ok: boolean; output: string }
+  | { type: "check"; command: string; ok: boolean; output: string; missing?: string }
   | { type: "verdict_pending"; juez: string }
   | { type: "verdict"; juez: string; veredicto: "bien" | "revisar" | "mal"; resumen: string; error?: boolean };
 

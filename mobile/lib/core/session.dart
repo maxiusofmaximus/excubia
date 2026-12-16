@@ -81,10 +81,13 @@ class EngineError {
 }
 
 class Check {
-  const Check(this.command, this.ok, this.output);
+  const Check(this.command, this.ok, this.output, {this.missing});
   final String command;
   final bool ok;
   final String output;
+
+  /// El programa de las pruebas no está instalado en el PC: no es que fallen.
+  final String? missing;
 }
 
 class Session {
@@ -244,12 +247,12 @@ Session reduce(Session s, Map<String, dynamic> e) {
       final list = (e['grants'] as List?) ?? const [];
       return s.copy(grants: [for (final g in list) if (g is Map && g['folder'] is String) g['folder'] as String]);
     case 'check':
-      return s.copy(check: Check(_s(e, 'command'), e['ok'] == true, _s(e, 'output')));
+      return s.copy(check: Check(_s(e, 'command'), e['ok'] == true, _s(e, 'output'), missing: e['missing'] as String?));
     case 'engine_error':
       final err = (e['error'] as Map?)?.cast<String, dynamic>() ?? const {};
       return s.copy(status: Status.failed, engineError: EngineError(_s(err, 'kind'), _s(err, 'titulo'), _s(err, 'queHacer')));
     case 'done':
-      final failed = s.engineError != null || s.check?.ok == false;
+      final failed = s.engineError != null || (s.check?.ok == false && s.check?.missing == null);
       return s.copy(
         status: failed ? Status.failed : (s.problems.isNotEmpty ? Status.blocked : Status.done),
         approvals: const [],
