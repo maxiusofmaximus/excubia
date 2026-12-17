@@ -3,7 +3,8 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResult, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { decide, planAllows } from "./policy.ts";
+import { decide, integrationTool, planAllows } from "./policy.ts";
+import { mcpServersFor, integrationStates } from "./integrations.ts";
 import { classifyEngineError, retryDelay, type EngineError } from "./errors.ts";
 import { runCheck, workSnapshot } from "./check.ts";
 import { existsSync, mkdirSync } from "node:fs";
@@ -25,7 +26,7 @@ function sendText(text: string, emit: Emit): string {
   for (const t of tasks) emit({ type: "task", ...t });
   return rest || text;
 }
-import { contextPct, contextWindow, send, summarize, withProject, type Inbound, type Outbound } from "./protocol.ts";
+import { contextPct, contextWindow, send, summarize, withProject, type Inbound, type Integration, type Outbound } from "./protocol.ts";
 
 const pending = new Map<string, (allow: boolean, always: boolean) => void>();
 const store = new GrantStore(process.env.EXCUBIA_DATA_DIR ?? path.join(homedir(), ".excubia"));
@@ -79,6 +80,14 @@ Al terminar, para los procesos que arrancaste (servidores, contenedores) salvo q
 Si necesitas que la persona decida algo, escribe cada decisión en una línea aparte así: «DECISIÓN: <pregunta corta> || <opción que recomiendas> (recomendada) || <otra opción> || PORQUE: <por qué la recomiendas, en una frase>» (las opciones son opcionales; sin ellas, responde libre). Marca siempre una opción como (recomendada) cuando tengas criterio, y di por qué. Excubia las guarda hasta que conteste y se las enseña de una en una; cuando las haya contestado todas, te llegan juntas en un solo mensaje. No repitas la pregunta en el resto del texto. Pide solo lo que bloquea tu siguiente paso, la más importante primero. No preguntes lo que ya está decidido (Excubia te pasa las decisiones vigentes) ni lo que prohíbe una regla.
 
 Si Excubia te dice que este trabajo es un proyecto con tablero, lleva el tablero con líneas aparte así: «TAREA: <título corto> || <pendiente | en curso | para revisar | hecho>». Repite el mismo título exacto para cambiar su estado. Para renombrar una, añade su título anterior: «TAREA: <título nuevo> || <estado> || antes: <título anterior>». Para quitar una que ya no forma parte del plan: «TAREA: <título> || quitar». Pon «para revisar» lo que la persona debe comprobar y «hecho» solo lo terminado y comprobado. No repitas las tareas en el resto del texto.`;
+
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Cuenta a Excubia cómo quedó cada integración activa (para la pantalla Integraciones). */
+function reportIntegrations(servers: ReadonlyArray<{ name: string; status: string }> | undefined, list: Integration[] | undefined, emit: Emit) {
+  const estados = integrationStates(servers, list);
+  if (estados) emit({ type: "integrations", estados });
+}
 
 const makeTools = (emit: Emit) => createSdkMcpServer({
   name: "excubia",
@@ -225,13 +234,14 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     void runJudge(cid, msg.folder, msg.engine, msg.text, lastText, lastCheck, emit);
   };
   const canUseTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
-    if ((msg.project?.plan || msg.general) && !planAllows(toolName, input)) {
+    const reads = integrationTool(toolName, msg.integrations)?.reads === true;
+    if ((msg.project?.plan || msg.general) && !reads && !planAllows(toolName, input)) {
       const reason = msg.general ? "Conversación sin carpeta: Alfred conversa, lee y busca, pero no cambia archivos." : "Modo plan: hasta que apruebes el plan, Alfred solo lee y pregunta.";
       emit({ type: "denied", tool: toolName, summary: summarize(input), reason });
       return { behavior: "deny", message: `${reason} No lo intentes por otro camino: deja el paso en el plan (TAREA) y sigue planificando.` };
     }
-    if (!["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "TodoWrite"].includes(toolName)) mayHaveWritten = true;
-    const d = decide(toolName, input, msg.folder, { mode: msg.mode, never: store.never(root) });
+    if (!["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "TodoWrite"].includes(toolName) && !reads) mayHaveWritten = true;
+    const d = decide(toolName, input, msg.folder, { mode: msg.mode, never: store.never(root), integrations: msg.integrations });
     if (d.kind === "deny") {
       emit({ type: "denied", tool: toolName, summary: summarize(input), reason: d.reason });
       return { behavior: "deny", message: `${d.reason} No lo intentes por otro camino; dilo en tu respuesta.` };
@@ -316,7 +326,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   let ctxUsed: number | undefined;
   let ctxModel: string | undefined;
   try {
-    for await (const m of query({
+    const q = query({
       prompt: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known),
       options: {
         cwd: msg.folder,
@@ -334,11 +344,15 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
           : {}),
         // El modelo lo elige la persona en el escritorio (va en cada mensaje); si no, EXCUBIA_MODEL o el predeterminado.
         ...((msg.model ?? process.env.EXCUBIA_MODEL) ? { model: msg.model ?? process.env.EXCUBIA_MODEL } : {}),
-        mcpServers: { excubia: makeTools(emit) },
+        mcpServers: { excubia: makeTools(emit), ...mcpServersFor(msg.integrations) },
         systemPrompt: { type: "preset", preset: "claude_code", append: SYSTEM_APPEND },
       },
-    })) {
-      if (m.type === "system" && m.subtype === "init") emit({ type: "session", sessionId: m.session_id });
+    });
+    for await (const m of q) {
+      if (m.type === "system" && m.subtype === "init") {
+        emit({ type: "session", sessionId: m.session_id });
+        reportIntegrations(m.mcp_servers, msg.integrations, emit);
+      }
       else if (m.type === "system" && m.subtype === "compact_boundary") emit({ type: "compacted" });
       else if (m.type === "assistant") {
         // Lo que ocupa la conversación lo dice la última respuesta del agente principal (no la de un subagente).
@@ -354,6 +368,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
             emit({ type: "tool", name: block.name, summary: summarize(block.input as Record<string, unknown>) });
         }
       } else if (m.type === "result") {
+        // Al acabar, cómo quedó cada integración (al empezar, las remotas suelen estar «pending»).
+        if (msg.integrations?.length) reportIntegrations(await Promise.race([q.mcpServerStatus().catch(() => []), pause(3000).then(() => [])]), msg.integrations, emit);
         if (m.subtype === "success") {
           const check = changed() ? await runCheck(msg.folder) : undefined;
           if (check) emit({ type: "check", ...(lastCheck = check) });

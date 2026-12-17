@@ -1,0 +1,47 @@
+[
+  {
+    "id": "context7",
+    "nombre": "Context7",
+    "que": "Documentación al día de librerías y frameworks",
+    "detalle": "Antes de escribir código, Alfred consulta la documentación actual de la librería en vez de fiarse de lo que recuerda.",
+    "url": "https://mcp.context7.com/mcp",
+    "cabeceras": {},
+    "clave": { "necesaria": false, "cabecera": "Authorization", "formato": "Bearer {}", "pista": "ctx7sk-…", "donde": "https://context7.com/dashboard", "para": "Sin clave funciona con un límite de consultas; la clave lo sube." },
+    "lectura": true,
+    "web": "https://context7.com"
+  },
+  {
+    "id": "github",
+    "nombre": "GitHub",
+    "que": "Tus repositorios, issues y pull requests",
+    "detalle": "Alfred lee repositorios, issues, pull requests y el estado de las acciones. Solo lectura: no crea, no cambia ni borra nada en GitHub.",
+    "url": "https://api.githubcopilot.com/mcp/",
+    "cabeceras": { "X-MCP-Readonly": "true" },
+    "clave": { "necesaria": true, "cabecera": "Authorization", "formato": "Bearer {}", "pista": "github_pat_…", "donde": "https://github.com/settings/personal-access-tokens/new", "para": "Un token de acceso personal (fine-grained) con permiso de lectura en los repositorios que quieras." },
+    "lectura": true,
+    "web": "https://github.com/github/github-mcp-server"
+  },
+  {
+    "id": "supabase",
+    "nombre": "Supabase",
+    "que": "Tus proyectos de Supabase: tablas, registros y avisos",
+    "detalle": "Alfred mira el esquema, consulta datos, lee los registros y los avisos de seguridad. Solo lectura: las consultas van en modo lectura y no puede cambiar nada.",
+    "url": "https://mcp.supabase.com/mcp?read_only=true",
+    "cabeceras": {},
+    "clave": { "necesaria": true, "cabecera": "Authorization", "formato": "Bearer {}", "pista": "sbp_…", "donde": "https://supabase.com/dashboard/account/tokens", "para": "Un token de acceso personal de tu cuenta de Supabase." },
+    "lectura": true,
+    "web": "https://supabase.com/docs/guides/ai-tools/mcp"
+  },
+  {
+    "id": "huggingface",
+    "nombre": "Hugging Face",
+    "que": "Modelos, datasets y Spaces de Hugging Face",
+    "detalle": "Alfred busca y lee modelos, datasets, Spaces y su documentación. Si alguna herramienta de tu cuenta crea o cambia algo, te pregunta antes.",
+    "url": "https://huggingface.co/mcp",
+    "cabeceras": {},
+    "clave": { "necesaria": false, "cabecera": "Authorization", "formato": "Bearer {}", "pista": "hf_…", "donde": "https://huggingface.co/settings/tokens", "para": "Sin token ve lo público; con un token de lectura ve también lo tuyo." },
+    "lectura": false,
+    "libres": ["hf_whoami", "hub_repo_details", "hf_fs", "hfnlweb", "model_search", "dataset_search", "space_search", "paper_search", "hf_doc_search", "hf_doc_fetch"],
+    "web": "https://huggingface.co/settings/mcp"
+  }
+]

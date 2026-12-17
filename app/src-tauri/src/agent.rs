@@ -120,6 +120,8 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     // Dictado del celular: se transcribe con el de este PC (whisper.cpp local).
     let voice_dir = data_dir.clone();
     hub.set_transcriber(Arc::new(move |wav: &[u8]| crate::voice::transcribe(&voice_dir, wav, "es")));
+    // Claves de las integraciones: del almacén de Windows, solo al armar cada turno.
+    hub.set_secrets(Arc::new(|id: &str| crate::integration_keys::load(id)));
     let preview_app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Ok(p) = excubia_server::preview::Preview::start().await {
@@ -551,6 +553,34 @@ pub fn set_utc_offset(state: State<'_, AgentState>, secs: i64) -> Result<(), Str
 #[tauri::command]
 pub fn profile(state: State<'_, AgentState>, profile: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
     Ok(hub(&state)?.profile(profile.as_ref()))
+}
+
+/// Las integraciones (catálogo, cuáles están activas, si tienen clave y cómo fue la última conexión).
+#[tauri::command]
+pub fn integrations(state: State<'_, AgentState>) -> Result<Vec<serde_json::Value>, String> {
+    Ok(hub(&state)?.integrations())
+}
+
+/// Activar o desactivar una integración. Vale desde el siguiente mensaje.
+#[tauri::command]
+pub fn integration_set(state: State<'_, AgentState>, id: String, on: bool) -> Result<Vec<serde_json::Value>, String> {
+    let hub = hub(&state)?;
+    if !hub.set_integration(&id, on) {
+        return Err("Esa integración no está en el catálogo.".into());
+    }
+    Ok(hub.integrations())
+}
+
+/// Guardar (o borrar, sin clave) la clave de una integración. La clave no vuelve nunca a la pantalla.
+#[tauri::command]
+pub fn integration_key(state: State<'_, AgentState>, id: String, key: Option<String>) -> Result<Vec<serde_json::Value>, String> {
+    let hub = hub(&state)?;
+    if !excubia_server::integrations::exists(&id) {
+        return Err("Esa integración no está en el catálogo.".into());
+    }
+    crate::integration_keys::save(&id, key.as_deref())?;
+    hub.forget_integration_status(&id);
+    Ok(hub.integrations())
 }
 
 /// Pasar una conversación a «Sin carpeta» (para hablar; Alfred ya no cambia archivos en ella).

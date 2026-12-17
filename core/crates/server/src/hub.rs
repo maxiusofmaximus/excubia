@@ -4,7 +4,7 @@
 //! cada dispositivo abre la conversación que quiere y filtra los eventos por `conversationId`. La primera
 //! respuesta a una tarjeta es la que vale.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,7 +13,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc};
 
-use crate::worktree;
+use crate::{integrations, worktree};
 
 const HISTORY_LIMIT: usize = 1000;
 
@@ -75,6 +75,10 @@ struct State {
     utc_offset: i64,
     /// Lo que Alfred debe saber de la persona (país, ciudad, moneda, idioma, notas). Se guarda en `perfil.json`.
     profile: Value,
+    /// Integraciones activas (ids del catálogo). Se guardan en `integraciones.json`.
+    integrations: BTreeSet<String>,
+    /// Cómo fue la última conexión de cada integración, según el motor (`connected`, `failed`, …).
+    integration_status: HashMap<String, String>,
 }
 
 pub struct Hub {
@@ -86,14 +90,19 @@ pub struct Hub {
     seq: AtomicU64,
     /// Dictado: voz (WAV) a texto. Lo pone la app de escritorio; sin él, el celular no puede dictar.
     transcriber: Mutex<Option<Transcriber>>,
+    /// Claves de las integraciones (las guarda la app de escritorio en el almacén de Windows).
+    secrets: Mutex<Option<Secrets>>,
 }
+
+/// Da la clave guardada de una integración, si hay.
+pub type Secrets = std::sync::Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 /// Convierte un WAV en texto.
 pub type Transcriber = std::sync::Arc<dyn Fn(&[u8]) -> Result<String, String> + Send + Sync>;
 
 /// Eventos que no forman parte de ninguna conversación guardada.
 fn is_noise(kind: Option<&str>) -> bool {
-    matches!(kind, Some("ready") | Some("grants") | Some("device_paired") | Some("models") | Some("conversation") | Some("context") | Some("project") | Some("verdict_pending"))
+    matches!(kind, Some("ready") | Some("grants") | Some("device_paired") | Some("models") | Some("conversation") | Some("context") | Some("project") | Some("verdict_pending") | Some("integrations"))
 }
 
 fn kind(e: &Value) -> Option<&str> {
@@ -355,7 +364,7 @@ impl Hub {
     pub fn new() -> (Self, mpsc::UnboundedReceiver<Value>) {
         let (events, _) = broadcast::channel(1024);
         let (inbound, rx) = mpsc::unbounded_channel();
-        (Self { events, inbound, state: Mutex::default(), dir: None, seq: AtomicU64::new(0), transcriber: Mutex::default() }, rx)
+        (Self { events, inbound, state: Mutex::default(), dir: None, seq: AtomicU64::new(0), transcriber: Mutex::default(), secrets: Mutex::default() }, rx)
     }
 
     /// Como `new`, pero guarda las conversaciones en `conversaciones/` junto a `legacy` y las recupera al
@@ -377,6 +386,9 @@ impl Hub {
         }
         if let Some(p) = std::fs::read_to_string(hub.profile_file().unwrap_or_default()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
             hub.lock().profile = p;
+        }
+        if let Some(on) = std::fs::read_to_string(hub.integrations_file().unwrap_or_default()).ok().and_then(|t| serde_json::from_str::<BTreeSet<String>>(&t).ok()) {
+            hub.lock().integrations = on.into_iter().filter(|id| integrations::exists(id)).collect();
         }
         if let Some(map) = std::fs::read_to_string(hub.decided_file().unwrap_or_default()).ok().and_then(|t| serde_json::from_str::<HashMap<String, Vec<Value>>>(&t).ok()) {
             hub.lock().decided = map;
@@ -478,6 +490,51 @@ impl Hub {
 
     fn profile_file(&self) -> Option<PathBuf> {
         self.dir.as_ref().map(|d| d.with_file_name("perfil.json"))
+    }
+
+    fn integrations_file(&self) -> Option<PathBuf> {
+        self.dir.as_ref().map(|d| d.with_file_name("integraciones.json"))
+    }
+
+    pub fn set_secrets(&self, f: Secrets) {
+        *self.secrets.lock().unwrap_or_else(PoisonError::into_inner) = Some(f);
+    }
+
+    fn secret(&self, id: &str) -> Option<String> {
+        let f = self.secrets.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        f.and_then(|f| f(id))
+    }
+
+    /// El catálogo de integraciones con su estado (activa, con clave, última conexión). Nunca las claves.
+    pub fn integrations(&self) -> Vec<Value> {
+        let (on, status) = {
+            let s = self.lock();
+            (s.integrations.clone(), s.integration_status.clone())
+        };
+        integrations::view(&on, |id| self.secret(id).is_some(), &status)
+    }
+
+    /// Activa o desactiva una integración del catálogo y lo guarda. Vale desde el turno siguiente.
+    pub fn set_integration(&self, id: &str, on: bool) -> bool {
+        if !integrations::exists(id) {
+            return false;
+        }
+        let mut s = self.lock();
+        if on {
+            s.integrations.insert(id.to_owned());
+        } else {
+            s.integrations.remove(id);
+            s.integration_status.remove(id);
+        }
+        if let Some(path) = self.integrations_file() {
+            let _ = std::fs::write(path, serde_json::to_string(&s.integrations).unwrap_or_default());
+        }
+        true
+    }
+
+    /// Olvida cómo fue la última conexión (al cambiar la clave, el estado viejo ya no dice nada).
+    pub fn forget_integration_status(&self, id: &str) {
+        self.lock().integration_status.remove(id);
     }
 
     /// Lo que Alfred sabe de la persona. Con `profile`, lo cambia (solo textos, sin vacíos) y lo guarda.
@@ -588,6 +645,15 @@ impl Hub {
         {
             let mut s = self.lock();
             match k.as_deref() {
+                Some("integrations") => {
+                    if let Some(map) = event.get("estados").and_then(Value::as_object) {
+                        for (id, st) in map {
+                            if let Some(st) = st.as_str() {
+                                s.integration_status.insert(id.clone(), st.to_owned());
+                            }
+                        }
+                    }
+                }
                 Some("approval_request") => {
                     if let Some(id) = event.get("id").and_then(Value::as_str) {
                         s.pending.insert(id.to_owned(), cid.clone());
@@ -854,6 +920,12 @@ impl Hub {
             // Las vigentes, en cada turno: Alfred nunca trabaja con decisiones viejas. Las 40 últimas bastan.
             let recent = &decided[decided.len().saturating_sub(40)..];
             msg["decisions"] = json!(recent.iter().map(|d| json!({ "pregunta": d["pregunta"], "respuesta": d["respuesta"], "fecha": d["fecha"] })).collect::<Vec<_>>());
+        }
+        let on = self.lock().integrations.clone();
+        let connected = integrations::for_agent(&on, |id| self.secret(id));
+        if !connected.is_empty() {
+            // Las integraciones activas, con su clave: solo viajan al agente (no se guardan ni se publican).
+            msg["integrations"] = json!(connected);
         }
         if self.inbound.send(msg).is_err() {
             // Sin agente no hay turno: la conversación no se queda «trabajando» para siempre.
@@ -1630,6 +1702,32 @@ mod tests {
         drop(hub);
         let (again, _rx) = Hub::with_store(path);
         assert_eq!(again.profile(None)["pais"], "Colombia");
+    }
+
+    #[test]
+    fn active_integrations_travel_with_their_key_but_are_never_saved_or_shown() {
+        let path = temp_store("integraciones");
+        let (hub, mut rx) = Hub::with_store(path.clone());
+        hub.set_secrets(std::sync::Arc::new(|id: &str| (id == "github").then(|| "github_pat_secreto".to_owned())));
+        assert!(!hub.set_integration("inventada", true), "solo las del catálogo");
+        assert!(hub.set_integration("github", true) && hub.set_integration("supabase", true));
+        let id = hub.prompt("hola", None, Some("D:\\a"), "pc").unwrap();
+        let sent = rx.try_recv().unwrap();
+        let list = sent["integrations"].as_array().unwrap();
+        assert_eq!(list.len(), 1, "supabase sin clave no viaja: {sent}");
+        assert_eq!(list[0]["headers"]["Authorization"], "Bearer github_pat_secreto");
+        hub.publish(json!({ "type": "integrations", "conversationId": id, "estados": { "github": "failed" } }));
+        let shown = hub.integrations();
+        let gh = shown.iter().find(|i| i["id"] == "github").unwrap();
+        assert_eq!((gh["activa"].clone(), gh["estado"].clone()), (json!(true), json!("failed")));
+        reply(&hub, &id, &[json!({ "type": "done" })]);
+        let disk = std::fs::read_to_string(hub.file(&id).unwrap()).unwrap();
+        assert!(!disk.contains("github_pat_secreto") && !disk.contains("\"integrations\""), "{disk}");
+        assert!(!serde_json::to_string(&shown).unwrap().contains("github_pat_secreto"));
+        drop(hub);
+        let (again, _rx) = Hub::with_store(path);
+        let on: Vec<_> = again.integrations().into_iter().filter(|i| i["activa"] == true).map(|i| i["id"].clone()).collect();
+        assert_eq!(on, [json!("github"), json!("supabase")]);
     }
 
     #[test]

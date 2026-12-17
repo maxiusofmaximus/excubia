@@ -16,6 +16,16 @@ export interface PolicyOptions {
   never?: string[];
   /** Carpetas temporales donde se puede escribir libre (por defecto, las del sistema). */
   tempDirs?: string[];
+  /** Integraciones activas en este turno (qué herramientas solo leen). */
+  integrations?: Array<{ id: string; lectura: boolean; libres: string[] }>;
+}
+
+/** Herramienta de una integración activa («mcp__github__list_issues»): de cuál es y si solo lee. */
+export function integrationTool(toolName: string, list: PolicyOptions["integrations"] = []): { id: string; tool: string; reads: boolean } | undefined {
+  const m = /^mcp__(.+?)__(.+)$/.exec(toolName);
+  const it = m && list.find((i) => i.id === m[1]);
+  if (!m || !it) return undefined;
+  return { id: it.id, tool: m[2], reads: it.lectura || it.libres.includes(m[2]) };
 }
 
 const READ_TOOLS = new Set(["Read", "Glob", "Grep", "LS"]);
@@ -351,6 +361,9 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
   const mode = opts.mode ?? "importante";
   const tempDirs = opts.tempDirs ?? defaultTempDirs();
   if (FREE_TOOLS.has(toolName)) return { kind: "allow" };
+  // Una integración: leer pasa libre; lo que puede crear o cambiar algo en la cuenta de la persona, siempre con tarjeta.
+  const it = integrationTool(toolName, opts.integrations);
+  if (it) return it.reads ? { kind: "allow" } : { kind: "ask", reason: `Quiere usar «${it.tool}» de ${it.id}, que puede crear o cambiar algo en esa cuenta.`, rule: `tool:${toolName}` };
 
   if (READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName)) {
     const p = targetPath(input);

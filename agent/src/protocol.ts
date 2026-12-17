@@ -1,6 +1,17 @@
 // Mensajes entre el núcleo (Tauri) y este proceso: una línea JSON por mensaje, por stdin/stdout.
 import type { EngineError } from "./errors.ts";
 
+/** Una integración activa (servidor MCP oficial). Las cabeceras llevan la clave: no se guardan ni se publican. */
+export interface Integration {
+  id: string;
+  url: string;
+  headers: Record<string, string>;
+  /** El proveedor la abre en solo lectura: todas sus herramientas pasan sin tarjeta. */
+  lectura: boolean;
+  /** Si no es de solo lectura, las herramientas que solo leen (el resto pide permiso). */
+  libres: string[];
+}
+
 /** El proyecto de la carpeta: objetivo con las palabras de la persona y su tablero. */
 export interface ProjectContext {
   goal: string;
@@ -59,7 +70,7 @@ export function withProject(text: string, p?: ProjectContext, decided: DecidedCo
 }
 
 export type Inbound =
-  | { type: "prompt"; text: string; folder: string; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext; decisions?: DecidedContext[]; profile?: Record<string, string>; judge?: "auto" | "no"; general?: boolean; known?: KnownFolder[]; copy?: { root: string; branch: string }; recap?: string }
+  | { type: "prompt"; text: string; folder: string; integrations?: Integration[]; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext; decisions?: DecidedContext[]; profile?: Record<string, string>; judge?: "auto" | "no"; general?: boolean; known?: KnownFolder[]; copy?: { root: string; branch: string }; recap?: string }
   | { type: "approval"; id: string; allow: boolean; always?: boolean }
   | { type: "stop"; conversationId?: string }
   | { type: "list_grants" }
@@ -72,6 +83,7 @@ export type Inbound =
 
 export type Outbound =
   | { type: "ready" }
+  | { type: "integrations"; estados: Record<string, string> }
   | { type: "session"; sessionId: string }
   | { type: "text"; text: string }
   | { type: "tool"; name: string; summary: string }

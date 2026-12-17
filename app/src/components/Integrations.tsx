@@ -1,0 +1,146 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { Check, ExternalLink, KeyRound } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+export interface Integration {
+  id: string;
+  nombre: string;
+  que: string;
+  detalle: string;
+  lectura: boolean;
+  web: string;
+  clave?: { necesaria: boolean; pista: string; donde: string; para: string } | null;
+  activa: boolean;
+  conClave: boolean;
+  faltaClave: boolean;
+  estado?: string;
+}
+
+/** Cómo fue la última vez que Alfred la usó, en palabras de la persona (nada si todavía no se sabe). */
+export function statusText(i: Pick<Integration, "activa" | "faltaClave" | "estado">): { text: string; bad: boolean } | undefined {
+  if (!i.activa) return undefined;
+  if (i.faltaClave) return { text: "Falta tu clave: sin ella Alfred no puede usarla.", bad: true };
+  if (i.estado === "connected") return { text: "Conectada en el último mensaje.", bad: false };
+  if (i.estado === "failed") return { text: "No se pudo conectar en el último mensaje. Revisa la clave o vuelve a intentarlo más tarde.", bad: true };
+  if (i.estado === "needs-auth") return { text: "El servicio no aceptó la clave. Pon una nueva.", bad: true };
+  return undefined;
+}
+
+function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[]) => void }) {
+  const [key, setKey] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState("");
+  const run = async (cmd: string, args: Record<string, unknown>) => {
+    setError("");
+    try {
+      onChange(await invoke<Integration[]>(cmd, args));
+      return true;
+    } catch (e) {
+      setError(String(e));
+      return false;
+    }
+  };
+  const saveKey = async () => {
+    if (!(await run("integration_key", { id: i.id, key }))) return;
+    setKey("");
+    setEditing(false);
+    if (!i.activa) await run("integration_set", { id: i.id, on: true });
+  };
+  const status = statusText(i);
+  const askKey = i.clave && (editing || !i.conClave);
+
+  return (
+    <div className={cn("space-y-3 border-2 bg-card p-5", i.activa ? "border-foreground shadow-[var(--comic-shadow)]" : "border-border")}>
+      <div className="flex items-start gap-4">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-base font-bold">{i.nombre}</h3>
+            <span className="border px-1.5 text-[11px] font-semibold text-muted-foreground">{i.lectura ? "Solo lectura" : "Pregunta antes de cambiar algo"}</span>
+            {i.activa && <span className="flex items-center gap-1 text-xs font-semibold text-state-done"><Check className="size-3" /> Activa</span>}
+          </div>
+          <p className="text-sm">{i.que}</p>
+          <p className="text-sm text-muted-foreground">{i.detalle}</p>
+        </div>
+        {i.activa ? (
+          <Button variant="outline" onClick={() => void run("integration_set", { id: i.id, on: false })}>Desactivar</Button>
+        ) : i.faltaClave ? null : (
+          <Button onClick={() => void run("integration_set", { id: i.id, on: true })}>Activar</Button>
+        )}
+      </div>
+
+      {i.clave && (
+        <div className="space-y-2 border-t pt-3">
+          {askKey ? (
+            <>
+              <p className="text-xs text-muted-foreground">
+                {i.clave.necesaria ? "Necesita tu clave. " : "Clave opcional. "}
+                {i.clave.para}{" "}
+                <button className="inline-flex items-center gap-1 font-semibold text-foreground underline" onClick={() => void openUrl(i.clave!.donde)}>
+                  Dónde la consigo <ExternalLink className="size-3" />
+                </button>
+              </p>
+              <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void saveKey(); }}>
+                <input
+                  type="password"
+                  value={key}
+                  onChange={(e) => setKey(e.target.value)}
+                  placeholder={i.clave.pista}
+                  aria-label={`Clave de ${i.nombre}`}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="min-w-0 flex-1 border-2 border-foreground bg-background px-3 py-1.5 font-mono text-sm"
+                />
+                <Button type="submit" disabled={!key.trim()}>
+                  <KeyRound /> {i.activa || !i.clave.necesaria ? "Guardar" : "Guardar y activar"}
+                </Button>
+                {editing && <Button type="button" variant="ghost" onClick={() => { setEditing(false); setKey(""); }}>Cancelar</Button>}
+              </form>
+            </>
+          ) : (
+            <div className="flex items-center gap-3 text-xs">
+              <span className="flex-1 text-muted-foreground">Clave guardada en el almacén de credenciales de Windows.</span>
+              <button className="font-semibold underline" onClick={() => setEditing(true)}>Cambiar</button>
+              <button className="font-semibold underline" onClick={() => void run("integration_key", { id: i.id, key: null })}>Quitar</button>
+            </div>
+          )}
+        </div>
+      )}
+      {status && <p className={cn("text-xs", status.bad ? "text-state-blocked" : "text-muted-foreground")}>{status.text}</p>}
+      {error && <p className="border-l-4 border-destructive px-3 text-xs">{error}</p>}
+    </div>
+  );
+}
+
+// Servicios que Alfred puede consultar: catálogo revisado (servidores oficiales), la persona activa y pone su clave.
+export function Integrations() {
+  const [list, setList] = useState<Integration[]>([]);
+  const [engine, setEngine] = useState("claude");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    invoke<Integration[]>("integrations").then(setList).catch((e) => setError(String(e)));
+    invoke<string>("agent_engine", { engine: null }).then(setEngine).catch(() => undefined);
+  }, []);
+
+  return (
+    <section className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+      <div className="mx-auto max-w-3xl space-y-5">
+        <h2 className="comic-title text-lg">Integraciones</h2>
+        <p className="text-sm text-muted-foreground">
+          Servicios que Alfred puede consultar por ti. Usan el servidor oficial de cada proveedor y tu propia cuenta; tus claves se
+          guardan en el almacén de credenciales de Windows y no salen de este PC salvo hacia ese servicio. Si una herramienta puede
+          crear o cambiar algo, Alfred te pregunta antes.
+        </p>
+        {engine !== "claude" && (
+          <p className="border-l-4 border-state-blocked bg-card px-4 py-2 text-sm">
+            Por ahora las integraciones funcionan cuando Alfred usa Claude. Con el motor actual no las verá.
+          </p>
+        )}
+        {error && <p className="border-l-4 border-destructive bg-card px-4 py-2 text-sm">{error}</p>}
+        {list.map((i) => <Card key={i.id} i={i} onChange={setList} />)}
+      </div>
+    </section>
+  );
+}

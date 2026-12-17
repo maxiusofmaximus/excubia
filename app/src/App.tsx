@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { AlfredFace } from "@/components/Alfred";
 import { Folders, pickFolder } from "@/components/Folders";
 import { Mobile } from "@/components/Mobile";
+import { Integrations } from "@/components/Integrations";
 import { ModelSwitch } from "@/components/ModelSwitch";
 import { Settings } from "@/components/Settings";
 import { FileViewer } from "@/components/FileViewer";
@@ -407,6 +408,8 @@ export default function App() {
           <Settings />
         ) : screen === "phone" ? (
           <Mobile />
+        ) : screen === "integrations" ? (
+          <Integrations />
         ) : screen === "folders" ? (
           <Folders grants={session.grants} onGrant={(f) => void grant(f)} onRevoke={(f) => void revoke(f)} onAddNever={(f, p) => void addNever(f, p)} onRemoveNever={(f, p) => void removeNever(f, p)} />
         ) : (

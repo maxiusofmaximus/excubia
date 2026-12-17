@@ -4,6 +4,7 @@ mod claude_auth;
 mod engine;
 mod engines;
 mod firewall;
+mod integration_keys;
 mod mic;
 mod voice;
 
@@ -101,6 +102,9 @@ pub fn run() {
             agent::conversation_general,
             agent::preview_url,
             agent::profile,
+            agent::integrations,
+            agent::integration_set,
+            agent::integration_key,
             agent::agent_judge,
             agent::project_remove,
             agent::set_utc_offset,
