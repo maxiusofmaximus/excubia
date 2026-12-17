@@ -34,7 +34,7 @@ String _clock(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 ({String title, String when}) quotaWaitText(QuotaWait w, DateTime now) {
   final left = w.hasta.difference(now).inSeconds.clamp(0, 1 << 31);
   final h = left ~/ 3600;
-  final rest = h > 0 ? '$h h ${(left % 3600) ~/ 60} min' : _clock(left);
+  final rest = h > 0 ? '$h h ${(left % 3600) ~/ 60} min' : left < 60 ? 'menos de un minuto' : '${(left + 59) ~/ 60} min';
   final at = '${w.hasta.hour.toString().padLeft(2, '0')}:${w.hasta.minute.toString().padLeft(2, '0')}';
   return (title: '${w.porque}: Alfred espera y seguirá solo', when: 'Vuelve a intentarlo a las $at (faltan $rest).');
 }

@@ -8,7 +8,7 @@ describe("espera de cuota", () => {
     expect(t.title).toBe("El motor llegó a su límite de uso: Alfred espera y seguirá solo");
     expect(t.when).toMatch(/16:05/);
     expect(t.when).toContain("faltan 2 h 5 min");
-    expect(quotaWaitText({ porque: "x", hasta: now + 90_000, intento: 2 }, now).when).toContain("faltan 1:30");
+    expect(quotaWaitText({ porque: "x", hasta: now + 90_000, intento: 2 }, now).when).toContain("faltan 2 min");
   });
   it("un modelo lento no se presenta como atascado", () => {
     const note = waitingSteps(true, 600)[2].note ?? "";

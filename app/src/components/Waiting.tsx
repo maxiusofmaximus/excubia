@@ -85,7 +85,7 @@ export interface QuotaWait { porque: string; hasta: number; intento: number }
 export function quotaWaitText(w: QuotaWait, now = Date.now()): { title: string; when: string } {
   const left = Math.max(0, Math.round((w.hasta - now) / 1000));
   const h = Math.floor(left / 3600);
-  const rest = h ? `${h} h ${Math.floor((left % 3600) / 60)} min` : clock(left);
+  const rest = h ? `${h} h ${Math.floor((left % 3600) / 60)} min` : left < 60 ? "menos de un minuto" : `${Math.ceil(left / 60)} min`;
   const at = new Date(w.hasta).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
   return { title: `${w.porque}: Alfred espera y seguirá solo`, when: `Vuelve a intentarlo a las ${at} (faltan ${rest}).` };
 }

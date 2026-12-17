@@ -174,6 +174,8 @@ void main() {
     final t = quotaWaitText(s.waiting!, DateTime(2026, 12, 16, 14));
     expect(t.title, 'El motor llegó a su límite de uso: Alfred espera y seguirá solo');
     expect(t.when, 'Vuelve a intentarlo a las 16:05 (faltan 2 h 5 min).');
+    expect(quotaWaitText(s.waiting!, DateTime(2026, 12, 16, 16, 3, 30)).when, contains('faltan 2 min'));
+    expect(quotaWaitText(s.waiting!, DateTime(2026, 12, 16, 16, 4, 30)).when, contains('menos de un minuto'));
     s = reduce(s, {'type': 'text', 'text': 'sigo'});
     expect(s.waiting, isNull);
   });
