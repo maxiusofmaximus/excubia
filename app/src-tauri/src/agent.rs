@@ -570,6 +570,7 @@ fn google(id: &str) -> bool {
 fn with_accounts(mut list: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
     for i in &mut list {
         if let Some(id) = i["id"].as_str().filter(|id| google(id)).map(str::to_owned) {
+            i["clienteIncluido"] = serde_json::json!(crate::google_oauth::builtin().is_some());
             if let Some(c) = crate::google_oauth::account(&id) {
                 i["cuenta"] = serde_json::json!(c);
             }
@@ -578,21 +579,29 @@ fn with_accounts(mut list: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
     list
 }
 
-/// Entrar con Google para una integración (abre el navegador y espera). Sin cliente, la desconecta.
+/// Entrar con Google para una integración (abre el navegador y espera): con el cliente de Excubia o con el de la persona.
+/// `disconnect`: la desconecta.
 #[tauri::command]
-pub async fn integration_google(app: tauri::AppHandle, state: State<'_, AgentState>, id: String, client_id: Option<String>, client_secret: Option<String>) -> Result<Vec<serde_json::Value>, String> {
+pub async fn integration_google(app: tauri::AppHandle, state: State<'_, AgentState>, id: String, client_id: Option<String>, client_secret: Option<String>, disconnect: Option<bool>) -> Result<Vec<serde_json::Value>, String> {
     let hub = hub(&state)?;
     if !google(&id) {
         return Err("Esa integración no se conecta con Google.".into());
     }
     let job_id = id.clone();
-    tauri::async_runtime::spawn_blocking(move || match (client_id, client_secret) {
-        (Some(c), Some(s)) => crate::google_oauth::connect(&job_id, &c, &s, |url| {
+    let client = match (client_id, client_secret) {
+        (Some(c), Some(s)) if !c.trim().is_empty() => Some((c, s)),
+        _ => crate::google_oauth::builtin().map(|(c, s)| (c.to_owned(), s.to_owned())),
+    };
+    if disconnect != Some(true) && client.is_none() {
+        return Err("Pon el ID de cliente y el secreto de tu proyecto de Google Cloud.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || match client.filter(|_| disconnect != Some(true)) {
+        Some((c, s)) => crate::google_oauth::connect(&job_id, &c, &s, |url| {
             use tauri_plugin_opener::OpenerExt;
             let _ = app.opener().open_url(url, None::<&str>);
         })
         .map(|_| ()),
-        _ => crate::google_oauth::disconnect(&job_id),
+        None => crate::google_oauth::disconnect(&job_id),
     })
     .await
     .map_err(|e| e.to_string())??;

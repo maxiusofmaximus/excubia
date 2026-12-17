@@ -19,6 +19,15 @@ const PROFILE: &str = "https://gmail.googleapis.com/gmail/v1/users/me/profile";
 const SCOPES: &str = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify";
 const WAIT: Duration = Duration::from_secs(300);
 
+/// El cliente de Excubia, puesto al compilar (EXCUBIA_GOOGLE_CLIENT_ID / _SECRET; nunca en el repositorio). Con él, la
+/// persona solo pulsa «Entrar con Google». En una app de escritorio Google no trata ese secreto como secreto (PKCE protege).
+pub fn builtin() -> Option<(&'static str, &'static str)> {
+    match (option_env!("EXCUBIA_GOOGLE_CLIENT_ID"), option_env!("EXCUBIA_GOOGLE_CLIENT_SECRET")) {
+        (Some(id), Some(secret)) if !id.trim().is_empty() && !secret.trim().is_empty() => Some((id, secret)),
+        _ => None,
+    }
+}
+
 /// La clave de acceso de esta hora, para no pedir otra en cada turno.
 static ACCESS: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 

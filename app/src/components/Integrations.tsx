@@ -19,6 +19,8 @@ export interface Integration {
   estado?: string;
   /** La cuenta de Google conectada (integraciones que se conectan entrando con Google). */
   cuenta?: string;
+  /** Excubia trae su propio cliente de Google: basta con pulsar «Entrar con Google». */
+  clienteIncluido?: boolean;
 }
 
 /** Cómo fue la última vez que Alfred la usó, en palabras de la persona (nada si todavía no se sabe). */
@@ -43,10 +45,12 @@ function GoogleSignIn({ i, run }: { i: Integration; run: (cmd: string, args: Rec
   const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
   const [waiting, setWaiting] = useState(false);
+  const [own, setOwn] = useState(false);
+  const simple = !!i.clienteIncluido && !own;
   const connected = !!i.cuenta && !i.faltaClave;
   const connect = async () => {
     setWaiting(true);
-    const ok = await run("integration_google", { id: i.id, clientId, clientSecret: secret });
+    const ok = await run("integration_google", simple ? { id: i.id } : { id: i.id, clientId, clientSecret: secret });
     setWaiting(false);
     if (!ok) return;
     setClientId("");
@@ -57,7 +61,7 @@ function GoogleSignIn({ i, run }: { i: Integration; run: (cmd: string, args: Rec
     return (
       <div className="flex items-center gap-3 text-xs">
         <span className="flex-1 text-muted-foreground">Conectada con <b className="text-foreground">{i.cuenta}</b>. El permiso se guarda en el almacén de credenciales de Windows.</span>
-        <button className="font-semibold underline" onClick={() => void run("integration_google", { id: i.id })}>Desconectar</button>
+        <button className="font-semibold underline" onClick={() => void run("integration_google", { id: i.id, disconnect: true })}>Desconectar</button>
       </div>
     );
   const input = "min-w-0 flex-1 border-2 border-foreground bg-background px-3 py-1.5 font-mono text-sm";
@@ -65,15 +69,25 @@ function GoogleSignIn({ i, run }: { i: Integration; run: (cmd: string, args: Rec
     <>
       <p className="text-xs text-muted-foreground">
         {i.cuenta ? <>Google ya no acepta el permiso de <b>{i.cuenta}</b> (pasa a los 7 días si el proyecto está en modo de prueba): vuelve a entrar. </> : null}
-        {i.clave!.para}{" "}
-        <button className="inline-flex items-center gap-1 font-semibold text-foreground underline" onClick={() => void openUrl(i.clave!.donde)}>
-          Abrir Google Cloud <ExternalLink className="size-3" />
-        </button>
+        {simple ? (
+          <>Pulsa el botón, elige la cuenta de Gmail que quieras y da el permiso en tu navegador.{" "}
+            <button className="font-semibold text-foreground underline" onClick={() => setOwn(true)}>Usar mi propio cliente de Google</button>
+          </>
+        ) : (
+          <>
+            {i.clave!.para}{" "}
+            <button className="inline-flex items-center gap-1 font-semibold text-foreground underline" onClick={() => void openUrl(i.clave!.donde)}>
+              Abrir Google Cloud <ExternalLink className="size-3" />
+            </button>
+          </>
+        )}
       </p>
       <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void connect(); }}>
+        {!simple && <>
         <input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder={i.clave!.pista} aria-label={`ID de cliente de ${i.nombre}`} autoComplete="off" spellCheck={false} className={input} />
         <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Secreto del cliente" aria-label={`Secreto del cliente de ${i.nombre}`} autoComplete="off" spellCheck={false} className={input} />
-        <Button type="submit" disabled={waiting || !clientId.trim() || !secret.trim()}>
+        </>}
+        <Button type="submit" disabled={waiting || (!simple && (!clientId.trim() || !secret.trim()))}>
           <KeyRound /> {waiting ? "Esperando a Google…" : "Entrar con Google"}
         </Button>
       </form>
