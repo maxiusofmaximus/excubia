@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFil
 import path from "node:path";
 
 interface Grant { folder: string; grantedAt: string; rules: string[]; never?: string[] }
-interface Data { version: 1; grants: Grant[] }
+interface Data { version: 1; grants: Grant[]; /** Reglas «permitir siempre» de las conversaciones sin carpeta. */ general?: string[] }
 
 const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
 
@@ -101,5 +101,32 @@ export class GrantStore {
 
   isAllowedAlways(folder: string, rule: string): boolean {
     return this.find(folder)?.rules.includes(rule) ?? false;
+  }
+
+  /** Quita una regla «siempre» (la persona la revisa y la retira). Sin carpeta: la de las conversaciones sin carpeta. */
+  removeRule(folder: string | undefined, rule: string): void {
+    if (!folder) this.data.general = (this.data.general ?? []).filter((r) => r !== rule);
+    else {
+      const g = this.find(folder);
+      if (!g) return;
+      g.rules = g.rules.filter((r) => r !== rule);
+    }
+    this.save();
+  }
+
+  allowGeneral(rule: string): void {
+    this.data.general ??= [];
+    if (!this.data.general.includes(rule)) {
+      this.data.general.push(rule);
+      this.save();
+    }
+  }
+
+  isAllowedGeneral(rule: string): boolean {
+    return this.data.general?.includes(rule) ?? false;
+  }
+
+  generalRules(): string[] {
+    return [...(this.data.general ?? [])];
   }
 }

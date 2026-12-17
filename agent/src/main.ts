@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResult, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { decide, integrationTool, planAllows } from "./policy.ts";
+import { commandRule, connectorTool, decide, integrationTool, planAllows } from "./policy.ts";
 import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls } from "./integrations.ts";
 import { classifyEngineError, retryDelay, type EngineError } from "./errors.ts";
 import { runCheck, workSnapshot } from "./check.ts";
@@ -44,7 +44,7 @@ function settingSources(): Array<"user" | "project" | "local"> {
   return raw.split(",").filter((s): s is "user" | "project" | "local" => ["user", "project", "local"].includes(s));
 }
 
-const sendGrants = () => send({ type: "grants", grants: store.list() });
+const sendGrants = () => send({ type: "grants", grants: store.list(), general: store.generalRules() });
 /** Conversaciones trabajando ahora, cada una con su botón de parar. */
 const runs = new Map<string, AbortController>();
 const acpEngines = new Map<string, AcpEngine>();
@@ -233,12 +233,40 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     judged = true;
     void runJudge(cid, msg.folder, msg.engine, msg.text, lastText, lastCheck, emit);
   };
+  // Las reglas «siempre»: las de la carpeta o, sin carpeta, las de las conversaciones sin carpeta.
+  const allowedAlways = (rule: string) => (msg.general ? store.isAllowedGeneral(rule) : store.isAllowedAlways(root, rule));
+  const rememberAlways = (rule: string) => {
+    if (msg.general) store.allowGeneral(rule);
+    else store.allowAlways(root, rule);
+    sendGrants();
+  };
   const canUseTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
-    const reads = integrationTool(toolName, msg.integrations)?.reads === true;
+    // Consultar una integración o un conector de la cuenta (buscar un correo) no cambia nada: vale también sin carpeta.
+    const reads = integrationTool(toolName, msg.integrations)?.reads === true || connectorTool(toolName)?.reads === true;
+    const shell = toolName === "Bash" || toolName === "PowerShell";
+    const external = /^mcp__/.test(toolName) && !toolName.startsWith("mcp__excubia__");
     if ((msg.project?.plan || msg.general) && !reads && !planAllows(toolName, input)) {
+      // Sin carpeta, un comando fuera de la lista de lectura o una herramienta de una cuenta (enviar un correo) se
+      // puede permitir a mano: la lista blanca crece solo con lo que la persona aprueba. Editar archivos, no.
+      if (msg.general && !msg.project?.plan && (shell || external)) {
+        const d = decide(toolName, input, msg.folder, { mode: "importante", never: store.never(root), integrations: msg.integrations });
+        if (d.kind === "deny") {
+          emit({ type: "denied", tool: toolName, summary: summarize(input), reason: d.reason });
+          return { behavior: "deny", message: `${d.reason} No lo intentes por otro camino; dilo en tu respuesta.` };
+        }
+        const rule = d.kind === "ask" ? d.rule : shell ? commandRule(String(input.command ?? "")) : undefined;
+        if (rule && allowedAlways(rule)) return { behavior: "allow", updatedInput: input };
+        const why = d.kind === "ask" ? d.reason : "Conversación sin carpeta: este comando no está en la lista de los que solo leen. Si lo permites, Alfred lo ejecuta tal cual.";
+        const [allow, always] = await ask(emit, toolName, summarize(input, 20_000), why, rule !== undefined, lastText);
+        if (!allow) return { behavior: "deny", message: "La persona lo rechazó." };
+        if (always && rule) rememberAlways(rule);
+        return { behavior: "allow", updatedInput: input };
+      }
       const reason = msg.general ? "Conversación sin carpeta: Alfred conversa, lee y busca, pero no cambia archivos." : "Modo plan: hasta que apruebes el plan, Alfred solo lee y pregunta.";
       emit({ type: "denied", tool: toolName, summary: summarize(input), reason });
-      return { behavior: "deny", message: `${reason} No lo intentes por otro camino: deja el paso en el plan (TAREA) y sigue planificando.` };
+      // Que no concluya «no tengo shell»: los comandos sencillos de lectura sí pasan.
+      const hint = shell ? " Los comandos que solo leen sí se permiten (git status, git log, dir, Get-ChildItem, type…): úsalos de uno en uno, sin bucles ni escribir en archivos." : "";
+      return { behavior: "deny", message: msg.general ? `${reason}${hint} No lo intentes por otro camino; dilo en tu respuesta.` : `${reason}${hint} No lo intentes por otro camino: deja el paso en el plan (TAREA) y sigue planificando.` };
     }
     if (!["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "TodoWrite"].includes(toolName) && !reads) mayHaveWritten = true;
     const d = decide(toolName, input, msg.folder, { mode: msg.mode, never: store.never(root), integrations: msg.integrations });
@@ -246,14 +274,11 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
       emit({ type: "denied", tool: toolName, summary: summarize(input), reason: d.reason });
       return { behavior: "deny", message: `${d.reason} No lo intentes por otro camino; dilo en tu respuesta.` };
     }
-    if (d.kind === "allow" || (d.rule && store.isAllowedAlways(root, d.rule))) return { behavior: "allow", updatedInput: input };
+    if (d.kind === "allow" || (d.rule && allowedAlways(d.rule))) return { behavior: "allow", updatedInput: input };
     // Para pedir permiso, el comando entero: la persona tiene que poder ver qué va a ejecutar.
     const [allow, always] = await ask(emit, toolName, summarize(input, 20_000), d.reason, d.rule !== undefined, lastText);
     if (!allow) return { behavior: "deny", message: "La persona lo rechazó." };
-    if (always && d.rule) {
-      store.allowAlways(root, d.rule);
-      sendGrants();
-    }
+    if (always && d.rule) rememberAlways(d.rule);
     return { behavior: "allow", updatedInput: input };
   };
 
@@ -506,6 +531,9 @@ rl.on("line", (line) => {
     else acpEngines.get(msg.engine)?.refresh();
   } else if (msg.type === "add_never") {
     store.addNever(msg.folder, msg.pattern);
+    sendGrants();
+  } else if (msg.type === "remove_rule") {
+    store.removeRule(msg.folder, msg.rule);
     sendGrants();
   } else if (msg.type === "remove_never") {
     store.removeNever(msg.folder, msg.pattern);

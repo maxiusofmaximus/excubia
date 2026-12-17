@@ -79,7 +79,8 @@ export type Inbound =
   | { type: "list_models"; engine: "opencode" | "antigravity" | "chatgpt" }
   | { type: "engine_refresh"; engine: "opencode" | "antigravity" | "chatgpt" }
   | { type: "add_never"; folder: string; pattern: string }
-  | { type: "remove_never"; folder: string; pattern: string };
+  | { type: "remove_never"; folder: string; pattern: string }
+  | { type: "remove_rule"; folder?: string; rule: string };
 
 export type Outbound =
   | { type: "ready" }
@@ -92,7 +93,7 @@ export type Outbound =
   | { type: "decision"; id: string; pregunta: string; opciones: string[]; recomendada?: string; porque?: string }
   | { type: "task"; titulo: string; estado: "pendiente" | "en curso" | "para revisar" | "hecho" | "quitar"; antes?: string }
   | { type: "models"; engine: string; current?: string; options: Array<{ value: string; name: string }> }
-  | { type: "grants"; grants: Array<{ folder: string; grantedAt: string; rules: string[]; never: string[] }> }
+  | { type: "grants"; grants: Array<{ folder: string; grantedAt: string; rules: string[]; never: string[] }>; general: string[] }
   | { type: "problem"; que: string; porque: string; stall?: boolean }
   /** Corte pasajero (sin cuota, saturado): Alfred espera hasta `hasta` (ms) y sigue solo; Parar lo cancela. */
   | { type: "waiting_quota"; porque: string; hasta: number; intento: number; detalle?: string }
@@ -128,5 +129,17 @@ export function summarize(input: Record<string, unknown>, max = 200): string {
   const pattern = s("pattern");
   const search = pattern ? `«${pattern}»${s("path") ? ` en ${s("path")}` : ""}${s("glob") ? ` (${s("glob")})` : ""}` : undefined;
   const v = s("command") ?? search ?? s("file_path") ?? s("notebook_path") ?? s("path") ?? s("url") ?? s("query") ?? s("description") ?? s("skill") ?? "";
-  return v.slice(0, max);
+  if (v) return v.slice(0, max);
+  // Una herramienta de una cuenta (enviar un correo, crear un evento): qué va a hacer, campo a campo, para que la
+  // tarjeta diga a quién va y qué dice.
+  const fmt = (x: unknown) => (Array.isArray(x) ? x.map(String).join(", ") : x && typeof x === "object" ? JSON.stringify(x) : String(x));
+  const known = Object.keys(FIELD_LABEL).filter((k) => k in input);
+  const rest = Object.keys(input).filter((k) => !(k in FIELD_LABEL));
+  return [...known, ...rest]
+    .filter((k) => input[k] !== undefined && input[k] !== null && input[k] !== "")
+    .map((k) => `${FIELD_LABEL[k] ?? k}: ${fmt(input[k])}`)
+    .join("\n")
+    .slice(0, max);
 }
+
+const FIELD_LABEL: Record<string, string> = { to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", summary: "Título", title: "Título", start: "Empieza", end: "Termina", attendees: "Invitados", body: "Texto", text: "Texto", content: "Texto" };

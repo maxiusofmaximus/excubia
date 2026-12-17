@@ -100,9 +100,10 @@ describe("«Solo lo importante» además pregunta por cambios del PC", () => {
     },
   );
 
-  it("en «Sin preguntar», escribir fuera y herramientas desconocidas tampoco preguntan", () => {
+  it("en «Sin preguntar», escribir fuera no pregunta; un servidor desconocido, sí", () => {
     expect(decide("Bash", { command: "cp a.js C:/Users/yo/Desktop/" }, folder, free)).toEqual({ kind: "allow" });
-    expect(decide("mcp__otro__enviar_correo", {}, folder, free)).toEqual({ kind: "allow" });
+    // Lista blanca: una herramienta de un servidor que Excubia no conoce pregunta también en «Sin preguntar».
+    expect(decide("mcp__otro__enviar_correo", {}, folder, free).kind).toBe("ask");
     expect(decide("mcp__otro__enviar_correo", {}, folder, careful).kind).toBe("ask");
     expect(decide("ToolSearch", { query: "select:mcp__excubia__problema_avisar" }, folder, careful)).toEqual({ kind: "allow" });
   });

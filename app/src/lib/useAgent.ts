@@ -78,6 +78,8 @@ export function useAgent() {
   const revoke = useCallback((folder: string) => send({ type: "revoke_grant", folder }), []);
   const addNever = useCallback((folder: string, pattern: string) => send({ type: "add_never", folder, pattern }), []);
   const removeNever = useCallback((folder: string, pattern: string) => send({ type: "remove_never", folder, pattern }), []);
+  /** Retira una regla «permitir siempre» (sin carpeta: la de las conversaciones sin carpeta). */
+  const removeRule = useCallback((folder: string | undefined, rule: string) => send({ type: "remove_rule", folder, rule }), []);
 
-  return { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, clearQueue, grant, revoke, addNever, removeNever };
+  return { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, clearQueue, grant, revoke, addNever, removeNever, removeRule };
 }

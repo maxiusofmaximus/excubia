@@ -45,7 +45,7 @@ function ago(secs: number): string {
 }
 
 export default function App() {
-  const { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, clearQueue, grant, revoke, addNever, removeNever } = useAgent();
+  const { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, clearQueue, grant, revoke, addNever, removeNever, removeRule } = useAgent();
   // Se abre en el inicio: lo que te necesita y cómo van los proyectos.
   // En las demos de desarrollo (?demo=…) se abre directo la conversación.
   const [screen, setScreen] = useState<Screen>(import.meta.env.DEV && new URLSearchParams(location.search).has("demo") ? "chat" : "home");
@@ -411,7 +411,7 @@ export default function App() {
         ) : screen === "integrations" ? (
           <Integrations />
         ) : screen === "folders" ? (
-          <Folders grants={session.grants} onGrant={(f) => void grant(f)} onRevoke={(f) => void revoke(f)} onAddNever={(f, p) => void addNever(f, p)} onRemoveNever={(f, p) => void removeNever(f, p)} />
+          <Folders grants={session.grants} onGrant={(f) => void grant(f)} onRevoke={(f) => void revoke(f)} onAddNever={(f, p) => void addNever(f, p)} onRemoveNever={(f, p) => void removeNever(f, p)} generalRules={session.generalRules} onRemoveRule={(f, r) => void removeRule(f, r)} />
         ) : (
           <section className="flex flex-1 items-center justify-center">
             <p className="comic-title text-muted-foreground">Próximamente</p>

@@ -38,7 +38,7 @@ export type AgentEvent =
   | { type: "check"; command: string; ok: boolean; output: string; missing?: string }
   | { type: "verdict_pending"; juez: string }
   | { type: "verdict"; juez: string; veredicto: "bien" | "revisar" | "mal"; resumen: string; error?: boolean }
-  | { type: "grants"; grants: Grant[] }
+  | { type: "grants"; grants: Grant[]; general?: string[] }
   | { type: "denied"; tool: string; summary: string; reason: string }
   | ({ type: "models" } & EngineModels);
 
@@ -62,6 +62,8 @@ export interface Session {
   contextPct?: number;
   check?: { command: string; ok: boolean; output: string; missing?: string };
   grants: Grant[];
+  /** Reglas «permitir siempre» de las conversaciones sin carpeta. */
+  generalRules: string[];
   /** Carpeta de la conversación actual (puede venir del móvil o de la última sesión). */
   folder?: string;
   /** Descarga del motor la primera vez (0-100), mientras dura. */
@@ -88,7 +90,7 @@ export interface Session {
   models?: EngineModels;
 }
 
-export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [], grants: [], decisions: [], queued: [], ready: 0, revision: 0 };
+export const initialSession: Session = { status: "idle", thread: [], approvals: [], problems: [], grants: [], generalRules: [], decisions: [], queued: [], ready: 0, revision: 0 };
 
 
 /** Tras la espera, cualquier señal del motor (o el final) quita el aviso de espera. */
@@ -105,7 +107,7 @@ function reduceEvent(s0: Session, e: AgentEvent): Session {
   switch (e.type) {
     case "reset":
       // Se abre otra conversación (o una nueva): su historial llega detrás, evento a evento.
-      return { ...initialSession, grants: s.grants, models: s.models, revision: s.revision };
+      return { ...initialSession, grants: s.grants, generalRules: s.generalRules, models: s.models, revision: s.revision };
     case "conversation":
       return s;
     case "decision": {
@@ -155,7 +157,7 @@ function reduceEvent(s0: Session, e: AgentEvent): Session {
       return { ...s, status: p.stall ? s.status : "blocked", problems: [...s.problems, p] };
     }
     case "grants":
-      return { ...s, grants: e.grants };
+      return { ...s, grants: e.grants, generalRules: e.general ?? [] };
     case "engine_download":
       // Solo la barra: la descarga no cambia el estado (se puede escribir mientras tanto).
       return { ...s, downloadPercent: e.percent < 100 ? e.percent : undefined };

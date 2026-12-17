@@ -28,6 +28,49 @@ export function integrationTool(toolName: string, list: PolicyOptions["integrati
   return { id: it.id, tool: m[2], reads: it.lectura || it.libres.includes(m[2]) };
 }
 
+/**
+ * Conectores de la cuenta de claude.ai (Gmail, Google Calendar, Drive…), que el motor Claude carga por su cuenta.
+ * Lista blanca: solo lo que por su nombre consulta (buscar, leer, listar) pasa sin tarjeta; lo demás, siempre con ella.
+ */
+const CONNECTOR_READS = /^((search|get|list|read|suggest|query|fetch|download)(_|$)|hf_whoami$|hub_repo_details$)/;
+
+export function connectorTool(toolName: string): { service: string; tool: string; reads: boolean } | undefined {
+  const m = /^mcp__claude_ai_(.+?)__(.+)$/.exec(toolName);
+  return m ? { service: m[1].replace(/_/g, " "), tool: m[2], reads: CONNECTOR_READS.test(m[2]) } : undefined;
+}
+
+/** La tarjeta de un conector en palabras de la persona. Enviar, borrar o compartir no se permite «siempre». */
+function connectorAsk(c: { service: string; tool: string }, toolName: string): Decision {
+  const t = c.tool;
+  const gmail = /gmail/i.test(c.service);
+  let what = `usar «${t}» de ${c.service}, que puede crear o cambiar algo en tu cuenta`;
+  if (gmail && /^(send_message|reply|forward)/.test(t)) what = "enviar un correo desde tu Gmail";
+  else if (gmail && /draft/.test(t)) what = t.startsWith("delete") ? "borrar un borrador de tu Gmail" : "crear o cambiar un borrador en tu Gmail";
+  else if (gmail && /trash/.test(t)) what = t.startsWith("untrash") ? "sacar correos de la papelera de tu Gmail" : "mover correos a la papelera de tu Gmail";
+  else if (gmail && /spam/.test(t)) what = "marcar o desmarcar correos como spam en tu Gmail";
+  else if (gmail && /label/.test(t)) what = "cambiar las etiquetas de tus correos en Gmail";
+  else if (/calendar/i.test(c.service) && /event/.test(t)) what = "crear, cambiar o responder un evento de tu calendario";
+  const always = !/^(send|reply|forward|delete|trash|share|deploy|buy|create_project|pause|merge)/.test(t);
+  return { kind: "ask", reason: `Quiere ${what} (con la cuenta que tienes conectada a Claude).`, ...(always ? { rule: `tool:${toolName}` } : {}) };
+}
+
+/**
+ * Datos privados de otras aplicaciones: las conversaciones y credenciales de otros agentes (Claude Code, Codex, Gemini, Opencode),
+ * los perfiles del navegador y los datos viejos de Excubia. Leerlos pide tarjeta siempre, en cualquier modo.
+ */
+const PRIVATE_DIRS = [".claude/projects", ".claude/history.jsonl", ".claude/todos", ".claude/file-history", ".codex/sessions", ".codex/archived_sessions", ".codex/history.jsonl", ".codex/auth.json", ".gemini/tmp", ".gemini/oauth_creds.json", ".local/share/opencode", "AppData/Local/Google/Chrome/User Data", "AppData/Local/Microsoft/Edge/User Data", "AppData/Local/BraveSoftware", "AppData/Roaming/Mozilla/Firefox", "AppData/Roaming/dev.excubia.desktop"];
+
+export function privatePlace(p: string, home = os.homedir()): string | undefined {
+  const abs = path.resolve(p);
+  return PRIVATE_DIRS.map((d) => path.join(home, d)).find((d) => isInside(d, abs));
+}
+
+/** Una búsqueda dentro de los archivos (Grep) desde una carpeta que contiene datos privados también los leería. */
+function privateBelow(p: string, home = os.homedir()): string | undefined {
+  const abs = path.resolve(p);
+  return PRIVATE_DIRS.map((d) => path.join(home, d)).find((d) => isInside(abs, d));
+}
+
 const READ_TOOLS = new Set(["Read", "Glob", "Grep", "LS"]);
 const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 // ToolSearch solo carga la descripción de otra herramienta (problema_avisar llega así); usar esa ya pasa por las reglas.
@@ -106,6 +149,23 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
     if (!PLAN_COMMANDS.has(verb) || (verb === "git" && GIT_WRITES.test(ws[1] ?? ""))) return false;
   }
   return true;
+}
+
+/**
+ * Lista blanca que crece con la persona: la regla «siempre» de un comando que no está en la lista de lectura.
+ * Solo para una orden sencilla (con filtros de lectura detrás, como «| head»): «herdr agent list» → «cmd:herdr agent».
+ * Sin regla si escribe en un archivo o encadena varias órdenes: entonces se pregunta cada vez.
+ */
+export function commandRule(raw: string): string | undefined {
+  const command = unwrapShell(raw.replace(/^cd\s+("[^"]+"|\S+)\s*&&\s*/, "")).replace(HARMLESS_REDIRECT, "");
+  if (/>/.test(unquoted(command))) return undefined;
+  const parts = splitCommands(command).flatMap(psPieces).map((p) => words(p.trim())).filter((ws) => ws.length > 0);
+  const verbOf = (ws: string[]) => path.basename(ws[0]).toLowerCase().replace(/\.exe$/, "");
+  const main = parts.filter((ws) => !PLAN_COMMANDS.has(verbOf(ws)) && !["cd", "set-location", "pushd"].includes(verbOf(ws)));
+  if (main.length !== 1) return undefined;
+  const ws = main[0];
+  const sub = ws[1] && /^[a-z][\w-]*$/i.test(ws[1]) ? ` ${ws[1].toLowerCase()}` : "";
+  return `cmd:${verbOf(ws)}${sub}`;
 }
 
 /** Lo que PowerShell entiende como valor y no ejecuta nada: textos, números, variables y listas de ellos. */
@@ -364,13 +424,22 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
   // Una integración: leer pasa libre; lo que puede crear o cambiar algo en la cuenta de la persona, siempre con tarjeta.
   const it = integrationTool(toolName, opts.integrations);
   if (it) return it.reads ? { kind: "allow" } : { kind: "ask", reason: `Quiere usar «${it.tool}» de ${it.id}, que puede crear o cambiar algo en esa cuenta.`, rule: `tool:${toolName}` };
+  const conn = connectorTool(toolName);
+  if (conn) return conn.reads ? { kind: "allow" } : connectorAsk(conn, toolName);
+  // Las herramientas propias de Excubia pasan; las de cualquier otro servidor que Excubia no conoce, siempre con tarjeta.
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(toolName);
+  if (mcp?.[1] === "excubia") return { kind: "allow" };
+  if (mcp) return { kind: "ask", reason: `Quiere usar «${mcp[2]}» del servidor «${mcp[1]}», que Excubia no conoce.`, rule: `tool:${toolName}` };
 
   if (READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName)) {
-    const p = targetPath(input);
+    const p = targetPath(input) ?? (typeof input.pattern === "string" && path.isAbsolute(input.pattern) ? input.pattern : undefined);
     if (p === undefined) return { kind: "allow" };
     const abs = path.resolve(folder, p);
     const never = neverHit([abs], opts.never);
     if (never) return { kind: "deny", reason: `Regla de esta carpeta: nunca tocar ${never}.` };
+    // Glob puede llevar la ruta dentro del patrón («C:/Users/x/.claude/**/*.jsonl»).
+    const priv = [abs, ...(typeof input.pattern === "string" && path.isAbsolute(input.pattern) ? [input.pattern] : [])].map((q) => privatePlace(q)).find(Boolean) ?? (toolName === "Grep" ? privateBelow(abs) : undefined);
+    if (priv) return { kind: "ask", reason: `Quiere leer datos privados de otra aplicación (${priv}): ${p}` };
     if (SECRET.test(slash(abs)))
       return { kind: "ask", reason: `Quiere ${READ_TOOLS.has(toolName) ? "leer" : "cambiar"} un archivo con claves o credenciales: ${p}` };
     if (READ_TOOLS.has(toolName) || mode === "libre" || isInside(folder, abs) || tempDirs.some((t) => isInside(t, abs))) return { kind: "allow" };
@@ -388,6 +457,8 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
     if (never) return { kind: "deny", reason: `Regla de esta carpeta: nunca tocar ${never}.` };
     const secret = paths.all.find((p) => p !== "temp:" && SECRET.test(slash(p)));
     if (secret) return { kind: "ask", reason: `El comando usa un archivo con claves o credenciales: ${secret}` };
+    const priv = paths.all.map((q) => (q === "temp:" ? undefined : privatePlace(q))).find(Boolean);
+    if (priv) return { kind: "ask", reason: `El comando lee datos privados de otra aplicación: ${priv}` };
     for (const [id, pattern, reason] of ALWAYS_ASK) {
       if (pattern.test(command)) return { kind: "ask", reason: `El comando ${reason}.`, rule: `Bash:${id}` };
     }
