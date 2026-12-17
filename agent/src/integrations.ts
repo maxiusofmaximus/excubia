@@ -1,4 +1,4 @@
-// Las integraciones activas (servidores MCP oficiales) para el motor Claude, y cómo quedó cada una.
+// Las integraciones activas (servidores MCP oficiales) para cada motor, y cómo quedó cada una.
 import type { Integration } from "./protocol.ts";
 
 /** Los servidores MCP remotos, con sus cabeceras (la clave va aquí y en ningún otro sitio). */
@@ -11,4 +11,46 @@ export function integrationStates(servers: ReadonlyArray<{ name: string; status:
   const ids = new Set(list.map((i) => i.id));
   const out = Object.fromEntries(servers.filter((s) => ids.has(s.name)).map((s) => [s.name, s.status]));
   return Object.keys(out).length ? out : undefined;
+}
+
+/** Lo que identifica el conjunto de integraciones: si cambia, el motor tiene que abrir la sesión con los nuevos servidores. */
+export function integrationsKey(list: Integration[] = []): string {
+  return JSON.stringify(list.map((i) => [i.id, i.url, i.headers, i.lectura, i.libres]).sort());
+}
+
+/** Para los motores ACP (Opencode): la forma de McpServerHttp, con las cabeceras como lista. */
+export function acpServersFor(list: Integration[] = []): Array<{ type: "http"; name: string; url: string; headers: Array<{ name: string; value: string }> }> {
+  return list.map((i) => ({ type: "http" as const, name: i.id, url: i.url, headers: Object.entries(i.headers).map(([name, value]) => ({ name, value })) }));
+}
+
+/**
+ * Para Codex: sus servidores MCP no pasan por ninguna aprobación, así que solo recibe lo que lee. Una integración
+ * que puede cambiar algo va con sus herramientas de lectura (enabled_tools) o no va.
+ */
+export function codexConfigFor(list: Integration[] = []): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const i of list) {
+    if (!i.lectura && !i.libres.length) continue;
+    out[`mcp_servers.${i.id}`] = { url: i.url, ...(Object.keys(i.headers).length ? { http_headers: i.headers } : {}), ...(i.lectura ? {} : { enabled_tools: i.libres }) };
+  }
+  return out;
+}
+
+/**
+ * Opencode llama a las herramientas MCP desde código («execute»: `tools.context7["resolve-library-id"](…)`).
+ * Devuelve cada herramienta que usa ese código como «mcp__servidor__herramienta», o nada si usa `tools` de una
+ * forma que no se puede leer (entonces se pregunta a la persona).
+ */
+export function executeCalls(code: string): string[] | undefined {
+  const ref = /\btools\s*\.\s*([A-Za-z_$][\w$]*)\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*(["'`])([^"'`\\]+)\3\s*\])/g;
+  const calls: string[] = [];
+  let found = 0;
+  for (const m of code.matchAll(ref)) {
+    found++;
+    calls.push(`mcp__${m[1]}__${m[2] ?? m[4]}`);
+  }
+  const uses = code.match(/\btools\b/g)?.length ?? 0;
+  // Solo llamadas a herramientas: nada que pueda salir del sandbox del motor por otro camino.
+  if (/\b(require|import|process|fetch|eval|Function|globalThis|constructor|Deno|Bun)\b/.test(code)) return undefined;
+  return found && found === uses ? [...new Set(calls)] : undefined;
 }

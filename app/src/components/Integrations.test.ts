@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { statusText } from "./Integrations";
+import { engineNote, statusText } from "./Integrations";
 
 describe("estado de una integración", () => {
   it("desactivada o sin saber aún, no dice nada", () => {
@@ -10,5 +10,14 @@ describe("estado de una integración", () => {
     expect(statusText({ activa: true, faltaClave: true })).toEqual({ text: expect.stringContaining("Falta tu clave"), bad: true });
     expect(statusText({ activa: true, faltaClave: false, estado: "needs-auth" })?.text).toContain("no aceptó la clave");
     expect(statusText({ activa: true, faltaClave: false, estado: "connected" })).toEqual({ text: "Conectada en el último mensaje.", bad: false });
+  });
+});
+
+describe("según el motor", () => {
+  it("Claude y Opencode las ven todas; ChatGPT solo las que consultan; otro motor, ninguna", () => {
+    expect(engineNote("claude")).toBeUndefined();
+    expect(engineNote("opencode")).toBeUndefined();
+    expect(engineNote("chatgpt")).toContain("solo recibe las herramientas que consultan");
+    expect(engineNote("antigravity")).toContain("todavía no ve");
   });
 });

@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { contextPct, type Outbound } from "./protocol.ts";
+import { executeCalls } from "./integrations.ts";
 
 export interface AcpSpec {
   /** Nombre para la persona: «Opencode». */
@@ -92,6 +93,20 @@ export function toToolRequest(toolCall: { name?: string; kind?: string; rawInput
   return { tool: `${toolCall.name ?? "herramienta"}`, input: raw };
 }
 
+/** Un servidor MCP por http, como lo pide ACP (McpServerHttp). */
+export interface AcpMcpServer {
+  type: "http";
+  name: string;
+  url: string;
+  headers: Array<{ name: string; value: string }>;
+}
+
+/** Lo que hizo Opencode con «execute», para el historial: «context7 · resolve-library-id» o que buscó herramientas. */
+export function integrationSummary(code: string): string {
+  const calls = executeCalls(code);
+  return calls?.length ? calls.map((c) => c.replace(/^mcp__(.+?)__/, "$1 · ")).join(", ") : "busca herramientas de las integraciones";
+}
+
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 
 /** Si no se pudo recuperar la sesión del motor (se reinició), lo último hablado va delante del mensaje. */
@@ -139,6 +154,10 @@ export class AcpEngine {
   private usesSetModel = false;
   /** Si el motor sabe reabrir una sesión guardada (session/load) tras reiniciarse. */
   private canLoad = false;
+  /** Si el motor acepta servidores MCP por http (las integraciones). */
+  private mcpHttp = false;
+  /** Con qué integraciones se abrió la sesión de cada conversación: si cambian, se reabre con las nuevas. */
+  private sessionMcp = new Map<string, string>();
 
   private spec: AcpSpec;
 
@@ -167,6 +186,7 @@ export class AcpEngine {
       for (const p of this.pending.values()) p.reject(new Error(why));
       this.pending.clear();
       this.sessions.clear();
+      this.sessionMcp.clear();
       this.ready = undefined;
       this.child = undefined;
     };
@@ -178,6 +198,7 @@ export class AcpEngine {
       clientInfo: { name: "excubia", title: "Excubia", version: "3.1.0" },
     }).then((r) => {
       this.canLoad = r?.agentCapabilities?.loadSession === true;
+      this.mcpHttp = r?.agentCapabilities?.mcpCapabilities?.http === true;
     });
     return this.ready;
   }
@@ -217,29 +238,50 @@ export class AcpEngine {
   }
 
   /** Corre un mensaje en la sesión de esa carpeta y traduce lo que pasa a eventos de Excubia. */
-  async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; resume?: string; recap?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
+  async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; resume?: string; recap?: string; mcp?: { key: string; servers: AcpMcpServer[] }; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
     const { send, gate } = opts;
     clearTimeout(this.idleTimer);
     this.restartIfIdle();
     await this.start();
+    const mcpServers = this.mcpHttp ? (opts.mcp?.servers ?? []) : [];
+    const mcpKey = this.mcpHttp ? (opts.mcp?.key ?? "") : "";
     let sessionId = this.sessions.get(opts.key);
+    // Cambiaron las integraciones: la misma sesión se reabre con los servidores nuevos (o, si no sabe, una nueva).
+    let reopen: string | undefined;
+    if (sessionId && (this.sessionMcp.get(opts.key) ?? "") !== mcpKey) {
+      reopen = sessionId;
+      sessionId = undefined;
+      this.sessions.delete(opts.key);
+    }
+    if (!sessionId && reopen && this.canLoad) {
+      try {
+        await this.request("session/load", { sessionId: reopen, cwd: opts.folder, mcpServers });
+        sessionId = reopen;
+        this.sessions.set(opts.key, sessionId);
+        this.sessionMcp.set(opts.key, mcpKey);
+      } catch {
+        // No se pudo: sigue en una nueva, con lo último hablado.
+      }
+    }
     // Tras reiniciarse, reabrir la sesión que Excubia recuerda (su historial se repite sin oyente: no se muestra).
     if (!sessionId && opts.resume && this.canLoad) {
       try {
-        const s = await this.request("session/load", { sessionId: opts.resume, cwd: opts.folder, mcpServers: [] });
+        const s = await this.request("session/load", { sessionId: opts.resume, cwd: opts.folder, mcpServers });
         sessionId = opts.resume;
         this.sessions.set(opts.key, sessionId);
+        this.sessionMcp.set(opts.key, mcpKey);
         this.announceModels(s, opts.send);
       } catch {
         // No la tiene: se sigue en una nueva, con lo último hablado.
       }
     }
     const fresh = !sessionId;
-    const lost = fresh && !!opts.resume;
+    const lost = fresh && (!!opts.resume || !!reopen);
     if (!sessionId) {
-      const s = await this.request("session/new", { cwd: opts.folder, mcpServers: [] });
+      const s = await this.request("session/new", { cwd: opts.folder, mcpServers });
       sessionId = String(s.sessionId);
       this.sessions.set(opts.key, sessionId);
+      this.sessionMcp.set(opts.key, mcpKey);
       this.announceModels(s, opts.send);
     }
     if (opts.model) {
@@ -278,7 +320,7 @@ export class AcpEngine {
             shown.add(id);
             flush();
             const req = toToolRequest(merged as never);
-            const summary = String(req.input.command ?? req.input.file_path ?? req.input.path ?? u.title ?? "");
+            const summary = req.tool === "execute" ? integrationSummary(String(req.input.code ?? "")) : String(req.input.command ?? req.input.file_path ?? req.input.path ?? u.title ?? "");
             send({ type: "tool", name: req.tool, summary: summary.slice(0, 200) });
           }
           break;

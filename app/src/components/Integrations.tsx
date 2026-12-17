@@ -29,6 +29,13 @@ export function statusText(i: Pick<Integration, "activa" | "faltaClave" | "estad
   return undefined;
 }
 
+/** Lo que cambia según el motor de Alfred (nada si las ve todas igual que con Claude). */
+export function engineNote(engine: string): string | undefined {
+  if (engine === "claude" || engine === "opencode") return undefined;
+  if (engine === "chatgpt") return "Con ChatGPT, Alfred solo recibe las herramientas que consultan: lo que podría crear o cambiar algo en tu cuenta no se le da.";
+  return "Con este motor Alfred todavía no ve las integraciones. Funcionan con Claude, Opencode y ChatGPT.";
+}
+
 function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[]) => void }) {
   const [key, setKey] = useState("");
   const [editing, setEditing] = useState(false);
@@ -133,11 +140,7 @@ export function Integrations() {
           guardan en el almacén de credenciales de Windows y no salen de este PC salvo hacia ese servicio. Si una herramienta puede
           crear o cambiar algo, Alfred te pregunta antes.
         </p>
-        {engine !== "claude" && (
-          <p className="border-l-4 border-state-blocked bg-card px-4 py-2 text-sm">
-            Por ahora las integraciones funcionan cuando Alfred usa Claude. Con el motor actual no las verá.
-          </p>
-        )}
+        {engineNote(engine) && <p className="border-l-4 border-state-blocked bg-card px-4 py-2 text-sm">{engineNote(engine)}</p>}
         {error && <p className="border-l-4 border-destructive bg-card px-4 py-2 text-sm">{error}</p>}
         {list.map((i) => <Card key={i.id} i={i} onChange={setList} />)}
       </div>

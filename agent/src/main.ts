@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResult, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { decide, integrationTool, planAllows } from "./policy.ts";
-import { mcpServersFor, integrationStates } from "./integrations.ts";
+import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls } from "./integrations.ts";
 import { classifyEngineError, retryDelay, type EngineError } from "./errors.ts";
 import { runCheck, workSnapshot } from "./check.ts";
 import { existsSync, mkdirSync } from "node:fs";
@@ -274,7 +274,16 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   if (msg.engine && msg.engine !== "claude" && (ACP_SPECS[msg.engine] || msg.engine === "chatgpt")) {
     const engine = msg.engine === "chatgpt" ? (codex ??= new CodexEngine()) : acpEngine(msg.engine);
     const engineName = ENGINE_NAME[msg.engine];
-    const acpGate: Gate = async ({ tool, input }) => ((await canUseTool(tool, input)).behavior === "allow" ? "allow" : "deny");
+    const acpGate: Gate = async ({ tool, input }) => {
+      // Opencode llama a las integraciones desde código («execute»): cada herramienta que usa pasa por la política,
+      // así las de lectura van sin tarjeta y las que cambian algo piden permiso. Otro código, como cualquier paso.
+      const calls = tool === "execute" && typeof input.code === "string" ? executeCalls(input.code) : undefined;
+      if (calls?.length && calls.every((c) => integrationTool(c, msg.integrations))) {
+        for (const c of calls) if ((await canUseTool(c, { code: input.code })).behavior !== "allow") return "deny";
+        return "allow";
+      }
+      return (await canUseTool(tool, input)).behavior === "allow" ? "allow" : "deny";
+    };
     let done: Extract<Outbound, { type: "done" }> | undefined;
     try {
       await engine.prompt({
@@ -282,6 +291,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         key: msg.copy ? `${cid}:copia` : cid,
         resume: msg.sessionId,
         recap: msg.recap,
+        // Las integraciones activas: Opencode las recibe todas (pregunta antes de cada una); Codex, solo lo que lee.
+        mcp: { key: integrationsKey(msg.integrations), servers: acpServersFor(msg.integrations), config: codexConfigFor(msg.integrations) },
         text: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known),
         folder: msg.folder,
         // «sonnet»/«opus» son de Claude; el resto es un modelo que el propio motor listó.

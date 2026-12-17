@@ -21,7 +21,7 @@ export class CodexEngine {
   private nextId = 0;
   private pending = new Map<number, Pending>();
   /** Hilo de Codex por conversación de Excubia. */
-  private threads = new Map<string, { id: string; model?: string }>();
+  private threads = new Map<string, { id: string; model?: string; mcp?: string }>();
   /** Quién escucha cada hilo: varias conversaciones pueden trabajar a la vez. */
   private listeners = new Map<string, { note: (method: string, params: any) => void; request: (method: string, params: any) => Promise<unknown> }>();
   private ready?: Promise<void>;
@@ -151,26 +151,29 @@ export class CodexEngine {
     this.threads.delete(key);
   }
 
-  async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; resume?: string; recap?: string; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
+  async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; resume?: string; recap?: string; mcp?: { key: string; config: Record<string, unknown> }; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
     const { send, gate } = opts;
+    // Las integraciones (servidores MCP de solo lectura) van en la configuración del hilo.
+    const mcpKey = opts.mcp?.key ?? "";
+    const config = opts.mcp && Object.keys(opts.mcp.config).length ? { config: opts.mcp.config } : {};
     clearTimeout(this.idleTimer);
     this.restartIfIdle();
     await this.start();
     let thread = this.threads.get(opts.key);
-    const settings = { cwd: opts.folder, approvalPolicy: "untrusted", sandbox: "danger-full-access", developerInstructions: opts.preamble, ...(opts.model ? { model: opts.model } : {}) };
+    const settings = { cwd: opts.folder, approvalPolicy: "untrusted", sandbox: "danger-full-access", developerInstructions: opts.preamble, ...(opts.model ? { model: opts.model } : {}), ...config };
     // Tras reiniciarse, Codex carga el hilo guardado en disco (thread/resume).
     let lost = false;
     if (!thread && opts.resume) {
       try {
         const t = await this.request("thread/resume", { threadId: opts.resume, ...settings });
-        thread = { id: String(t.thread.id), model: opts.model };
+        thread = { id: String(t.thread.id), model: opts.model, mcp: mcpKey };
         this.threads.set(opts.key, thread);
       } catch {
         lost = true;
       }
     }
-    if (!thread || (opts.model && thread.model !== opts.model)) {
-      if (thread) lost = true; // otro modelo = hilo nuevo: que lleve lo último hablado
+    if (!thread || (opts.model && thread.model !== opts.model) || (thread.mcp ?? "") !== mcpKey) {
+      if (thread) lost = true; // otro modelo u otras integraciones = hilo nuevo: que lleve lo último hablado
       // Codex pregunta por todo lo que no sea leer de forma segura; Excubia decide con su política.
       const t = await this.request("thread/start", {
         cwd: opts.folder,
@@ -178,8 +181,9 @@ export class CodexEngine {
         sandbox: "danger-full-access",
         developerInstructions: opts.preamble,
         ...(opts.model ? { model: opts.model } : {}),
+        ...config,
       });
-      thread = { id: String(t.thread.id), model: opts.model };
+      thread = { id: String(t.thread.id), model: opts.model, mcp: mcpKey };
       this.threads.set(opts.key, thread);
     }
     send({ type: "session", sessionId: thread.id });
