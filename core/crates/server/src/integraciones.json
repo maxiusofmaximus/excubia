@@ -43,5 +43,17 @@
     "lectura": false,
     "libres": ["hf_whoami", "hub_repo_details", "hf_fs", "hfnlweb", "model_search", "dataset_search", "space_search", "paper_search", "hf_doc_search", "hf_doc_fetch"],
     "web": "https://huggingface.co/settings/mcp"
+  },
+  {
+    "id": "gmail",
+    "nombre": "Gmail",
+    "que": "Leer, buscar y redactar correos con la cuenta que elijas",
+    "detalle": "Alfred busca y lee tus correos, y prepara borradores. Enviar, responder, reenviar, borrar o cambiar etiquetas siempre te pide permiso con una tarjeta que dice a quién va y qué dice. Es el servidor oficial de Google para Gmail.",
+    "url": "https://gmailmcp.googleapis.com/mcp/v1",
+    "cabeceras": {},
+    "clave": { "necesaria": true, "tipo": "google", "cabecera": "Authorization", "formato": "Bearer {}", "pista": "…apps.googleusercontent.com", "donde": "https://console.cloud.google.com/auth/clients", "para": "El ID de cliente y el secreto de un cliente OAuth «Desktop app» de tu proyecto de Google Cloud (con la Gmail API y la Gmail MCP API activadas). Luego entras con la cuenta de Gmail que quieras." },
+    "lectura": false,
+    "libres": ["search_threads", "get_thread", "get_message", "list_labels", "list_drafts", "get_draft", "list_filters"],
+    "web": "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server"
   }
 ]

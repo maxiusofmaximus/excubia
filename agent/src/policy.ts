@@ -40,7 +40,7 @@ export function connectorTool(toolName: string): { service: string; tool: string
 }
 
 /** La tarjeta de un conector en palabras de la persona. Enviar, borrar o compartir no se permite «siempre». */
-function connectorAsk(c: { service: string; tool: string }, toolName: string): Decision {
+function connectorAsk(c: { service: string; tool: string }, toolName: string, account = "con la cuenta que tienes conectada a Claude"): Decision {
   const t = c.tool;
   const gmail = /gmail/i.test(c.service);
   let what = `usar «${t}» de ${c.service}, que puede crear o cambiar algo en tu cuenta`;
@@ -51,7 +51,7 @@ function connectorAsk(c: { service: string; tool: string }, toolName: string): D
   else if (gmail && /label/.test(t)) what = "cambiar las etiquetas de tus correos en Gmail";
   else if (/calendar/i.test(c.service) && /event/.test(t)) what = "crear, cambiar o responder un evento de tu calendario";
   const always = !/^(send|reply|forward|delete|trash|share|deploy|buy|create_project|pause|merge)/.test(t);
-  return { kind: "ask", reason: `Quiere ${what} (con la cuenta que tienes conectada a Claude).`, ...(always ? { rule: `tool:${toolName}` } : {}) };
+  return { kind: "ask", reason: `Quiere ${what} (${account}).`, ...(always ? { rule: `tool:${toolName}` } : {}) };
 }
 
 /**
@@ -423,7 +423,7 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
   if (FREE_TOOLS.has(toolName)) return { kind: "allow" };
   // Una integración: leer pasa libre; lo que puede crear o cambiar algo en la cuenta de la persona, siempre con tarjeta.
   const it = integrationTool(toolName, opts.integrations);
-  if (it) return it.reads ? { kind: "allow" } : { kind: "ask", reason: `Quiere usar «${it.tool}» de ${it.id}, que puede crear o cambiar algo en esa cuenta.`, rule: `tool:${toolName}` };
+  if (it) return it.reads ? { kind: "allow" } : connectorAsk({ service: it.id, tool: it.tool }, toolName, "con la cuenta que conectaste en Integraciones");
   const conn = connectorTool(toolName);
   if (conn) return conn.reads ? { kind: "allow" } : connectorAsk(conn, toolName);
   // Las herramientas propias de Excubia pasan; las de cualquier otro servidor que Excubia no conoce, siempre con tarjeta.

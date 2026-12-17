@@ -121,7 +121,7 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let voice_dir = data_dir.clone();
     hub.set_transcriber(Arc::new(move |wav: &[u8]| crate::voice::transcribe(&voice_dir, wav, "es")));
     // Claves de las integraciones: del almacén de Windows, solo al armar cada turno.
-    hub.set_secrets(Arc::new(|id: &str| crate::integration_keys::load(id)));
+    hub.set_secrets(Arc::new(|id: &str| if google(id) { crate::google_oauth::access_token(id) } else { crate::integration_keys::load(id) }));
     let preview_app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Ok(p) = excubia_server::preview::Preview::start().await {
@@ -558,7 +558,46 @@ pub fn profile(state: State<'_, AgentState>, profile: Option<serde_json::Value>)
 /// Las integraciones (catálogo, cuáles están activas, si tienen clave y cómo fue la última conexión).
 #[tauri::command]
 pub fn integrations(state: State<'_, AgentState>) -> Result<Vec<serde_json::Value>, String> {
-    Ok(hub(&state)?.integrations())
+    Ok(with_accounts(hub(&state)?.integrations()))
+}
+
+/// Las integraciones que se conectan entrando con Google (no con una clave pegada).
+fn google(id: &str) -> bool {
+    excubia_server::integrations::catalog().iter().any(|i| i["id"] == id && i["clave"]["tipo"] == "google")
+}
+
+/// Con qué cuenta está conectada cada integración de Google (la pantalla lo muestra; nada secreto).
+fn with_accounts(mut list: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
+    for i in &mut list {
+        if let Some(id) = i["id"].as_str().filter(|id| google(id)).map(str::to_owned) {
+            if let Some(c) = crate::google_oauth::account(&id) {
+                i["cuenta"] = serde_json::json!(c);
+            }
+        }
+    }
+    list
+}
+
+/// Entrar con Google para una integración (abre el navegador y espera). Sin cliente, la desconecta.
+#[tauri::command]
+pub async fn integration_google(app: tauri::AppHandle, state: State<'_, AgentState>, id: String, client_id: Option<String>, client_secret: Option<String>) -> Result<Vec<serde_json::Value>, String> {
+    let hub = hub(&state)?;
+    if !google(&id) {
+        return Err("Esa integración no se conecta con Google.".into());
+    }
+    let job_id = id.clone();
+    tauri::async_runtime::spawn_blocking(move || match (client_id, client_secret) {
+        (Some(c), Some(s)) => crate::google_oauth::connect(&job_id, &c, &s, |url| {
+            use tauri_plugin_opener::OpenerExt;
+            let _ = app.opener().open_url(url, None::<&str>);
+        })
+        .map(|_| ()),
+        _ => crate::google_oauth::disconnect(&job_id),
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    hub.forget_integration_status(&id);
+    Ok(with_accounts(hub.integrations()))
 }
 
 /// Activar o desactivar una integración. Vale desde el siguiente mensaje.
@@ -580,7 +619,7 @@ pub fn integration_key(state: State<'_, AgentState>, id: String, key: Option<Str
     }
     crate::integration_keys::save(&id, key.as_deref())?;
     hub.forget_integration_status(&id);
-    Ok(hub.integrations())
+    Ok(with_accounts(hub.integrations()))
 }
 
 /// Pasar una conversación a «Sin carpeta» (para hablar; Alfred ya no cambia archivos en ella).

@@ -74,3 +74,13 @@ describe("la tarjeta dice qué se va a enviar", () => {
     expect(summarize({ body: "Hola", to: ["a@b.c"], subject: "Prueba" }, 500)).toBe("Para: a@b.c\nAsunto: Prueba\nTexto: Hola");
   });
 });
+
+describe("Gmail propio (integración que se conecta entrando con Google)", () => {
+  const integrations = [{ id: "gmail", lectura: false, libres: ["search_threads", "get_message"] }];
+  it("leer pasa; enviar pide tarjeta en palabras de la persona, también sin preguntar, y nunca «siempre»", () => {
+    expect(decide("mcp__gmail__search_threads", {}, folder, { ...free, integrations })).toEqual({ kind: "allow" });
+    const send = decide("mcp__gmail__send_message", {}, folder, { ...free, integrations });
+    expect(send).toEqual({ kind: "ask", reason: "Quiere enviar un correo desde tu Gmail (con la cuenta que conectaste en Integraciones)." });
+    expect(decide("mcp__gmail__create_draft", {}, folder, { integrations })).toMatchObject({ kind: "ask", rule: "tool:mcp__gmail__create_draft" });
+  });
+});

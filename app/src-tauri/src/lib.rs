@@ -5,6 +5,7 @@ mod engine;
 mod engines;
 mod firewall;
 mod integration_keys;
+mod google_oauth;
 mod mic;
 mod voice;
 
@@ -105,6 +106,7 @@ pub fn run() {
             agent::integrations,
             agent::integration_set,
             agent::integration_key,
+            agent::integration_google,
             agent::agent_judge,
             agent::project_remove,
             agent::set_utc_offset,
