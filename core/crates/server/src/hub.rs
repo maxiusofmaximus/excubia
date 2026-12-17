@@ -102,7 +102,7 @@ pub type Transcriber = std::sync::Arc<dyn Fn(&[u8]) -> Result<String, String> + 
 
 /// Eventos que no forman parte de ninguna conversación guardada.
 fn is_noise(kind: Option<&str>) -> bool {
-    matches!(kind, Some("ready") | Some("grants") | Some("device_paired") | Some("models") | Some("conversation") | Some("context") | Some("project") | Some("verdict_pending") | Some("integrations"))
+    matches!(kind, Some("ready") | Some("grants") | Some("device_paired") | Some("models") | Some("conversation") | Some("context") | Some("project") | Some("verdict_pending") | Some("integrations") | Some("title") | Some("new_conversation"))
 }
 
 fn kind(e: &Value) -> Option<&str> {
@@ -406,7 +406,15 @@ impl Hub {
             let events: Vec<Value> = lines.filter_map(|l| serde_json::from_str(l).ok()).collect();
             let m = Meta {
                 folder: folder.to_owned(),
-                title: meta.get("title").and_then(Value::as_str).map_or_else(|| base(folder), str::to_owned),
+                // El último título que puso Alfred (evento «title»), o el de la ficha.
+                title: events
+                    .iter()
+                    .rev()
+                    .find(|e| kind(e) == Some("title"))
+                    .and_then(|e| e.get("title"))
+                    .or_else(|| meta.get("title"))
+                    .and_then(Value::as_str)
+                    .map_or_else(|| base(folder), str::to_owned),
                 created: meta.get("created").and_then(Value::as_u64).unwrap_or(0),
                 general: meta.get("general") == Some(&json!(true)),
             };
@@ -475,6 +483,49 @@ impl Hub {
             return None;
         }
         self.dir.as_ref().map(|d| d.join(format!("{id}.jsonl")))
+    }
+
+    /// Alfred puso un título que dice de qué trata la conversación («hola» → «Correo de Juan Carlos»). Se guarda
+    /// como evento al final del archivo (sin reescribirlo) y las listas lo ven al momento.
+    fn retitle(&self, id: &str, title: &str) {
+        let t = title_from(title.trim().trim_matches(|c| matches!(c, '«' | '»' | '"' | '*')).trim());
+        if t.is_empty() {
+            return;
+        }
+        let folder = {
+            let mut s = self.lock();
+            let Some(m) = s.conversations.get_mut(id) else { return };
+            if m.title == t {
+                return;
+            }
+            m.title.clone_from(&t);
+            m.folder.clone()
+        };
+        self.save(id, &json!({ "type": "title", "title": t }));
+        let _ = self.events.send(json!({ "type": "conversation", "id": id, "folder": folder, "title": t }));
+    }
+
+    /// Alfred propuso llevar otro tema a su propia conversación y la persona aceptó: se abre en la misma carpeta,
+    /// con lo que hay que saber como primer mensaje de Alfred. Al escribir ahí, el motor lo recibe como resumen.
+    fn open_from(&self, from: &str, title: &str, intro: &str) -> Option<String> {
+        if title.is_empty() {
+            return None;
+        }
+        let (folder, general, origin) = {
+            let s = self.lock();
+            let m = s.conversations.get(from)?;
+            (m.folder.clone(), m.general, m.title.clone())
+        };
+        let id = self.new_id();
+        let meta = Meta { folder: folder.clone(), title: title_from(title), created: now(), general };
+        let path = self.file(&id)?;
+        let first = json!({ "type": "conversation", "id": id, "folder": folder, "title": meta.title, "created": meta.created, "general": general, "from": from });
+        let note = format!("Abrí esta conversación desde «{origin}» para este tema.{}", if intro.is_empty() { String::new() } else { format!("\n\n{intro}") });
+        let said = json!({ "type": "text", "text": note, "conversationId": id });
+        std::fs::write(path, format!("{first}\n{said}\n")).ok()?;
+        self.lock().conversations.insert(id.clone(), meta.clone());
+        let _ = self.events.send(json!({ "type": "conversation", "id": id, "folder": folder, "title": meta.title }));
+        Some(id)
     }
 
     fn save(&self, id: &str, event: &Value) {
@@ -629,6 +680,19 @@ impl Hub {
     pub fn publish(&self, mut event: Value) {
         let k = kind(&event).map(str::to_owned);
         let cid = event.get("conversationId").and_then(Value::as_str).map(str::to_owned);
+        match (k.as_deref(), &cid) {
+            (Some("title"), Some(c)) => {
+                let t = event.get("title").and_then(Value::as_str).unwrap_or_default().to_owned();
+                self.retitle(c, &t);
+            }
+            (Some("new_conversation"), Some(c)) => {
+                let text = |f: &str| event.get(f).and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+                if let Some(id) = self.open_from(c, &text("titulo"), &text("mensaje")) {
+                    event["id"] = json!(id);
+                }
+            }
+            _ => {}
+        }
         if let (Some("done"), Some(c)) = (k.as_deref(), &cid) {
             // Cuándo acabó y lo que costó este turno (el motor solo da el acumulado de la sesión).
             event["at"] = json!(now());
@@ -858,11 +922,14 @@ impl Hub {
         let past = self.history(&id).unwrap_or_default();
         let moved = moved_since_session(&past, &self.engine());
         // Lo que recibe Alfred: con un resumen de lo hablado si su sesión quedó en otra carpeta.
+        // Abierta desde otra conversación y todavía sin sesión: el motor recibe lo que Alfred dejó escrito al abrirla.
+        let carried = !past.iter().any(|e| e.get("sessionId").is_some()) && past.iter().any(|e| kind(e) == Some("text"));
         let mut for_alfred = text.to_owned();
-        if moved {
+        if moved || carried {
             let before = recap(&past); // el mensaje de ahora aún no está en el historial
             if !before.is_empty() {
-                for_alfred = format!("(Seguimos esta conversación en otra carpeta de trabajo; esto es lo último que hablamos.)\n\n{before}\n\n---\n\n{text}");
+                let why = if moved { "Seguimos esta conversación en otra carpeta de trabajo; esto es lo último que hablamos." } else { "Esta conversación se abrió desde otra para este tema; esto es lo que dejaste escrito al abrirla." };
+                for_alfred = format!("({why})\n\n{before}\n\n---\n\n{text}");
             }
         }
         let (session_id, model, mode, engine, project, decided, profile) = {
@@ -897,6 +964,15 @@ impl Hub {
             msg["engine"] = json!(e);
         }
         msg["judge"] = json!(self.judge());
+        // Para que Alfred sepa si el título dice de qué trata (y lo cambie con una línea TÍTULO si no).
+        if let Some(t) = self.lock().conversations.get(&id).map(|m| m.title.clone()) {
+            // Puesto por Excubia con el primer mensaje (nadie lo ha cambiado todavía): Alfred debe ponerle uno de verdad.
+            let first = past.iter().find(|e| kind(e) == Some("user")).and_then(|e| e.get("text")).and_then(Value::as_str).unwrap_or(text);
+            if t == title_from(first) {
+                msg["titleAuto"] = json!(true);
+            }
+            msg["title"] = json!(t);
+        }
         if general {
             msg["general"] = json!(true);
             // Sin carpeta, Alfred no sabe dónde trabaja la persona: le decimos las carpetas que Excubia ya conoce.
@@ -1824,6 +1900,42 @@ mod tests {
         hub.prompt("otra vez", Some(&id), None, "pc").unwrap();
         let msg = rx.try_recv().unwrap();
         assert!(msg.get("sessionId").is_none(), "{msg}");
+    }
+
+    #[test]
+    fn alfred_retitles_a_conversation_and_the_title_survives_a_restart() {
+        let store = temp_store("titulo");
+        let (hub, mut rx) = Hub::with_store(store.clone());
+        let id = hub.prompt("hola", None, None, "movil").unwrap();
+        assert_eq!(rx.try_recv().unwrap()["title"], json!("hola"));
+        hub.publish(json!({ "type": "title", "title": "«Correo de Juan Carlos»", "conversationId": id }));
+        reply(&hub, &id, &[json!({ "type": "done" })]);
+        let title = |h: &Hub| h.conversations().iter().find(|c| c["id"] == json!(id)).map(|c| c["title"].clone());
+        assert_eq!(title(&hub), Some(json!("Correo de Juan Carlos")));
+        // No aparece en el historial como un mensaje.
+        assert!(hub.history(&id).unwrap().iter().all(|e| kind(e) != Some("title")));
+        drop(hub);
+        let (again, _) = Hub::with_store(store);
+        assert_eq!(title(&again), Some(json!("Correo de Juan Carlos")));
+    }
+
+    #[test]
+    fn another_topic_goes_to_its_own_conversation_with_what_alfred_left_written() {
+        let (hub, mut rx) = Hub::with_store(temp_store("otro-tema"));
+        let id = hub.prompt("diseña la portada", None, Some("D:/p"), "pc").unwrap();
+        rx.try_recv().unwrap();
+        hub.publish(json!({ "type": "new_conversation", "titulo": "Pruebas de la tienda", "mensaje": "Probar el carrito y el pago.", "conversationId": id }));
+        reply(&hub, &id, &[json!({ "type": "session", "sessionId": "s1" }), json!({ "type": "done" })]);
+        while rx.try_recv().is_ok() {}
+        let list = hub.conversations();
+        let new = list.iter().find(|c| c["title"] == json!("Pruebas de la tienda")).expect("se abrió la conversación");
+        let new_id = new["id"].as_str().unwrap().to_owned();
+        assert_eq!(new["folder"], json!("D:/p"));
+        // Al escribir en ella, el motor recibe lo que Alfred dejó escrito (sin la sesión de la otra).
+        hub.prompt("empieza", Some(&new_id), None, "pc").unwrap();
+        let msg = rx.try_recv().unwrap();
+        assert!(msg.get("sessionId").is_none(), "{msg}");
+        assert!(msg["text"].as_str().unwrap().contains("Probar el carrito y el pago."), "{msg}");
     }
 
     #[test]

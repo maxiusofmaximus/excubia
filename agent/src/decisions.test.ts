@@ -100,3 +100,20 @@ describe("conversación sin carpeta", () => {
     expect(withProject("Hola", undefined, [], undefined, false, [{ folder: "D:\\x" }])).toBe("Hola");
   });
 });
+
+describe("título y conversación nueva", () => {
+  it("la línea TÍTULO cambia el título y no se muestra", () => {
+    const r = extractDecisions("Ya lo encontré.\n**TÍTULO:** «Correo de Juan Carlos»");
+    expect(r.text).toBe("Ya lo encontré.");
+    expect(r.title).toBe("Correo de Juan Carlos");
+  });
+  it("CONVERSACIÓN NUEVA lleva el título y lo que hay que saber", () => {
+    const r = extractDecisions("Hecho.\nCONVERSACIÓN NUEVA: Pruebas de la tienda || Probar el carrito y el pago");
+    expect(r.newConversations).toEqual([{ titulo: "Pruebas de la tienda", mensaje: "Probar el carrito y el pago" }]);
+    expect(r.text).toBe("Hecho.");
+  });
+  it("sin esas líneas, nada cambia", () => {
+    expect(extractDecisions("hola").title).toBeUndefined();
+    expect(extractDecisions("hola").newConversations).toEqual([]);
+  });
+});

@@ -20,10 +20,12 @@ import { judgeEngine, judgePrompt, parseVerdict } from "./judge.ts";
 /** Manda texto de Alfred; las líneas DECISIÓN salen como decisiones pendientes del proyecto. */
 type Emit = (o: Outbound) => void;
 function sendText(text: string, emit: Emit): string {
-  const { text: rest, decisions, tasks } = extractDecisions(text);
+  const { text: rest, decisions, tasks, title, newConversations } = extractDecisions(text);
   if (rest) emit({ type: "text", text: rest });
   for (const d of decisions) emit({ type: "decision", ...d });
   for (const t of tasks) emit({ type: "task", ...t });
+  if (title) emit({ type: "title", title });
+  for (const n of newConversations) emit({ type: "new_conversation", ...n });
   return rest || text;
 }
 import { contextPct, contextWindow, send, summarize, withProject, type Inbound, type Integration, type Outbound } from "./protocol.ts";
@@ -79,7 +81,8 @@ Si encuentras credenciales o claves, no las uses sin preguntar y no las muestres
 Al terminar, para los procesos que arrancaste (servidores, contenedores) salvo que la persona los necesite, y di qué queda en marcha.
 Si necesitas que la persona decida algo, escribe cada decisión en una línea aparte así: «DECISIÓN: <pregunta corta> || <opción que recomiendas> (recomendada) || <otra opción> || PORQUE: <por qué la recomiendas, en una frase>» (las opciones son opcionales; sin ellas, responde libre). Marca siempre una opción como (recomendada) cuando tengas criterio, y di por qué. Excubia las guarda hasta que conteste y se las enseña de una en una; cuando las haya contestado todas, te llegan juntas en un solo mensaje. No repitas la pregunta en el resto del texto. Pide solo lo que bloquea tu siguiente paso, la más importante primero. No preguntes lo que ya está decidido (Excubia te pasa las decisiones vigentes) ni lo que prohíbe una regla.
 
-Si Excubia te dice que este trabajo es un proyecto con tablero, lleva el tablero con líneas aparte así: «TAREA: <título corto> || <pendiente | en curso | para revisar | hecho>». Repite el mismo título exacto para cambiar su estado. Para renombrar una, añade su título anterior: «TAREA: <título nuevo> || <estado> || antes: <título anterior>». Para quitar una que ya no forma parte del plan: «TAREA: <título> || quitar». Pon «para revisar» lo que la persona debe comprobar y «hecho» solo lo terminado y comprobado. No repitas las tareas en el resto del texto.`;
+Si Excubia te dice que este trabajo es un proyecto con tablero, lleva el tablero con líneas aparte así: «TAREA: <título corto> || <pendiente | en curso | para revisar | hecho>». Repite el mismo título exacto para cambiar su estado. Para renombrar una, añade su título anterior: «TAREA: <título nuevo> || <estado> || antes: <título anterior>». Para quitar una que ya no forma parte del plan: «TAREA: <título> || quitar». Pon «para revisar» lo que la persona debe comprobar y «hecho» solo lo terminado y comprobado. No repitas las tareas en el resto del texto.
+Título y tema de la conversación: el título debe decir de qué trata. Cuando el tema quede claro y el título que te pasa Excubia no lo dice (por ejemplo «hola» o una pregunta suelta), escribe en una línea aparte «TÍTULO: <de 2 a 6 palabras>»; una vez, y otra solo si el tema se concreta mejor. Si la conversación es de un tema concreto (un correo, una característica, un error, el diseño de algo) y la persona pide algo de otro tema, no lo mezcles: pregunta con una DECISIÓN si lo llevas a una conversación nueva (recomendada, para que el contexto no se llene de cosas que no tienen que ver) o sigues aquí. Si elige la nueva, escribe en una línea aparte «CONVERSACIÓN NUEVA: <título> || <qué hay que hacer y el contexto que necesita, en pocas frases>», no lo empieces aquí y dile que ya la tiene en la lista. Si la conversación es un proyecto completo (con tablero), todo lo del proyecto va aquí: diseño, maquetado, lógica, pruebas, investigación.`;
 
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -318,7 +321,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         recap: msg.recap,
         // Las integraciones activas: Opencode las recibe todas (pregunta antes de cada una); Codex, solo lo que lee.
         mcp: { key: integrationsKey(msg.integrations), servers: acpServersFor(msg.integrations), config: codexConfigFor(msg.integrations) },
-        text: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known),
+        text: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known, msg.title, msg.titleAuto),
         folder: msg.folder,
         // «sonnet»/«opus» son de Claude; el resto es un modelo que el propio motor listó.
         model: msg.model && msg.model !== "sonnet" && msg.model !== "opus" ? msg.model : undefined,
@@ -363,7 +366,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   let ctxModel: string | undefined;
   try {
     const q = query({
-      prompt: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known),
+      prompt: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known, msg.title, msg.titleAuto),
       options: {
         cwd: msg.folder,
         resume: msg.sessionId,

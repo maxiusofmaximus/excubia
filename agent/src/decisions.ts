@@ -31,12 +31,31 @@ export interface Task {
 const TASK = /^\s*(?:[-*]\s*)?\**TAREA\**\s*:\s*\**\s*(.+)$/i;
 const STATES: Record<string, TaskState | "quitar"> = { quitar: "quitar", quitada: "quitar", descartada: "quitar", eliminar: "quitar", pendiente: "pendiente", "en curso": "en curso", "para revisar": "para revisar", revisar: "para revisar", hecho: "hecho", hecha: "hecho" };
 
-/** Separa las decisiones y las tareas del resto del texto. */
-export function extractDecisions(text: string): { text: string; decisions: Decision[]; tasks: Task[] } {
+// El título de la conversación cuando el tema queda claro, y un tema aparte llevado a su propia conversación:
+//   TÍTULO: Correo de Juan Carlos
+//   CONVERSACIÓN NUEVA: Pruebas de la tienda || Probar el carrito y el pago; el diseño ya está en docs/diseño.md
+const TITLE = /^\s*(?:[-*]\s*)?\**T[IÍ]TULO\**\s*:\s*\**\s*(.+?)\s*\**\s*$/i;
+const NEW_CONVERSATION = /^\s*(?:[-*]\s*)?\**CONVERSACI[OÓ]N NUEVA\**\s*:\s*\**\s*(.+)$/i;
+
+/** Separa las decisiones, las tareas, el título y las conversaciones nuevas del resto del texto. */
+export function extractDecisions(text: string): { text: string; decisions: Decision[]; tasks: Task[]; title?: string; newConversations: Array<{ titulo: string; mensaje: string }> } {
   const decisions: Decision[] = [];
   const tasks: Task[] = [];
   const kept: string[] = [];
+  let title: string | undefined;
+  const newConversations: Array<{ titulo: string; mensaje: string }> = [];
   for (const line of text.split("\n")) {
+    const ti = TITLE.exec(line);
+    if (ti) {
+      title = ti[1].replace(/^[«"]|[»"]$/g, "").trim() || title;
+      continue;
+    }
+    const nc = NEW_CONVERSATION.exec(line);
+    if (nc) {
+      const [titulo, ...rest] = nc[1].split("||").map((s) => s.trim().replace(/\*\*$/, ""));
+      if (titulo) newConversations.push({ titulo, mensaje: rest.join(" ").trim() });
+      continue;
+    }
     const t = TASK.exec(line);
     if (t) {
       // Vale en los dos órdenes («título || estado» o «estado || título»): los modelos los mezclan.
@@ -66,5 +85,5 @@ export function extractDecisions(text: string): { text: string; decisions: Decis
     if (!d.porque) delete d.porque;
     decisions.push(d);
   }
-  return { text: kept.join("\n").trim(), decisions, tasks };
+  return { text: kept.join("\n").trim(), decisions, tasks, ...(title ? { title } : {}), newConversations };
 }

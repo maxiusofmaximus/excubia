@@ -40,8 +40,14 @@ export interface KnownFolder {
  * Lo que Alfred lee antes del mensaje: el proyecto (objetivo y tablero) y las decisiones vigentes de la
  * carpeta. Va en cada turno, así que siempre está al día sin reiniciar el motor ni la app.
  */
-export function withProject(text: string, p?: ProjectContext, decided: DecidedContext[] = [], profile?: Record<string, string>, general = false, folders: KnownFolder[] = []): string {
+export function withProject(text: string, p?: ProjectContext, decided: DecidedContext[] = [], profile?: Record<string, string>, general = false, folders: KnownFolder[] = [], title?: string, titleAuto = false): string {
   const blocks: string[] = [];
+  if (title)
+    blocks.push(
+      titleAuto
+        ? `[Excubia] Título de esta conversación: «${title}» (lo puso Excubia con el primer mensaje). Si ya sabes de qué trata y ese título no lo dice, termina tu respuesta con una línea aparte «TÍTULO: <de 2 a 6 palabras>».`
+        : `[Excubia] Título de esta conversación: «${title}».`,
+    );
   const known = Object.entries(profile ?? {}).filter(([, v]) => v);
   if (known.length) {
     const label: Record<string, string> = { pais: "País", ciudad: "Ciudad", moneda: "Moneda", idioma: "Idioma", notas: "Más" };
@@ -70,7 +76,7 @@ export function withProject(text: string, p?: ProjectContext, decided: DecidedCo
 }
 
 export type Inbound =
-  | { type: "prompt"; text: string; folder: string; integrations?: Integration[]; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext; decisions?: DecidedContext[]; profile?: Record<string, string>; judge?: "auto" | "no"; general?: boolean; known?: KnownFolder[]; copy?: { root: string; branch: string }; recap?: string }
+  | { type: "prompt"; text: string; folder: string; integrations?: Integration[]; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext; decisions?: DecidedContext[]; profile?: Record<string, string>; judge?: "auto" | "no"; general?: boolean; known?: KnownFolder[]; title?: string; titleAuto?: boolean; copy?: { root: string; branch: string }; recap?: string }
   | { type: "approval"; id: string; allow: boolean; always?: boolean }
   | { type: "stop"; conversationId?: string }
   | { type: "list_grants" }
@@ -93,6 +99,8 @@ export type Outbound =
   | { type: "decision"; id: string; pregunta: string; opciones: string[]; recomendada?: string; porque?: string }
   | { type: "task"; titulo: string; estado: "pendiente" | "en curso" | "para revisar" | "hecho" | "quitar"; antes?: string }
   | { type: "models"; engine: string; current?: string; options: Array<{ value: string; name: string }> }
+  | { type: "title"; title: string }
+  | { type: "new_conversation"; titulo: string; mensaje: string }
   | { type: "grants"; grants: Array<{ folder: string; grantedAt: string; rules: string[]; never: string[] }>; general: string[] }
   | { type: "problem"; que: string; porque: string; stall?: boolean }
   /** Corte pasajero (sin cuota, saturado): Alfred espera hasta `hasta` (ms) y sigue solo; Parar lo cancela. */
