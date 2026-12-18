@@ -91,7 +91,7 @@ function GoogleSignIn({ i, run }: { i: Integration; run: (cmd: string, args: Rec
           <KeyRound /> {waiting ? "Esperando a Google…" : "Entrar con Google"}
         </Button>
       </form>
-      {waiting && <p className="text-xs text-muted-foreground">Se abrió tu navegador: elige la cuenta y da el permiso. Tienes cinco minutos.</p>}
+      {waiting && <p className="text-xs text-muted-foreground">Se abrió tu navegador: elige la cuenta y da el permiso. Tienes diez minutos.</p>}
     </>
   );
 }

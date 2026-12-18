@@ -616,7 +616,7 @@ pub fn integration_set(state: State<'_, AgentState>, id: String, on: bool) -> Re
     if !hub.set_integration(&id, on) {
         return Err("Esa integración no está en el catálogo.".into());
     }
-    Ok(hub.integrations())
+    Ok(with_accounts(hub.integrations()))
 }
 
 /// Guardar (o borrar, sin clave) la clave de una integración. La clave no vuelve nunca a la pantalla.

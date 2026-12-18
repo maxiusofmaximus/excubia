@@ -17,7 +17,7 @@ const REVOKE: &str = "https://oauth2.googleapis.com/revoke";
 const PROFILE: &str = "https://gmail.googleapis.com/gmail/v1/users/me/profile";
 /// Leer, redactar y enviar, y ordenar (etiquetas, papelera). Enviar o cambiar algo pasa siempre por la tarjeta de Excubia.
 const SCOPES: &str = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify";
-const WAIT: Duration = Duration::from_secs(300);
+const WAIT: Duration = Duration::from_secs(600);
 
 /// El cliente de Excubia, puesto al compilar (EXCUBIA_GOOGLE_CLIENT_ID / _SECRET; nunca en el repositorio). Con él, la
 /// persona solo pulsa «Entrar con Google». En una app de escritorio Google no trata ese secreto como secreto (PKCE protege).
@@ -124,7 +124,7 @@ pub fn connect(id: &str, client_id: &str, client_secret: &str, open: impl FnOnce
     let until = Instant::now() + WAIT;
     let params = loop {
         if Instant::now() > until {
-            return Err("No llegó la respuesta de Google en cinco minutos. Vuelve a intentarlo.".into());
+            return Err("No llegó la respuesta de Google en diez minutos. Vuelve a intentarlo.".into());
         }
         let Ok((mut stream, _)) = listener.accept() else {
             std::thread::sleep(Duration::from_millis(200));
