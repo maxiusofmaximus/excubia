@@ -51,8 +51,8 @@ describe("PDF", () => {
   it("Excel a HTML: combinadas, estilo, relleno, bordes y fechas", () => {
     expect(excelDate(46350)).toBe("24/11/2026");
     const h = xlsxHtml(xlsx());
-    expect(h).toMatch(/<td colspan="3" style="[^"]*font-weight:bold;font-size:14pt;background:#D9E1F2;border-left:1px solid #000;border-top:1px solid #000;text-align:center[^"]*">BITÁCORA N.° 9<\/td>/);
-    expect(h).toContain(">24/11/2026</td>");
+    expect(h).toMatch(/<td colspan="3" style="[^"]*font-weight:bold;font-size:14pt;background:#D9E1F2;border-left:1px solid #000;border-top:1px solid #000;text-align:center[^"]*"><div style="white-space:nowrap">BITÁCORA N.° 9<\/div><\/td>/);
+    expect(h).toContain(">24/11/2026</div></td>");
     expect(h).toContain('<col style="width:145px">');
   });
 
