@@ -60,3 +60,12 @@ describe("Word (.docx)", () => {
     expect(readZip(out).find((e) => e.name === "word/media/image1.png")?.data).toEqual(Buffer.from([1, 2, 3]));
   });
 });
+
+describe("orden de los cambios", () => {
+  it("un cambio corto contenido en uno largo no rompe el largo (el caso de la bitácora)", () => {
+    const z = doc(p("Fin: 23 de noviembre de 2026") + p("Periodo: del 8 de noviembre al 23 de noviembre de 2026"));
+    const { doc: out, counts } = docxReplace(z, [{ buscar: "23 de noviembre de 2026", poner: "9 de diciembre de 2026" }, { buscar: "del 8 de noviembre al 23 de noviembre de 2026", poner: "del 24 de noviembre al 9 de diciembre de 2026" }]);
+    expect(counts).toEqual([1, 1]);
+    expect(docxText(out)).toBe("Fin: 9 de diciembre de 2026\nPeriodo: del 24 de noviembre al 9 de diciembre de 2026");
+  });
+});

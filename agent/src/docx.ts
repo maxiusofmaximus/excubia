@@ -154,11 +154,14 @@ export function docxReplace(buf: Buffer, changes: Array<{ buscar: string; poner:
   const entries = readZip(buf);
   if (!entries.some((e) => e.name === "word/document.xml")) throw new Error("No es un documento Word (.docx) válido.");
   const counts = changes.map(() => 0);
+  const order = changes.map((_, i) => i).sort((x, y) => changes[y].buscar.length - changes[x].buscar.length);
   const out = entries.map((e) => {
     if (!TEXT_PART.test(e.name)) return e;
     let xml = e.data.toString("utf8");
-    changes.forEach((c, i) => {
-      const r = replaceInXml(xml, c.buscar, c.poner);
+    // El texto más largo primero: si uno contiene a otro («del 8 al 23 de noviembre» y «23 de noviembre»), el
+    // corto no rompe al largo antes de tiempo.
+    order.forEach((i) => {
+      const r = replaceInXml(xml, changes[i].buscar, changes[i].poner);
       xml = r.xml;
       counts[i] += r.count;
     });
