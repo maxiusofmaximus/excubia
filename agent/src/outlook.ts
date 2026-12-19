@@ -37,8 +37,8 @@ export const OUTLOOK_TOOLS: Tool[] = [
   { name: "create_draft", description: "Guarda un borrador (no lo envía), con adjuntos si hace falta.", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, subject: { type: "string" }, body: bodyText, attachments: files }, required: ["to", "subject", "body"] } },
   { name: "add_attachment", description: "Adjunta archivos a un borrador que ya existe (no lo envía).", inputSchema: { type: "object", properties: { id: { type: "string", description: "El id del borrador (sale en list_drafts)." }, attachments: files }, required: ["id", "attachments"] } },
   { name: "send_message", description: "Envía un correo nuevo, con adjuntos si hace falta.", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, bcc: recipients, subject: { type: "string" }, body: bodyText, attachments: files }, required: ["to", "subject", "body"] } },
-  { name: "reply", description: "Responde a un correo (reply_all: a todos).", inputSchema: { type: "object", properties: { id, body: { type: "string" }, reply_all: { type: "boolean" } }, required: ["id", "body"] } },
-  { name: "forward", description: "Reenvía un correo.", inputSchema: { type: "object", properties: { id, to: recipients, body: { type: "string" } }, required: ["id", "to"] } },
+  { name: "reply", description: "Responde a un correo (reply_all: a todos), con adjuntos si hace falta; el hilo va citado debajo.", inputSchema: { type: "object", properties: { id, body: bodyText, reply_all: { type: "boolean" }, attachments: files }, required: ["id", "body"] } },
+  { name: "forward", description: "Reenvía un correo (con sus adjuntos), con un texto propio encima y más adjuntos si hace falta.", inputSchema: { type: "object", properties: { id, to: recipients, body: bodyText, attachments: files }, required: ["id", "to"] } },
   { name: "move_message", description: "Mueve un correo a otra carpeta.", inputSchema: { type: "object", properties: { id, folder }, required: ["id", "folder"] } },
   { name: "trash_message", description: "Mueve un correo a Elementos eliminados.", inputSchema: { type: "object", properties: { id }, required: ["id"] } },
   { name: "mark_read", description: "Marca un correo como leído o no leído.", inputSchema: { type: "object", properties: { id, read: { type: "boolean" } }, required: ["id", "read"] } },
@@ -97,6 +97,14 @@ function message(a: Args) {
   const to = toRecipients(a.to);
   if (!to.length) throw new Error("Falta a quién va («to»).");
   return { subject: str(a.subject), body: { contentType: "HTML", content: textToHtml(str(a.body)) }, toRecipients: to, ccRecipients: toRecipients(a.cc), bccRecipients: toRecipients(a.bcc) };
+}
+
+/** El texto nuevo encima del hilo citado que Outlook dejó en el borrador de respuesta. */
+export function withQuote(ours: string, quoted: string): string {
+  const mine = /<body[^>]*>([\s\S]*)<\/body>/i.exec(ours)?.[1] ?? ours;
+  if (!quoted.trim()) return ours;
+  const m = /<body[^>]*>/i.exec(quoted);
+  return m ? quoted.slice(0, m.index + m[0].length) + mine + quoted.slice(m.index + m[0].length) : mine + quoted;
 }
 
 /** Un nombre de archivo sin caracteres que Windows no admite. */
@@ -201,13 +209,19 @@ export async function callTool(name: string, a: Args, token: string, f: Fetch = 
       return "Enviado.";
     }
     case "reply":
-      await graph(f, token, "POST", `/me/messages/${enc(need(a, "id"))}/${a.reply_all ? "replyAll" : "reply"}`, { comment: str(a.body) });
-      return "Respuesta enviada.";
     case "forward": {
+      const forward = name === "forward";
       const to = toRecipients(a.to);
-      if (!to.length) throw new Error("Falta a quién va («to»).");
-      await graph(f, token, "POST", `/me/messages/${enc(need(a, "id"))}/forward`, { comment: str(a.body), toRecipients: to });
-      return "Reenviado.";
+      if (forward && !to.length) throw new Error("Falta a quién va («to»).");
+      const files = attachmentFiles(a.attachments);
+      // Un borrador de respuesta (con el hilo citado que pone Outlook), el texto de Alfred delante en HTML, los
+      // adjuntos y se envía: así la respuesta tiene el mismo formato que un correo nuevo.
+      const kind = forward ? "createForward" : a.reply_all ? "createReplyAll" : "createReply";
+      const d = await graph(f, token, "POST", `/me/messages/${enc(need(a, "id"))}/${kind}`);
+      await graph(f, token, "PATCH", `/me/messages/${enc(d.id)}`, { body: { contentType: "HTML", content: withQuote(textToHtml(str(a.body)), str(d.body?.content)) }, ...(forward ? { toRecipients: to } : {}) });
+      await attach(f, token, d.id, files);
+      await graph(f, token, "POST", `/me/messages/${enc(d.id)}/send`);
+      return forward ? "Reenviado." : "Respuesta enviada.";
     }
     case "move_message": {
       const m = await graph(f, token, "POST", `/me/messages/${enc(need(a, "id"))}/move`, { destinationId: need(a, "folder") });

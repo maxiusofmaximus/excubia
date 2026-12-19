@@ -3,6 +3,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { callDocumentTool, DOCUMENT_TOOLS } from "./documents.ts";
+import { callGmailPlus, GMAIL_PLUS_TOOLS } from "./gmailplus.ts";
 import { callTool as callOutlook, OUTLOOK_TOOLS } from "./outlook.ts";
 import type { Integration } from "./protocol.ts";
 
@@ -12,6 +13,7 @@ export type Service = { tools: Tool[]; call: (name: string, args: Record<string,
 export const SERVICES: Record<string, Service> = {
   outlook: { tools: OUTLOOK_TOOLS, call: (n, a, t) => callOutlook(n, a, t), needsToken: true },
   documentos: { tools: DOCUMENT_TOOLS, call: (n, a) => callDocumentTool(n, a), needsToken: false },
+  gmail_excubia: { tools: GMAIL_PLUS_TOOLS, call: (n, a, t) => callGmailPlus(n, a, t), needsToken: true },
 };
 
 /** Documentos va siempre: no necesita cuenta. Leer pasa sin tarjeta; crear o reemplazar un archivo, con ella. */
@@ -91,7 +93,10 @@ let local: Promise<{ url: string }> | undefined;
 
 /** Añade Documentos y pasa las direcciones «excubia://…» a las del servidor local (que arranca la primera vez). */
 export async function localIntegrations(list: Integration[] | undefined): Promise<Integration[]> {
-  const all = [...(list ?? []).filter((i) => i.id !== DOCUMENTS.id), DOCUMENTS];
+  const all = [...(list ?? []).filter((i) => i.id !== DOCUMENTS.id && i.id !== "gmail_excubia"), DOCUMENTS];
+  // Con Gmail conectado, su complemento de Excubia (seguridad, adjuntos del PC, formato) va con la misma cuenta.
+  const gmail = list?.find((i) => i.id === "gmail");
+  if (gmail) all.push({ id: "gmail_excubia", url: "excubia://gmail_excubia", headers: gmail.headers, lectura: false, libres: ["check_message", "download_attachment"] });
   local ??= startServer();
   const base = (await local).url;
   return all.map((i) => (i.url.startsWith("excubia://") ? { ...i, url: `${base}/${i.url.slice("excubia://".length)}` } : i));

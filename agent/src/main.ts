@@ -5,6 +5,7 @@ import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResu
 import { z } from "zod";
 import { commandRule, connectorTool, decide, integrationTool, planAllows } from "./policy.ts";
 import { localIntegrations } from "./local.ts";
+import { recipientNote } from "./recipients.ts";
 import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls } from "./integrations.ts";
 import { classifyEngineError, retryDelay, type EngineError } from "./errors.ts";
 import { runCheck, workSnapshot } from "./check.ts";
@@ -250,6 +251,11 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     // Consultar una integración o un conector de la cuenta (buscar un correo) no cambia nada: vale también sin carpeta.
     const reads = integrationTool(toolName, msg.integrations)?.reads === true || connectorTool(toolName)?.reads === true;
     const shell = toolName === "Bash" || toolName === "PowerShell";
+    // Un correo que sale: la tarjeta avisa de los destinatarios con los que la persona nunca cruzó correos.
+    const withRecipients = async (reason: string) => {
+      const note = await recipientNote(toolName, input, msg.integrations).catch(() => undefined);
+      return note ? `${reason}\n${note}` : reason;
+    };
     const external = /^mcp__/.test(toolName) && !toolName.startsWith("mcp__excubia__");
     if ((msg.project?.plan || msg.general) && !reads && !planAllows(toolName, input)) {
       // Sin carpeta, un comando fuera de la lista de lectura o una herramienta de una cuenta (enviar un correo) se
@@ -263,7 +269,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         const rule = d.kind === "ask" ? d.rule : shell ? commandRule(String(input.command ?? "")) : undefined;
         if (rule && allowedAlways(rule)) return { behavior: "allow", updatedInput: input };
         const why = d.kind === "ask" ? d.reason : "Conversación sin carpeta: este comando no está en la lista de los que solo leen. Si lo permites, Alfred lo ejecuta tal cual.";
-        const [allow, always] = await ask(emit, toolName, summarize(input, 20_000), why, rule !== undefined, lastText);
+        const [allow, always] = await ask(emit, toolName, summarize(input, 20_000), await withRecipients(why), rule !== undefined, lastText);
         if (!allow) return { behavior: "deny", message: "La persona lo rechazó." };
         if (always && rule) rememberAlways(rule);
         return { behavior: "allow", updatedInput: input };
@@ -282,7 +288,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     }
     if (d.kind === "allow" || (d.rule && allowedAlways(d.rule))) return { behavior: "allow", updatedInput: input };
     // Para pedir permiso, el comando entero: la persona tiene que poder ver qué va a ejecutar.
-    const [allow, always] = await ask(emit, toolName, summarize(input, 20_000), d.reason, d.rule !== undefined, lastText);
+    const [allow, always] = await ask(emit, toolName, summarize(input, 20_000), await withRecipients(d.reason), d.rule !== undefined, lastText);
     if (!allow) return { behavior: "deny", message: "La persona lo rechazó." };
     if (always && d.rule) rememberAlways(d.rule);
     return { behavior: "allow", updatedInput: input };

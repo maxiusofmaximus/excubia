@@ -1,0 +1,87 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { buildMime, callGmailPlus } from "./gmailplus.ts";
+import { textToHtml } from "./mailbody.ts";
+import { localIntegrations } from "./local.ts";
+import { decide } from "./policy.ts";
+
+const b64u = (s: string | Buffer) => Buffer.from(s).toString("base64").replace(/\+/g, "-").replace(/\//g, "_");
+type Call = { url: string; method: string; headers: Record<string, string>; body?: string };
+function google(reply: (c: Call) => unknown) {
+  const calls: Call[] = [];
+  const f = (async (url: string, init: any = {}) => {
+    const c = { url: decodeURIComponent(url), method: init.method ?? "GET", headers: init.headers ?? {}, body: init.body };
+    calls.push(c);
+    return new Response(JSON.stringify(reply(c)));
+  }) as typeof fetch;
+  return { f, calls };
+}
+
+const msg = {
+  id: "m1", threadId: "t1",
+  payload: {
+    headers: [{ name: "From", value: "SENA <jalarcon@sena.edu.co>" }, { name: "Subject", value: "Solicitud" }, { name: "Authentication-Results", value: "mx.google.com; spf=pass; dkim=pass; dmarc=pass" }, { name: "Message-ID", value: "<abc@sena.edu.co>" }],
+    parts: [
+      { mimeType: "multipart/alternative", parts: [{ mimeType: "text/plain", body: { data: b64u("Por favor enviar la B # 9.") } }, { mimeType: "text/html", body: { data: b64u("<p>Por favor enviar la B # 9.</p>") } }] },
+      { mimeType: "application/pdf", filename: "B # 8.pdf", headers: [{ name: "Content-Disposition", value: "attachment" }], body: { attachmentId: "att1", size: 10 } },
+    ],
+  },
+};
+
+describe("Gmail: el complemento de Excubia", () => {
+  it("revisa la seguridad de un correo con su texto y adjuntos", async () => {
+    const { f, calls } = google(() => msg);
+    const out = JSON.parse(await callGmailPlus("check_message", { id: "m1" }, "G", f));
+    expect(calls[0].headers.authorization).toBe("Bearer G");
+    expect(out).toMatchObject({ asunto: "Solicitud", adjuntos: ["B # 8.pdf"], texto: "Por favor enviar la B # 9." });
+    expect(out.seguridad.nivel).toBe("limpio");
+  });
+
+  it("descarga un adjunto a Documentos\\Excubia\\Adjuntos; uno ejecutable no", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "excubia-gm-"));
+    process.env.EXCUBIA_DOCS = dir;
+    try {
+      const { f } = google((c) => (c.url.includes("/attachments/att1") ? { data: b64u("PDF!") } : msg));
+      expect(await callGmailPlus("download_attachment", { id: "m1", filename: "B # 8.pdf" }, "G", f)).toContain(path.join(dir, "Adjuntos", "B # 8.pdf"));
+      expect(readFileSync(path.join(dir, "Adjuntos", "B # 8.pdf"), "utf8")).toBe("PDF!");
+      await expect(callGmailPlus("download_attachment", { id: "m1", filename: "factura.exe" }, "G", f)).rejects.toThrow(/No descargo/);
+      await expect(callGmailPlus("download_attachment", { id: "m1", filename: "otro.pdf" }, "G", f)).rejects.toThrow(/Tiene: B # 8.pdf/);
+    } finally {
+      delete process.env.EXCUBIA_DOCS;
+    }
+  });
+
+  it("el mensaje lleva texto, el HTML de Excubia y los adjuntos del disco", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "excubia-mime-"));
+    const file = path.join(dir, "Bitácora 9.xlsx");
+    writeFileSync(file, "XLSX");
+    const raw = buildMime({ to: ["a@x.com"], cc: [], bcc: [], subject: "Envío bitácora 9", body: "Hola.\n\n- uno", files: [{ path: file, name: "Bitácora 9.xlsx" }] });
+    expect(raw).toContain("Subject: =?UTF-8?B?");
+    expect(raw).toContain("Content-Type: multipart/alternative");
+    expect(raw).toContain(Buffer.from(textToHtml("Hola.\n\n- uno"), "utf8").toString("base64").slice(0, 60));
+    expect(raw).toContain("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    expect(raw).toContain(Buffer.from("XLSX").toString("base64"));
+  });
+
+  it("borrador en respuesta: va al mismo hilo con In-Reply-To, y por la subida de Gmail", async () => {
+    const { f, calls } = google((c) => (c.url.includes("format=metadata") ? { threadId: "t1", payload: { headers: [{ name: "Message-ID", value: "<abc@sena.edu.co>" }, { name: "Subject", value: "Solicitud" }] } } : { id: "d1" }));
+    expect(await callGmailPlus("create_draft", { to: "jalarcon@sena.edu.co", body: "Le envío la bitácora 9.", reply_to: "m1" }, "G", f)).toContain("Borrador guardado en Gmail (id d1)");
+    const up = calls[1];
+    expect(up.url).toBe("https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=multipart");
+    expect(up.body).toContain('{"message":{"threadId":"t1"}}');
+    expect(up.body).toContain("In-Reply-To: <abc@sena.edu.co>");
+    expect(up.body).toContain("Subject: Re: Solicitud");
+  });
+
+  it("va solo si Gmail está conectado; enviar pide tarjeta sin «siempre» y leer la seguridad no", async () => {
+    const gmail = { id: "gmail", url: "https://gmailmcp.googleapis.com/mcp/v1", headers: { Authorization: "Bearer G" }, lectura: false, libres: [] };
+    const out = await localIntegrations([gmail]);
+    expect(out.find((i) => i.id === "gmail_excubia")).toMatchObject({ headers: { Authorization: "Bearer G" }, libres: ["check_message", "download_attachment"] });
+    expect((await localIntegrations([])).some((i) => i.id === "gmail_excubia")).toBe(false);
+    const integrations = out.map((i) => ({ id: i.id, lectura: i.lectura, libres: i.libres }));
+    expect(decide("mcp__gmail_excubia__check_message", {}, "C:/x", { integrations })).toEqual({ kind: "allow" });
+    expect(decide("mcp__gmail_excubia__send_message", {}, "C:/x", { mode: "libre", integrations })).toEqual({ kind: "ask", reason: "Quiere enviar un correo desde tu Gmail (con la cuenta que conectaste en Integraciones)." });
+  });
+});
