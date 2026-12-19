@@ -236,7 +236,8 @@ Session _reduce(Session s, Map<String, dynamic> e) {
         clearError: true,
         clearCheck: true,
         problems: const [], // un mensaje nuevo responde a lo que faltaba
-        ready: 0, // y lleva las respuestas guardadas
+        // y lleva las respuestas guardadas (`answersCarried`: cuántas; las dadas después siguen listas)
+        ready: e['answersCarried'] is int ? (s.ready - (e['answersCarried'] as int)).clamp(0, s.ready) : 0,
         // y lo que esperaba en cola (`carried`: cuántos llevó; los que entraron después siguen esperando)
         queued: e['carried'] is int ? s.queued.skip(e['carried'] as int).toList() : const [],
         clearJudging: true,

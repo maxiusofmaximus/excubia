@@ -18,7 +18,7 @@ export type AgentEvent =
   | { type: "decision_answered"; id: string; respuesta?: string; origin?: string; descartada?: boolean }
   | { type: "exited" }
   | { type: "waiting_quota"; porque: string; hasta: number; intento: number; detalle?: string }
-  | { type: "user"; text: string; origin?: string; folder?: string; carried?: number }
+  | { type: "user"; text: string; origin?: string; folder?: string; carried?: number; answersCarried?: number }
   | { type: "queued"; text: string; origin?: string }
   | { type: "queue_cleared"; origin?: string }
   | { type: "worktree"; branch: string; root: string; cwd: string; path: string }
@@ -119,7 +119,7 @@ function reduceEvent(s0: Session, e: AgentEvent): Session {
       return { ...s, decisions: s.decisions.filter((d) => d.id !== e.id), ready: e.descartada ? s.ready : s.ready + 1 };
     case "user":
       // Un mensaje nuevo responde a lo que faltaba: los avisos anteriores ya no bloquean.
-      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], ready: 0, queued: e.carried === undefined ? [] : s.queued.slice(e.carried), copyBrought: false, started: false, thread: [...s.thread, { kind: "user", text: e.text }] };
+      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], ready: e.answersCarried === undefined ? 0 : Math.max(0, s.ready - e.answersCarried), queued: e.carried === undefined ? [] : s.queued.slice(e.carried), copyBrought: false, started: false, thread: [...s.thread, { kind: "user", text: e.text }] };
     case "queued":
       return { ...s, queued: [...s.queued, e.text] };
     case "worktree":

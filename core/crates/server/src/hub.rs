@@ -260,7 +260,11 @@ fn unsent_answers(history: &[Value]) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for e in history {
         match kind(e) {
-            Some("user") => out.clear(),
+            // `answersCarried`: cuántas llevó ese mensaje; las dadas mientras arrancaba siguen sin enviar.
+            Some("user") => match e.get("answersCarried").and_then(Value::as_u64) {
+                Some(n) => drop(out.drain(..(n as usize).min(out.len()))),
+                None => out.clear(),
+            },
             Some("decision_answered") if e.get("descartada").is_none() => {
                 let id = e.get("id").and_then(Value::as_str);
                 let question = e.get("pregunta").and_then(Value::as_str).map(str::to_owned).or_else(|| {
@@ -888,12 +892,6 @@ impl Hub {
     /// Como `prompt`, pero en la conversación se ve `shown` (corto, con las palabras de la persona) en vez de
     /// las instrucciones completas que recibe Alfred.
     fn prompt_shown(&self, text: &str, shown: Option<&str>, conversation: Option<&str>, folder: Option<&str>, origin: &str) -> Result<String, HubError> {
-        // Lo escrito mientras trabajaba y las respuestas a decisiones que aún no le llegaron viajan delante.
-        let history = conversation.map(|c| self.history(c).unwrap_or_default()).unwrap_or_default();
-        let queued = queued_messages(&history);
-        let text = &with_answers(&unsent_answers(&history), &with_queued(&queued, text));
-        let shown_text = shown.map(|s| with_queued(&queued, s));
-        let shown = shown_text.as_deref();
         let (id, folder) = match conversation {
             Some(id) => {
                 let mut s = self.lock();
@@ -922,6 +920,15 @@ impl Hub {
                 (id, folder)
             }
         };
+        // Lo escrito mientras trabajaba y las respuestas a decisiones que aún no le llegaron viajan delante. Se
+        // leen con el turno ya marcado (antes, otro turno podía llevárselas y llegarían dos veces); lo que entre
+        // en cola desde ahora espera al siguiente turno (`carried` dice cuántos llevó este).
+        let history = self.history(&id).unwrap_or_default();
+        let queued = queued_messages(&history);
+        let answers = unsent_answers(&history);
+        let text = &with_answers(&answers, &with_queued(&queued, text));
+        let shown_text = shown.map(|s| with_queued(&queued, s));
+        let shown = shown_text.as_deref();
         let general = self.lock().conversations.get(&id).is_some_and(|m| m.general);
         // Si otra conversación ya trabaja en esta carpeta, esta trabaja en su propia copia (si es git).
         let copy = if general { None } else { self.copy_for(&id, &folder) };
@@ -947,7 +954,7 @@ impl Hub {
         if profile.as_object().is_some_and(|p| !p.is_empty()) {
             msg_profile = Some(profile);
         }
-        self.publish(json!({ "type": "user", "text": shown.unwrap_or(text), "carried": queued.len(), "origin": origin, "folder": folder, "conversationId": id }));
+        self.publish(json!({ "type": "user", "text": shown.unwrap_or(text), "carried": queued.len(), "answersCarried": answers.len(), "origin": origin, "folder": folder, "conversationId": id }));
         let mut msg = json!({ "type": "prompt", "text": for_alfred, "folder": folder, "conversationId": id });
         if let Some(sid) = session_id.filter(|_| !moved) {
             msg["sessionId"] = json!(sid);
@@ -1721,6 +1728,12 @@ mod tests {
         assert_eq!(queued_messages(&h), vec!["b".to_owned()]);
         let old = [json!({ "type": "queued", "text": "a" }), json!({ "type": "user", "text": "a" })];
         assert!(queued_messages(&old).is_empty(), "historial antiguo: los llevó todos");
+        // Igual con las respuestas a decisiones dadas mientras arrancaba el turno.
+        let h = [
+            json!({ "type": "decision_answered", "id": "d1", "pregunta": "¿Color?", "respuesta": "azul" }),
+            json!({ "type": "user", "text": "sigue", "answersCarried": 0 }),
+        ];
+        assert_eq!(unsent_answers(&h), vec![("¿Color?".to_owned(), "azul".to_owned())]);
     }
 
     #[test]
