@@ -15,7 +15,7 @@ export const SERVICES: Record<string, Service> = {
 };
 
 /** Documentos va siempre: no necesita cuenta. Leer pasa sin tarjeta; crear o reemplazar un archivo, con ella. */
-export const DOCUMENTS: Integration = { id: "documentos", url: "excubia://documentos", headers: {}, lectura: false, libres: ["word_leer"] };
+export const DOCUMENTS: Integration = { id: "documentos", url: "excubia://documentos", headers: {}, lectura: false, libres: ["word_leer", "excel_leer"] };
 
 type Rpc = { jsonrpc: "2.0"; id?: string | number | null; method: string; params?: any };
 

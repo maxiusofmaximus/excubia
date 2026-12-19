@@ -117,8 +117,36 @@ describe("adjuntos de Outlook", () => {
     const file = path.join(dir, "b9.docx");
     writeFileSync(file, "x");
     const { f, calls } = fakeGraph(() => ({ json: { id: "d1" } }));
-    await callTool("create_draft", { to: "a@x.com", subject: "S", body: "B", attachments: [file] }, "T", f);
-    expect(calls[0].body.attachments).toEqual([{ "@odata.type": "#microsoft.graph.fileAttachment", name: "b9.docx", contentBytes: Buffer.from("x").toString("base64") }]);
+    expect(await callTool("create_draft", { to: "a@x.com", subject: "S", body: "B", attachments: [file] }, "T", f)).toContain("con 1 adjunto");
+    expect(calls[0].url).toMatch(/\/me\/messages$/);
+    expect(calls[1]).toMatchObject({ method: "POST", url: "https://graph.microsoft.com/v1.0/me/messages/d1/attachments" });
+    expect(calls[1].body).toEqual({ "@odata.type": "#microsoft.graph.fileAttachment", name: "b9.docx", contentBytes: Buffer.from("x").toString("base64") });
     await expect(callTool("create_draft", { to: "a@x.com", subject: "S", body: "B", attachments: [path.join(dir, "no.docx")] }, "T", f)).rejects.toThrow(/No existe/);
+  });
+});
+
+describe("adjuntos grandes (la bitácora de 3,5 MB)", () => {
+  it("un archivo de más de 3 MB se sube por partes, sin la clave en la dirección de subida", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "excubia-big-"));
+    const file = path.join(dir, "Bitácora 9.xlsx");
+    writeFileSync(file, Buffer.alloc(3_600_000, 7));
+    const { f, calls } = fakeGraph((c) => (c.url.endsWith("createUploadSession") ? { json: { uploadUrl: "https://outlook.office.com/upload/abc" } } : c.method === "PUT" ? { status: 200 } : { json: { id: "d9" } }));
+    const realFetch = f;
+    const g = (async (url: string, init: any) => (init.method === "PUT" ? (calls.push({ url, method: "PUT", headers: init.headers }), new Response("", { status: 200 })) : realFetch(url, init))) as typeof fetch;
+    expect(await callTool("add_attachment", { id: "d9", attachments: [file] }, "T", g)).toContain("Bitácora 9.xlsx");
+    const session = calls.find((c) => c.url.endsWith("createUploadSession"))!;
+    expect(session.body).toEqual({ AttachmentItem: { attachmentType: "file", name: "Bitácora 9.xlsx", size: 3_600_000 } });
+    const puts = calls.filter((c) => c.method === "PUT");
+    expect(puts.map((p) => p.headers["content-range"])).toEqual(["bytes 0-3932159/3600000".replace("3932159", "3599999")]);
+    expect(puts[0].headers.authorization).toBeUndefined();
+  });
+
+  it("enviar con adjuntos hace borrador, adjunta y envía ese borrador", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "excubia-send-"));
+    const file = path.join(dir, "a.txt");
+    writeFileSync(file, "x");
+    const { f, calls } = fakeGraph(() => ({ json: { id: "d2" } }));
+    expect(await callTool("send_message", { to: "a@x.com", subject: "S", body: "B", attachments: [file] }, "T", f)).toBe("Enviado.");
+    expect(calls.map((c) => c.url.replace("https://graph.microsoft.com/v1.0", ""))).toEqual(["/me/messages", "/me/messages/d2/attachments", "/me/messages/d2/send"]);
   });
 });

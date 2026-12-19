@@ -103,3 +103,12 @@ describe("Documentos (Word) de Excubia", () => {
     expect(decide("mcp__documentos__word_crear", {}, folder, { ...free, integrations })).toEqual({ kind: "ask", reason: "Quiere crear un documento Word en tu PC a partir de otro." });
   });
 });
+
+describe("Excel y adjuntar a un borrador", () => {
+  it("leer Excel pasa; crear uno y adjuntar a un borrador piden tarjeta en palabras de la persona", () => {
+    const integrations = [{ id: "documentos", lectura: false, libres: ["word_leer", "excel_leer"] }, { id: "outlook", lectura: false, libres: ["list_attachments"] }];
+    expect(decide("mcp__documentos__excel_leer", {}, folder, { ...free, integrations })).toEqual({ kind: "allow" });
+    expect(decide("mcp__documentos__excel_crear", {}, folder, { integrations })).toEqual({ kind: "ask", reason: "Quiere crear un libro de Excel en tu PC a partir de otro." });
+    expect(decide("mcp__outlook__add_attachment", {}, folder, { integrations })).toMatchObject({ kind: "ask", reason: "Quiere adjuntar archivos a un borrador de tu Outlook (con la cuenta que conectaste en Integraciones)." });
+  });
+});

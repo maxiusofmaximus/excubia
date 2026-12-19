@@ -71,13 +71,15 @@ export function writeZip(entries: Entry[]): Buffer {
   return Buffer.concat([...locals, central, end]);
 }
 
-const unescapeXml = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
-const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const unescapeXml = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+export const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Las partes con texto visible: el cuerpo, encabezados, pies y notas. */
 const TEXT_PART = /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/;
 
 const T_RE = /(<w:t(?:\s[^>]*)?>)([\s\S]*?)(<\/w:t>)|<w:t(?:\s[^>]*)?\/>/g;
+/** En Excel, el texto de una cadena compartida o en línea (<si>/<is>). */
+const XT_RE = /(<t(?:\s[^>]*)?>)([\s\S]*?)(<\/t>)|<t(?:\s[^>]*)?\/>/g;
 
 /** El texto de un párrafo (o de cualquier trozo de XML de Word). */
 function paragraphText(xml: string): string {
@@ -104,12 +106,13 @@ export function docxText(buf: Buffer): string {
  * Cambia `find` por `put` dentro de cada párrafo, aunque Word haya partido el texto en varios trozos con formato
  * distinto: el cambio queda en el trozo donde empieza la coincidencia (con su formato) y se quita de los demás.
  */
-export function replaceInXml(xml: string, find: string, put: string): { xml: string; count: number } {
+export function replaceInXml(xml: string, find: string, put: string, kind: "word" | "excel" = "word"): { xml: string; count: number } {
+  const [block, tRe, ns] = kind === "word" ? [/<w:p[ >][\s\S]*?<\/w:p>/g, T_RE, "w:"] : [/<(si|is)>[\s\S]*?<\/\1>/g, XT_RE, ""];
   if (!find) return { xml, count: 0 };
   let count = 0;
-  const out = xml.replace(/<w:p[ >][\s\S]*?<\/w:p>/g, (p) => {
+  const out = xml.replace(block, (p) => {
     const runs: Array<{ start: number; end: number; open: string; text: string; close: string }> = [];
-    for (const m of p.matchAll(T_RE)) {
+    for (const m of p.matchAll(tRe)) {
       if (m[1] === undefined) continue;
       runs.push({ start: m.index!, end: m.index! + m[0].length, open: m[1], text: unescapeXml(m[2]), close: m[3] });
     }
@@ -140,7 +143,7 @@ export function replaceInXml(xml: string, find: string, put: string): { xml: str
     }
     let res = "", last = 0;
     runs.forEach((r, i) => {
-      const open = /\s(\w+:)?space="preserve"/.test(r.open) || !/^\s|\s$/.test(texts[i]) ? r.open : r.open.replace(/^<w:t/, '<w:t xml:space="preserve"');
+      const open = /\s(\w+:)?space="preserve"/.test(r.open) || !/^\s|\s$/.test(texts[i]) ? r.open : r.open.replace(new RegExp(`^<${ns}t`), `<${ns}t xml:space="preserve"`);
       res += p.slice(last, r.start) + open + escapeXml(texts[i]) + r.close;
       last = r.end;
     });

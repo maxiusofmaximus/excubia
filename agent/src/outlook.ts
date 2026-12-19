@@ -10,15 +10,18 @@ import { privatePlace } from "./policy.ts";
 const GRAPH = "https://graph.microsoft.com/v1.0";
 const LIST_FIELDS = "id,subject,from,receivedDateTime,isRead,hasAttachments,bodyPreview";
 const MAX_BODY = 20_000;
-/** Graph acepta adjuntos en la misma petición hasta unos 3 MB. */
-const MAX_ATTACH = 3 * 1024 * 1024;
+/** Hasta 3 MB un adjunto va en una sola petición; más grande, por partes (sesión de subida), hasta 150 MB. */
+const SMALL_ATTACH = 3 * 1024 * 1024;
+const MAX_ATTACH = 150 * 1024 * 1024;
+/** Cada parte de la subida: múltiplo de 320 KiB y por debajo de 4 MB, como pide Graph. */
+const CHUNK = 320 * 1024 * 12;
 
 type Schema = { type: "object"; properties: Record<string, unknown>; required?: string[] };
 type Tool = { name: string; description: string; inputSchema: Schema };
 
 const recipients = { type: "string", description: "Direcciones separadas por comas." };
 const id = { type: "string", description: "El id del correo (sale en search_messages o list_drafts)." };
-const files = { type: "array", items: { type: "string" }, description: "Rutas completas de archivos a adjuntar (hasta 3 MB en total)." };
+const files = { type: "array", items: { type: "string" }, description: "Rutas completas de archivos a adjuntar (hasta 150 MB cada uno)." };
 const folder = { type: "string", description: "inbox, sentitems, drafts, deleteditems, junkemail, archive o el id de una carpeta de list_folders." };
 
 export const OUTLOOK_TOOLS: Tool[] = [
@@ -29,6 +32,7 @@ export const OUTLOOK_TOOLS: Tool[] = [
   { name: "list_attachments", description: "Los adjuntos de un correo (id, nombre, tamaño).", inputSchema: { type: "object", properties: { id }, required: ["id"] } },
   { name: "download_attachment", description: "Descarga un adjunto a Documentos\\Excubia\\Adjuntos y devuelve su ruta (para leerlo, por ejemplo con word_leer o Read).", inputSchema: { type: "object", properties: { id, attachment_id: { type: "string", description: "El id que da list_attachments." } }, required: ["id", "attachment_id"] } },
   { name: "create_draft", description: "Guarda un borrador (no lo envía), con adjuntos si hace falta.", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, subject: { type: "string" }, body: { type: "string" }, attachments: files }, required: ["to", "subject", "body"] } },
+  { name: "add_attachment", description: "Adjunta archivos a un borrador que ya existe (no lo envía).", inputSchema: { type: "object", properties: { id: { type: "string", description: "El id del borrador (sale en list_drafts)." }, attachments: files }, required: ["id", "attachments"] } },
   { name: "send_message", description: "Envía un correo nuevo, con adjuntos si hace falta.", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, bcc: recipients, subject: { type: "string" }, body: { type: "string" }, attachments: files }, required: ["to", "subject", "body"] } },
   { name: "reply", description: "Responde a un correo (reply_all: a todos).", inputSchema: { type: "object", properties: { id, body: { type: "string" }, reply_all: { type: "boolean" } }, required: ["id", "body"] } },
   { name: "forward", description: "Reenvía un correo.", inputSchema: { type: "object", properties: { id, to: recipients, body: { type: "string" } }, required: ["id", "to"] } },
@@ -55,25 +59,41 @@ function need(a: Args, k: string): string {
   return v;
 }
 
-/** Los archivos a adjuntar, leídos del disco (nunca de carpetas con datos privados de otras aplicaciones). */
-export function fileAttachments(v: unknown): Array<Record<string, string>> {
+/** Los archivos a adjuntar (nunca de carpetas con datos privados de otras aplicaciones), comprobados antes de crear nada. */
+export function attachmentFiles(v: unknown): Array<{ path: string; name: string; size: number }> {
   const list = (Array.isArray(v) ? v : v ? [v] : []).map(str).map((p) => p.trim()).filter(Boolean);
-  let total = 0;
   return list.map((p) => {
     const abs = path.resolve(p);
     if (privatePlace(abs)) throw new Error(`${abs} tiene datos privados de otra aplicación; no se adjunta.`);
     if (!existsSync(abs) || !statSync(abs).isFile()) throw new Error(`No existe el archivo ${abs}.`);
-    total += statSync(abs).size;
-    if (total > MAX_ATTACH) throw new Error("Los adjuntos pasan de 3 MB: Outlook no los acepta en un solo correo desde aquí.");
-    return { "@odata.type": "#microsoft.graph.fileAttachment", name: path.basename(abs), contentBytes: readFileSync(abs).toString("base64") };
+    const size = statSync(abs).size;
+    if (size > MAX_ATTACH) throw new Error(`${path.basename(abs)} pasa de 150 MB: Outlook no lo acepta como adjunto.`);
+    return { path: abs, name: path.basename(abs), size };
   });
+}
+
+/** Adjunta archivos a un borrador: los pequeños de una vez y los grandes por partes. */
+async function attach(f: Fetch, token: string, id: string, files: ReturnType<typeof attachmentFiles>): Promise<void> {
+  for (const file of files) {
+    const data = readFileSync(file.path);
+    if (file.size <= SMALL_ATTACH) {
+      await graph(f, token, "POST", `/me/messages/${enc(id)}/attachments`, { "@odata.type": "#microsoft.graph.fileAttachment", name: file.name, contentBytes: data.toString("base64") });
+      continue;
+    }
+    const session = await graph(f, token, "POST", `/me/messages/${enc(id)}/attachments/createUploadSession`, { AttachmentItem: { attachmentType: "file", name: file.name, size: file.size } });
+    // La dirección de subida ya lleva el permiso: Graph no quiere la cabecera Authorization en ella.
+    for (let start = 0; start < data.length; start += CHUNK) {
+      const part = data.subarray(start, Math.min(start + CHUNK, data.length));
+      const r = await f(session.uploadUrl, { method: "PUT", headers: { "content-type": "application/octet-stream", "content-length": String(part.length), "content-range": `bytes ${start}-${start + part.length - 1}/${data.length}` }, body: part });
+      if (!r.ok) throw new Error(`Outlook no aceptó una parte de ${file.name} (${r.status}).`);
+    }
+  }
 }
 
 function message(a: Args) {
   const to = toRecipients(a.to);
   if (!to.length) throw new Error("Falta a quién va («to»).");
-  const attachments = fileAttachments(a.attachments);
-  return { subject: str(a.subject), body: { contentType: "Text", content: str(a.body) }, toRecipients: to, ccRecipients: toRecipients(a.cc), bccRecipients: toRecipients(a.bcc), ...(attachments.length ? { attachments } : {}) };
+  return { subject: str(a.subject), body: { contentType: "Text", content: str(a.body) }, toRecipients: to, ccRecipients: toRecipients(a.cc), bccRecipients: toRecipients(a.bcc) };
 }
 
 /** Un nombre de archivo sin caracteres que Windows no admite. */
@@ -143,12 +163,29 @@ export async function callTool(name: string, a: Args, token: string, f: Fetch = 
       return `Descargado en ${p}`;
     }
     case "create_draft": {
+      const files = attachmentFiles(a.attachments);
       const m = await graph(f, token, "POST", "/me/messages", message(a));
-      return `Borrador guardado (id ${m.id}). No se envió.`;
+      await attach(f, token, m.id, files);
+      return `Borrador guardado (id ${m.id})${files.length ? ` con ${files.length} adjunto(s)` : ""}. No se envió.`;
     }
-    case "send_message":
-      await graph(f, token, "POST", "/me/sendMail", { message: message(a), saveToSentItems: true });
+    case "add_attachment": {
+      const files = attachmentFiles(a.attachments);
+      if (!files.length) throw new Error("Falta qué archivos adjuntar («attachments»).");
+      await attach(f, token, need(a, "id"), files);
+      return `Adjuntado(s) al borrador: ${files.map((x) => x.name).join(", ")}. No se envió.`;
+    }
+    case "send_message": {
+      const files = attachmentFiles(a.attachments);
+      if (!files.length) {
+        await graph(f, token, "POST", "/me/sendMail", { message: message(a), saveToSentItems: true });
+        return "Enviado.";
+      }
+      // Con adjuntos: borrador, adjuntos (los grandes por partes) y enviar ese borrador.
+      const m = await graph(f, token, "POST", "/me/messages", message(a));
+      await attach(f, token, m.id, files);
+      await graph(f, token, "POST", `/me/messages/${enc(m.id)}/send`);
       return "Enviado.";
+    }
     case "reply":
       await graph(f, token, "POST", `/me/messages/${enc(need(a, "id"))}/${a.reply_all ? "replyAll" : "reply"}`, { comment: str(a.body) });
       return "Respuesta enviada.";
