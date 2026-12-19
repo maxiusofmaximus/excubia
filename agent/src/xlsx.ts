@@ -8,7 +8,7 @@ type Sheet = { name: string; path: string };
 
 const text = (e: Entry | undefined) => (e ? e.data.toString("utf8") : "");
 
-function sheetsOf(entries: Entry[]): Sheet[] {
+export function sheetsOf(entries: Entry[]): Sheet[] {
   const wb = text(entries.find((e) => e.name === "xl/workbook.xml"));
   const rels = text(entries.find((e) => e.name === "xl/_rels/workbook.xml.rels"));
   if (!wb) throw new Error("No es un libro de Excel (.xlsx) válido.");
@@ -22,7 +22,7 @@ function sheetsOf(entries: Entry[]): Sheet[] {
 
 const tText = (xml: string) => [...xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, "").matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((m) => unescapeXml(m[1])).join("");
 
-function sharedStrings(entries: Entry[]): string[] {
+export function sharedStrings(entries: Entry[]): string[] {
   return [...text(entries.find((e) => e.name === "xl/sharedStrings.xml")).matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)].map((m) => tText(m[1] ?? ""));
 }
 

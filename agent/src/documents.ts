@@ -1,10 +1,12 @@
-// Documentos de la vida diaria (Word y Excel): leer uno y crear otro a partir de él. Va como servidor MCP local para que
+// Documentos de la vida diaria (Word, Excel y PDF): leer uno y crear otro a partir de él. Va como servidor MCP local para que
 // todos los motores lo tengan. Crear o reemplazar un archivo pasa siempre por la tarjeta de Excubia.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { docxReplace, docxText } from "./docx.ts";
 import { xlsxCreate, xlsxText } from "./xlsx.ts";
+import { htmlToPdf, pdfText } from "./pdf.ts";
+import { docxHtml, xlsxHtml } from "./render.ts";
 import { privatePlace } from "./policy.ts";
 
 /** Donde Excubia deja lo que crea o descarga para la persona: Documentos\Excubia. */
@@ -46,6 +48,8 @@ export const DOCUMENT_TOOLS: Tool[] = [
       required: ["plantilla", "destino"],
     },
   },
+  { name: "pdf_leer", description: "Lee el texto de un PDF, página a página. Un PDF escaneado (una hoja firmada a mano, una foto) no tiene texto: entonces, si puedes ver archivos (Read), míralo como imagen.", inputSchema: { type: "object", properties: { ruta: { type: "string", description: "Ruta completa del .pdf." } }, required: ["ruta"] } },
+  { name: "pdf_crear", description: "Crea un PDF a partir de un Word (.docx) o un Excel (.xlsx), por ejemplo para enviar la bitácora en PDF. Sin «destino», va a Documentos\\Excubia con el mismo nombre.", inputSchema: { type: "object", properties: { origen: { type: "string", description: "Ruta del .docx o .xlsx." }, destino: { type: "string", description: "Ruta o nombre del .pdf." }, reemplazar: { type: "boolean", description: "Solo si la persona pidió sobrescribir un archivo que ya existe." } }, required: ["origen"] } },
 ];
 
 function officePath(p: unknown, ext: "docx" | "xlsx"): string {
@@ -99,6 +103,32 @@ export async function callDocumentTool(name: string, a: Record<string, unknown>)
       writeFileSync(to, doc);
       const missing = changes.filter((_, i) => !counts[i]).map((c) => `«${c.buscar}»`);
       return `Creado ${to} (${counts.reduce((x, y) => x + y, 0)} textos cambiados, ${cells.length - missingSheets.length} celdas escritas).${missing.length ? ` No se encontró: ${missing.join(", ")}.` : ""}${missingSheets.length ? ` No existe la hoja: ${missingSheets.join(", ")}.` : ""}`;
+    }
+    case "pdf_leer": {
+      const p = path.resolve(String(a.ruta ?? "").trim());
+      if (privatePlace(p)) throw new Error("Esa ruta tiene datos privados de otra aplicación; no se abre.");
+      if (!/\.pdf$/i.test(p)) throw new Error("Solo archivos .pdf.");
+      if (!existsSync(p)) throw new Error(`No existe ${p}.`);
+      const { pages } = pdfText(readFileSync(p));
+      const chars = pages.join("").replace(/\s/g, "").length;
+      if (chars < 20 * Math.max(1, pages.length)) return `El PDF tiene ${pages.length} página(s) y casi no tiene texto: parece escaneado (una hoja firmada, una foto). Si puedes ver archivos, ábrelo con Read para verlo como imagen.${chars ? `\n\nLo poco que tiene:\n${pages.join("\n")}` : ""}`;
+      const text = pages.map((t, i) => `== Página ${i + 1}\n${t}`).join("\n\n");
+      return text.length > 60_000 ? `${text.slice(0, 60_000)}…` : text;
+    }
+    case "pdf_crear": {
+      const src = path.resolve(String(a.origen ?? "").trim());
+      if (privatePlace(src)) throw new Error("Esa ruta tiene datos privados de otra aplicación; no se abre.");
+      const kind = /\.docx$/i.test(src) ? "docx" : /\.xlsx$/i.test(src) ? "xlsx" : undefined;
+      if (!kind) throw new Error("El origen tiene que ser un Word (.docx) o un Excel (.xlsx).");
+      if (!existsSync(src)) throw new Error(`No existe ${src}.`);
+      const raw = String(a.destino ?? "").trim() || path.basename(src).replace(/\.(docx|xlsx)$/i, ".pdf");
+      const to = path.resolve(path.isAbsolute(raw) ? raw : excubiaDocs(raw.endsWith(".pdf") ? raw : `${raw}.pdf`));
+      if (privatePlace(to)) throw new Error("No se guarda en una carpeta con datos privados de otra aplicación.");
+      if (existsSync(to) && a.reemplazar !== true) throw new Error(`Ya existe ${to}. Elige otro nombre, o pide a la persona si quiere sobrescribirlo.`);
+      mkdirSync(path.dirname(to), { recursive: true });
+      const buf = readFileSync(src);
+      await htmlToPdf(kind === "docx" ? docxHtml(buf) : xlsxHtml(buf), to);
+      return `Creado ${to}. Es una versión impresa hecha por Excubia (sin Office): revisa que se vea como esperas antes de enviarla.`;
     }
     default:
       throw new Error(`No existe la herramienta ${name}.`);
