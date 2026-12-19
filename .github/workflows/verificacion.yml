@@ -4,7 +4,7 @@ name: Verificación TLA-ts
 on:
   push:
     branches: [main]
-    paths: ["verificacion/**", "app/src/lib/session.ts", "agent/src/due.ts", ".github/workflows/verificacion.yml"]
+    paths: ["verificacion/**", "app/src/lib/session.ts", "agent/src/due.ts", "core/crates/server/src/hub.rs", ".github/workflows/verificacion.yml"]
   workflow_dispatch:
 jobs:
   tla:
