@@ -151,6 +151,15 @@ void main() {
     expect(s.queued, isEmpty);
   });
 
+  test('lo que entra en cola mientras arranca el turno sigue esperando', () {
+    final s = run([
+      {'type': 'queued', 'text': 'a'},
+      {'type': 'queued', 'text': 'b'},
+      {'type': 'user', 'text': 'a', 'carried': 1},
+    ]);
+    expect(s.queued, ['b']);
+  });
+
   test('la copia separada se ve hasta que se traen los cambios', () {
     var s = run([{'type': 'user', 'text': 'carrito'}, {'type': 'worktree', 'branch': 'excubia/carrito-1'}]);
     expect(s.copyBranch, 'excubia/carrito-1');

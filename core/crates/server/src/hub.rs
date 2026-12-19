@@ -294,7 +294,13 @@ fn queued_messages(history: &[Value]) -> Vec<String> {
     let mut out = Vec::new();
     for e in history {
         match kind(e) {
-            Some("user") | Some("queue_cleared") => out.clear(),
+            // `carried`: cuántos de la cola llevó ese mensaje. Los que entraron después (mientras el turno
+            // arrancaba) siguen esperando. Sin el dato (historial antiguo): los llevó todos.
+            Some("user") => match e.get("carried").and_then(Value::as_u64) {
+                Some(n) => drop(out.drain(..(n as usize).min(out.len()))),
+                None => out.clear(),
+            },
+            Some("queue_cleared") => out.clear(),
             Some("queued") => out.extend(e.get("text").and_then(Value::as_str).map(str::to_owned)),
             _ => {}
         }
@@ -941,7 +947,7 @@ impl Hub {
         if profile.as_object().is_some_and(|p| !p.is_empty()) {
             msg_profile = Some(profile);
         }
-        self.publish(json!({ "type": "user", "text": shown.unwrap_or(text), "origin": origin, "folder": folder, "conversationId": id }));
+        self.publish(json!({ "type": "user", "text": shown.unwrap_or(text), "carried": queued.len(), "origin": origin, "folder": folder, "conversationId": id }));
         let mut msg = json!({ "type": "prompt", "text": for_alfred, "folder": folder, "conversationId": id });
         if let Some(sid) = session_id.filter(|_| !moved) {
             msg["sessionId"] = json!(sid);
@@ -1703,6 +1709,18 @@ mod tests {
     fn the_list_preview_is_plain_text() {
         assert_eq!(preview("## Hecho\n\nCon ese dato, **dile** que `npm test` pasa.\n- uno\n|---|---|"), "Hecho Con ese dato, dile que npm test pasa. uno");
         assert_eq!(preview(&"a".repeat(300)).chars().count(), 140);
+    }
+
+    #[test]
+    fn a_message_queued_while_the_turn_starts_is_not_lost() {
+        // Lo encontró TLA-ts (verificacion/hub.tla.ts): «dos» entra en cola entre que el turno de «uno» se marca
+        // y se anota; el `user` de «uno» no lo llevó, así que no debe borrarlo.
+        let h = [json!({ "type": "queued", "text": "dos" }), json!({ "type": "user", "text": "uno", "carried": 0 })];
+        assert_eq!(queued_messages(&h), vec!["dos".to_owned()]);
+        let h = [json!({ "type": "queued", "text": "a" }), json!({ "type": "queued", "text": "b" }), json!({ "type": "user", "text": "a", "carried": 1 })];
+        assert_eq!(queued_messages(&h), vec!["b".to_owned()]);
+        let old = [json!({ "type": "queued", "text": "a" }), json!({ "type": "user", "text": "a" })];
+        assert!(queued_messages(&old).is_empty(), "historial antiguo: los llevó todos");
     }
 
     #[test]

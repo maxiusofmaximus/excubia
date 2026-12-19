@@ -138,6 +138,9 @@ describe("cola", () => {
     expect(s.queued).toEqual([]);
     s = reduce(reduce(s, { type: "queued", text: "mejor no" }), { type: "queue_cleared" });
     expect(s.queued).toEqual([]);
+    // Lo que entró en cola mientras arrancaba el turno sigue esperando (`carried`: cuántos llevó).
+    s = run([{ type: "queued", text: "a" }, { type: "queued", text: "b" }, { type: "user", text: "a", carried: 1 }]);
+    expect(s.queued).toEqual(["b"]);
   });
 });
 

@@ -237,7 +237,8 @@ Session _reduce(Session s, Map<String, dynamic> e) {
         clearCheck: true,
         problems: const [], // un mensaje nuevo responde a lo que faltaba
         ready: 0, // y lleva las respuestas guardadas
-        queued: const [], // y lo que esperaba en cola
+        // y lo que esperaba en cola (`carried`: cuántos llevó; los que entraron después siguen esperando)
+        queued: e['carried'] is int ? s.queued.skip(e['carried'] as int).toList() : const [],
         clearJudging: true,
         started: false,
         folder: e['folder'] is String ? e['folder'] as String : null,

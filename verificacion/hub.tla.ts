@@ -27,8 +27,8 @@ let publicadas: Card[] = [];
 /** `approval` que recibió Alfred. */
 let aprobaciones: Card[] = [];
 
-/** queued_messages: lo que espera en cola según el historial. */
-const cola = (h: Ev[]): number[] => h.reduce((out: number[], e: Ev) => (e.k === "user" ? [] : [...out, e.t]), [] as number[]);
+/** queued_messages: lo que espera en cola según el historial (`user` quita solo los que llevó, `carried`). */
+const cola = (h: Ev[]): number[] => h.reduce((out: number[], e: Ev) => (e.k === "user" ? out.slice(e.lleva.length) : [...out, e.t]), [] as number[]);
 
 /** La persona escribe (desde el PC o el móvil): Hub::send. */
 export const escribe = (t: 1 | 2 | 3) => {
