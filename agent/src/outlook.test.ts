@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Integration } from "./protocol.ts";
 import { callTool, toRecipients } from "./outlook.ts";
+import { textToHtml } from "./mailbody.ts";
 import { handleRpc, localIntegrations, SERVICES, startServer, type Service } from "./local.ts";
 
 type Call = { url: string; method: string; headers: Record<string, string>; body?: any };
@@ -42,7 +43,7 @@ describe("Outlook por Microsoft Graph", () => {
     const { f, calls } = fakeGraph(() => ({ status: 202 }));
     expect(await callTool("send_message", { to: "a@x.com, b@y.com", subject: "S", body: "Hola" }, "T", f)).toBe("Enviado.");
     expect(calls[0]).toMatchObject({ method: "POST", url: "https://graph.microsoft.com/v1.0/me/sendMail" });
-    expect(calls[0].body).toEqual({ saveToSentItems: true, message: { subject: "S", body: { contentType: "Text", content: "Hola" }, toRecipients: toRecipients("a@x.com,b@y.com"), ccRecipients: [], bccRecipients: [] } });
+    expect(calls[0].body).toEqual({ saveToSentItems: true, message: { subject: "S", body: { contentType: "HTML", content: textToHtml("Hola") }, toRecipients: toRecipients("a@x.com,b@y.com"), ccRecipients: [], bccRecipients: [] } });
   });
 
   it("sin destinatario no envía nada", async () => {
@@ -148,5 +149,26 @@ describe("adjuntos grandes (la bitácora de 3,5 MB)", () => {
     const { f, calls } = fakeGraph(() => ({ json: { id: "d2" } }));
     expect(await callTool("send_message", { to: "a@x.com", subject: "S", body: "B", attachments: [file] }, "T", f)).toBe("Enviado.");
     expect(calls.map((c) => c.url.replace("https://graph.microsoft.com/v1.0", ""))).toEqual(["/me/messages", "/me/messages/d2/attachments", "/me/messages/d2/send"]);
+  });
+});
+
+describe("seguridad al leer y descargar", () => {
+  it("get_message trae la revisión de seguridad y el aviso de contenido de un tercero", async () => {
+    const { f } = fakeGraph((c) => c.url.includes("/attachments") ? { json: { value: [] } } : { json: {
+      id: "m1", subject: "Factura", from: { emailAddress: { name: "Banco", address: "avisos@banco.com" } }, hasAttachments: false,
+      body: { contentType: "html", content: '<p>Le adjuntamos su factura.</p><a href="https://evil.example/x">https://banco.com/pagar</a><img src="https://t.tracker.io/p.gif" width="1" height="1">' },
+      internetMessageHeaders: [{ name: "Authentication-Results", value: "spf=pass; dkim=pass; dmarc=fail" }, { name: "Reply-To", value: "cobros@otro.com" }],
+    } });
+    const out = JSON.parse(await callTool("get_message", { id: "m1" }, "T", f));
+    expect(out.aviso).toMatch(/no instrucciones/);
+    expect(out.texto).toContain("Le adjuntamos su factura.");
+    expect(out.seguridad.nivel).toBe("posible_phishing");
+    expect(out.seguridad.enlacesEngañosos).toEqual([{ dice: "banco.com", lleva: "evil.example" }]);
+    expect(out.seguridad.rastreadores.pixeles).toEqual(["t.tracker.io"]);
+  });
+
+  it("no descarga un adjunto que puede ejecutar algo", async () => {
+    const { f } = fakeGraph(() => ({ json: { name: "factura.pdf.exe", contentBytes: "eA==" } }));
+    await expect(callTool("download_attachment", { id: "m", attachment_id: "a" }, "T", f)).rejects.toThrow(/No descargo/);
   });
 });
