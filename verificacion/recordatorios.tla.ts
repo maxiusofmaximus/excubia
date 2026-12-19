@@ -10,10 +10,13 @@ let pendientes: Rec[] = [];
 let avisados: Array<{ id: Id; cuando: number; a: number }> = [];
 let creados = 0;
 let borrados = 0;
+/** Los ids ya usados: cada recordatorio nuevo lleva uno nuevo (randomUUID), nunca se repite. */
+let usados: Id[] = [];
 
 /** Alfred programa un recordatorio (cada uno con su id, como randomUUID) para ahora o más tarde. */
 export const crear = (id: Id, cuando: 1 | 2 | 3) => {
-  if (cuando < reloj || pendientes.some((r) => r.id === id) || avisados.some((r) => r.id === id)) return;
+  if (cuando < reloj || usados.includes(id)) return;
+  usados = [...usados, id];
   pendientes = [...pendientes, { id, cuando }];
   creados += 1;
 };

@@ -22,9 +22,9 @@ export const llega = (e: Evento) => {
   else s = reduce(s, { type: "reminder", texto: "x", mensaje: "⏰ x", cuando: 0, atrasado: false });
 };
 
-/** Para que la búsqueda termine: conversaciones de hasta 4 entradas en el hilo. */
+/** Para que la búsqueda termine: hasta 4 entradas en el hilo, 4 cambios de proyecto y 2 avisos de «le falta algo». */
 /** @constraint */
-export const corta = () => s.thread.length <= 4;
+export const corta = () => s.thread.length <= 4 && s.revision <= 4 && s.problems.length <= 2;
 
 /** Una tarjeta pendiente nunca aparece dos veces (la misma petición repetida no duplica la tarjeta). */
 export const sinTarjetasRepetidas = () => s.approvals.length === new Set(s.approvals.map((a) => a.id)).size;
@@ -34,4 +34,4 @@ export const tarjetaPendienteEspera = () => s.approvals.length === 0 || s.status
 
 /** El hilo solo crece: nada de lo que se mostró desaparece. */
 /** @always */
-export const hiloNoPierde = (antes: Session) => s.thread.length >= antes.thread.length;
+export const hiloNoPierde = (antes: { s: Session }) => s.thread.length >= antes.s.thread.length;
