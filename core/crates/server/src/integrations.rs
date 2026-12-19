@@ -73,7 +73,7 @@ mod tests {
         let c = catalog();
         assert!(c.len() >= 4);
         for i in &c {
-            assert!(i["url"].as_str().is_some_and(|u| u.starts_with("https://")), "{i}");
+            assert!(i["url"].as_str().is_some_and(|u| u.starts_with("https://") || u.starts_with("excubia://")), "{i}");
             assert!(i["nombre"].is_string() && i["que"].is_string() && i["detalle"].is_string(), "{i}");
         }
     }

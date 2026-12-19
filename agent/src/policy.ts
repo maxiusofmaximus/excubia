@@ -42,13 +42,14 @@ export function connectorTool(toolName: string): { service: string; tool: string
 /** La tarjeta de un conector en palabras de la persona. Enviar, borrar o compartir no se permite «siempre». */
 function connectorAsk(c: { service: string; tool: string }, toolName: string, account = "con la cuenta que tienes conectada a Claude"): Decision {
   const t = c.tool;
-  const gmail = /gmail/i.test(c.service);
+  const mail = /gmail/i.test(c.service) ? "Gmail" : /outlook/i.test(c.service) ? "Outlook" : undefined;
   let what = `usar «${t}» de ${c.service}, que puede crear o cambiar algo en tu cuenta`;
-  if (gmail && /^(send_message|reply|forward)/.test(t)) what = "enviar un correo desde tu Gmail";
-  else if (gmail && /draft/.test(t)) what = t.startsWith("delete") ? "borrar un borrador de tu Gmail" : "crear o cambiar un borrador en tu Gmail";
-  else if (gmail && /trash/.test(t)) what = t.startsWith("untrash") ? "sacar correos de la papelera de tu Gmail" : "mover correos a la papelera de tu Gmail";
-  else if (gmail && /spam/.test(t)) what = "marcar o desmarcar correos como spam en tu Gmail";
-  else if (gmail && /label/.test(t)) what = "cambiar las etiquetas de tus correos en Gmail";
+  if (mail && /^(send_message|reply|forward)/.test(t)) what = `enviar un correo desde tu ${mail}`;
+  else if (mail && /draft/.test(t)) what = t.startsWith("delete") ? `borrar un borrador de tu ${mail}` : `crear o cambiar un borrador en tu ${mail}`;
+  else if (mail && /trash/.test(t)) what = t.startsWith("untrash") ? `sacar correos de la papelera de tu ${mail}` : `mover correos a la papelera de tu ${mail}`;
+  else if (mail && /spam/.test(t)) what = `marcar o desmarcar correos como spam en tu ${mail}`;
+  else if (mail && /label/.test(t)) what = `cambiar las etiquetas de tus correos en ${mail}`;
+  else if (mail && /^(move|mark)/.test(t)) what = `ordenar tus correos en ${mail} (mover o marcar como leído)`;
   else if (/calendar/i.test(c.service) && /event/.test(t)) what = "crear, cambiar o responder un evento de tu calendario";
   const always = !/^(send|reply|forward|delete|trash|share|deploy|buy|create_project|pause|merge)/.test(t);
   return { kind: "ask", reason: `Quiere ${what} (${account}).`, ...(always ? { rule: `tool:${toolName}` } : {}) };

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResult, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { commandRule, connectorTool, decide, integrationTool, planAllows } from "./policy.ts";
+import { localIntegrations } from "./outlook.ts";
 import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls } from "./integrations.ts";
 import { classifyEngineError, retryDelay, type EngineError } from "./errors.ts";
 import { runCheck, workSnapshot } from "./check.ts";
@@ -117,6 +118,8 @@ const RETRY_NOTE = "(Reintento automático: el proveedor cortó este turno por l
 /** Un turno no se da por terminado por un corte pasajero: sin cuota o con el proveedor saturado, Alfred
  *  espera (lo dice con la hora) y sigue solo. Solo lo paran un error de verdad o la persona (Parar). */
 async function runPrompt(msg: PromptMsg): Promise<void> {
+  // Outlook y demás servidores locales: su dirección real es la del servidor que arranca aquí.
+  msg = { ...msg, integrations: await localIntegrations(msg.integrations) };
   const cid = msg.conversationId ?? "principal";
   const original = msg.text;
   for (let attempt = 0; ; attempt++) {

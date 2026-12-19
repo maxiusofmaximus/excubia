@@ -41,16 +41,18 @@ export function engineNote(engine: string): string | undefined {
 }
 
 /** Conectar entrando con Google: el cliente OAuth de la persona y su navegador. El secreto no vuelve a la pantalla. */
-function GoogleSignIn({ i, run }: { i: Integration; run: (cmd: string, args: Record<string, unknown>) => Promise<boolean> }) {
+function SignIn({ i, run }: { i: Integration; run: (cmd: string, args: Record<string, unknown>) => Promise<boolean> }) {
   const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
   const [waiting, setWaiting] = useState(false);
   const [own, setOwn] = useState(false);
   const simple = !!i.clienteIncluido && !own;
+  const microsoft = i.clave?.tipo === "microsoft";
+  const who = microsoft ? "Microsoft" : "Google";
   const connected = !!i.cuenta && !i.faltaClave;
   const connect = async () => {
     setWaiting(true);
-    const ok = await run("integration_google", simple ? { id: i.id } : { id: i.id, clientId, clientSecret: secret });
+    const ok = await run("integration_signin", simple ? { id: i.id } : { id: i.id, clientId, clientSecret: secret });
     setWaiting(false);
     if (!ok) return;
     setClientId("");
@@ -61,23 +63,23 @@ function GoogleSignIn({ i, run }: { i: Integration; run: (cmd: string, args: Rec
     return (
       <div className="flex items-center gap-3 text-xs">
         <span className="flex-1 text-muted-foreground">Conectada con <b className="text-foreground">{i.cuenta}</b>. El permiso se guarda en el almacén de credenciales de Windows.</span>
-        <button className="font-semibold underline" onClick={() => void run("integration_google", { id: i.id, disconnect: true })}>Desconectar</button>
+        <button className="font-semibold underline" onClick={() => void run("integration_signin", { id: i.id, disconnect: true })}>Desconectar</button>
       </div>
     );
   const input = "min-w-0 flex-1 border-2 border-foreground bg-background px-3 py-1.5 font-mono text-sm";
   return (
     <>
       <p className="text-xs text-muted-foreground">
-        {i.cuenta ? <>Google ya no acepta el permiso de <b>{i.cuenta}</b> (pasa a los 7 días si el proyecto está en modo de prueba): vuelve a entrar. </> : null}
+        {i.cuenta ? <>{who} ya no acepta el permiso de <b>{i.cuenta}</b>{microsoft ? "" : " (pasa a los 7 días si el proyecto está en modo de prueba)"}: vuelve a entrar. </> : null}
         {simple ? (
-          <>Pulsa el botón, elige la cuenta de Gmail que quieras y da el permiso en tu navegador.{" "}
-            <button className="font-semibold text-foreground underline" onClick={() => setOwn(true)}>Usar mi propio cliente de Google</button>
+          <>Pulsa el botón, elige la cuenta de {i.nombre} que quieras y da el permiso en tu navegador.{" "}
+            <button className="font-semibold text-foreground underline" onClick={() => setOwn(true)}>Usar mi propio cliente de {who}</button>
           </>
         ) : (
           <>
             {i.clave!.para}{" "}
             <button className="inline-flex items-center gap-1 font-semibold text-foreground underline" onClick={() => void openUrl(i.clave!.donde)}>
-              Abrir Google Cloud <ExternalLink className="size-3" />
+              {microsoft ? "Abrir Microsoft Entra" : "Abrir Google Cloud"} <ExternalLink className="size-3" />
             </button>
           </>
         )}
@@ -85,10 +87,10 @@ function GoogleSignIn({ i, run }: { i: Integration; run: (cmd: string, args: Rec
       <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void connect(); }}>
         {!simple && <>
         <input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder={i.clave!.pista} aria-label={`ID de cliente de ${i.nombre}`} autoComplete="off" spellCheck={false} className={input} />
-        <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Secreto del cliente" aria-label={`Secreto del cliente de ${i.nombre}`} autoComplete="off" spellCheck={false} className={input} />
+        {!microsoft && <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Secreto del cliente" aria-label={`Secreto del cliente de ${i.nombre}`} autoComplete="off" spellCheck={false} className={input} />}
         </>}
-        <Button type="submit" disabled={waiting || (!simple && (!clientId.trim() || !secret.trim()))}>
-          <KeyRound /> {waiting ? "Esperando a Google…" : "Entrar con Google"}
+        <Button type="submit" disabled={waiting || (!simple && (!clientId.trim() || (!microsoft && !secret.trim())))}>
+          <KeyRound /> {waiting ? `Esperando a ${who}…` : `Entrar con ${who}`}
         </Button>
       </form>
       {waiting && <p className="text-xs text-muted-foreground">Se abrió tu navegador: elige la cuenta y da el permiso. Tienes diez minutos.</p>}
@@ -138,8 +140,8 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
         )}
       </div>
 
-      {i.clave?.tipo === "google" ? (
-        <div className="space-y-2 border-t pt-3"><GoogleSignIn i={i} run={run} /></div>
+      {i.clave?.tipo === "google" || i.clave?.tipo === "microsoft" ? (
+        <div className="space-y-2 border-t pt-3"><SignIn i={i} run={run} /></div>
       ) : i.clave && (
         <div className="space-y-2 border-t pt-3">
           {askKey ? (

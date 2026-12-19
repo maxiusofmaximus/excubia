@@ -84,3 +84,14 @@ describe("Gmail propio (integración que se conecta entrando con Google)", () =>
     expect(decide("mcp__gmail__create_draft", {}, folder, { integrations })).toMatchObject({ kind: "ask", rule: "tool:mcp__gmail__create_draft" });
   });
 });
+
+describe("Outlook (servidor local de Excubia por Microsoft Graph)", () => {
+  const integrations = [{ id: "outlook", lectura: false, libres: ["search_messages", "get_message", "list_folders", "list_drafts"] }];
+  it("leer pasa; enviar y borrar piden tarjeta sin «siempre»; ordenar sí admite «siempre»", () => {
+    expect(decide("mcp__outlook__search_messages", {}, folder, { ...free, integrations })).toEqual({ kind: "allow" });
+    expect(decide("mcp__outlook__send_message", {}, folder, { ...free, integrations })).toEqual({ kind: "ask", reason: "Quiere enviar un correo desde tu Outlook (con la cuenta que conectaste en Integraciones)." });
+    expect(decide("mcp__outlook__reply", {}, folder, { ...free, integrations })).not.toHaveProperty("rule");
+    expect(decide("mcp__outlook__trash_message", {}, folder, { integrations })).toEqual({ kind: "ask", reason: "Quiere mover correos a la papelera de tu Outlook (con la cuenta que conectaste en Integraciones)." });
+    expect(decide("mcp__outlook__mark_read", {}, folder, { integrations })).toMatchObject({ kind: "ask", rule: "tool:mcp__outlook__mark_read" });
+  });
+});

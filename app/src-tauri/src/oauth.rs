@@ -1,0 +1,324 @@
+//! Conectar una cuenta (Gmail con Google, Outlook con Microsoft) con su propio inicio de sesión: la persona entra en su
+//! navegador con el cliente de Excubia (o con el suyo) y Excubia guarda el permiso (refresh token) en el almacén de
+//! Windows. En cada turno, el agente recibe solo una clave de acceso de una hora; el permiso nunca sale de aquí.
+
+use keyring::Entry;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const SERVICE: &str = "dev.excubia.app";
+const WAIT: Duration = Duration::from_secs(600);
+
+/// Con quién se entra y qué se pide.
+pub struct Provider {
+    /// Para los mensajes: «Google», «Microsoft».
+    pub name: &'static str,
+    auth: &'static str,
+    token: &'static str,
+    revoke: Option<&'static str>,
+    profile: &'static str,
+    /// Dónde viene la cuenta en la respuesta del perfil (la primera que haya).
+    profile_fields: &'static [&'static str],
+    scopes: &'static str,
+    extra: &'static [(&'static str, &'static str)],
+    /// Google pide el secreto del cliente también en una app de escritorio; Microsoft (cliente público) no.
+    needs_secret: bool,
+    client_suffix: Option<&'static str>,
+    builtin: fn() -> Option<(&'static str, &'static str)>,
+    denied: &'static str,
+}
+
+pub static GOOGLE: Provider = Provider {
+    name: "Google",
+    auth: "https://accounts.google.com/o/oauth2/v2/auth",
+    token: "https://oauth2.googleapis.com/token",
+    revoke: Some("https://oauth2.googleapis.com/revoke"),
+    profile: "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+    profile_fields: &["emailAddress"],
+    // Leer, redactar y enviar, y ordenar (etiquetas, papelera). Enviar o cambiar algo pasa siempre por la tarjeta de Excubia.
+    scopes: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify",
+    extra: &[("access_type", "offline"), ("prompt", "consent")],
+    needs_secret: true,
+    client_suffix: Some(".apps.googleusercontent.com"),
+    // El cliente de Excubia, puesto al compilar (nunca en el repositorio). En una app de escritorio Google no trata ese
+    // secreto como secreto (PKCE protege).
+    builtin: || match (option_env!("EXCUBIA_GOOGLE_CLIENT_ID"), option_env!("EXCUBIA_GOOGLE_CLIENT_SECRET")) {
+        (Some(id), Some(secret)) if !id.trim().is_empty() && !secret.trim().is_empty() => Some((id, secret)),
+        _ => None,
+    },
+    denied: "No diste el permiso en Google (o la cuenta no está entre los usuarios de prueba del proyecto).",
+};
+
+pub static MICROSOFT: Provider = Provider {
+    name: "Microsoft",
+    // «common»: cuentas personales (Outlook.com, Hotmail) y de trabajo o estudios, si el registro de la app las admite.
+    auth: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    token: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    revoke: None,
+    profile: "https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName",
+    profile_fields: &["mail", "userPrincipalName"],
+    scopes: "offline_access User.Read Mail.ReadWrite Mail.Send",
+    extra: &[("prompt", "select_account")],
+    needs_secret: false,
+    client_suffix: None,
+    builtin: || option_env!("EXCUBIA_MICROSOFT_CLIENT_ID").filter(|id| !id.trim().is_empty()).map(|id| (id, "")),
+    denied: "No diste el permiso en Microsoft.",
+};
+
+/// El proveedor de un tipo de clave del catálogo («google», «microsoft»).
+pub fn provider(tipo: &str) -> Option<&'static Provider> {
+    match tipo {
+        "google" => Some(&GOOGLE),
+        "microsoft" => Some(&MICROSOFT),
+        _ => None,
+    }
+}
+
+impl Provider {
+    /// El cliente de Excubia para este proveedor, si se compiló con él.
+    pub fn builtin(&self) -> Option<(&'static str, &'static str)> {
+        (self.builtin)()
+    }
+    pub fn needs_secret(&self) -> bool {
+        self.needs_secret
+    }
+}
+
+/// La clave de acceso de esta hora de cada integración, para no pedir otra en cada turno.
+static ACCESS: Mutex<Option<HashMap<String, (String, Instant)>>> = Mutex::new(None);
+
+fn cache(id: &str, value: Option<(String, Instant)>) {
+    let mut g = ACCESS.lock().unwrap_or_else(|e| e.into_inner());
+    let map = g.get_or_insert_with(HashMap::new);
+    match value {
+        Some(v) => map.insert(id.to_owned(), v),
+        None => map.remove(id),
+    };
+}
+
+fn cached(id: &str) -> Option<String> {
+    let g = ACCESS.lock().unwrap_or_else(|e| e.into_inner());
+    g.as_ref()?.get(id).filter(|(_, until)| Instant::now() < *until).map(|(t, _)| t.clone())
+}
+
+fn entry(id: &str) -> Result<Entry, String> {
+    Entry::new(SERVICE, &format!("integracion:{id}")).map_err(|e| e.to_string())
+}
+
+fn stored(id: &str) -> Option<Value> {
+    serde_json::from_str(&entry(id).ok()?.get_password().ok()?).ok()
+}
+
+/// Con qué cuenta está conectada (para la pantalla), si lo está.
+pub fn account(id: &str) -> Option<String> {
+    stored(id)?["cuenta"].as_str().map(str::to_owned)
+}
+
+fn random(bytes: usize) -> Result<String, String> {
+    use base64::Engine;
+    let mut buf = vec![0u8; bytes];
+    getrandom::fill(&mut buf).map_err(|e| e.to_string())?;
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf))
+}
+
+fn form(pairs: &[(&str, &str)]) -> String {
+    url::form_urlencoded::Serializer::new(String::new()).extend_pairs(pairs).finish()
+}
+
+/// Las llamadas van en su propio hilo: el cliente bloqueante no puede correr dentro del runtime de tokio.
+fn post(url: &'static str, body: String) -> Result<Value, String> {
+    std::thread::spawn(move || {
+        let r = reqwest::blocking::Client::new()
+            .post(url)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(body)
+            .timeout(Duration::from_secs(30))
+            .send()
+            .map_err(|e| e.to_string())?;
+        let v: Value = serde_json::from_str(&r.text().map_err(|e| e.to_string())?).unwrap_or(Value::Null);
+        Ok(v)
+    })
+    .join()
+    .map_err(|_| "falló la conexión".to_string())?
+}
+
+fn email(p: &'static Provider, access: String) -> Result<String, String> {
+    std::thread::spawn(move || {
+        let r = reqwest::blocking::Client::new().get(p.profile).bearer_auth(access).timeout(Duration::from_secs(30)).send().map_err(|e| e.to_string())?;
+        let v: Value = serde_json::from_str(&r.text().map_err(|e| e.to_string())?).unwrap_or(Value::Null);
+        p.profile_fields
+            .iter()
+            .find_map(|f| v[*f].as_str().filter(|s| !s.is_empty()).map(str::to_owned))
+            .ok_or_else(|| format!("{} no dio la cuenta: revisa que la API de correo esté activada para el cliente.", p.name))
+    })
+    .join()
+    .map_err(|_| "falló la conexión".to_string())?
+}
+
+/// Lo que el proveedor manda de vuelta al navegador: `GET /?code=…&state=…` (o `error=…`).
+fn callback(line: &str) -> Option<Vec<(String, String)>> {
+    let path = line.split_whitespace().nth(1)?;
+    let query = path.split_once('?')?.1;
+    Some(url::form_urlencoded::parse(query.as_bytes()).into_owned().collect())
+}
+
+fn check_client(p: &Provider, client_id: &str, client_secret: &str) -> Result<(), String> {
+    let bad_id = client_id.is_empty() || p.client_suffix.is_some_and(|s| !client_id.ends_with(s));
+    if bad_id || (p.needs_secret && client_secret.is_empty()) {
+        return Err(match p.client_suffix {
+            Some(s) => format!("Pon el ID de cliente (termina en {s}) y su secreto."),
+            None => "Pon el ID de aplicación (cliente) de tu registro.".into(),
+        });
+    }
+    Ok(())
+}
+
+/// Entrar: abre el navegador, espera la respuesta (diez minutos) y guarda el permiso. Devuelve la cuenta.
+pub fn connect(p: &'static Provider, id: &str, client_id: &str, client_secret: &str, open: impl FnOnce(&str)) -> Result<String, String> {
+    let (client_id, client_secret) = (client_id.trim(), client_secret.trim());
+    check_client(p, client_id, client_secret)?;
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let redirect = format!("http://127.0.0.1:{}", listener.local_addr().map_err(|e| e.to_string())?.port());
+    let verifier = random(48)?;
+    let state = random(16)?;
+    let challenge = {
+        use base64::Engine;
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+    };
+    let mut pairs = vec![
+        ("client_id", client_id),
+        ("redirect_uri", redirect.as_str()),
+        ("response_type", "code"),
+        ("scope", p.scopes),
+        ("code_challenge", challenge.as_str()),
+        ("code_challenge_method", "S256"),
+        ("state", state.as_str()),
+    ];
+    pairs.extend_from_slice(p.extra);
+    open(&format!("{}?{}", p.auth, form(&pairs)));
+
+    // La respuesta del navegador; otras visitas (favicon…) se ignoran.
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let until = Instant::now() + WAIT;
+    let params = loop {
+        if Instant::now() > until {
+            return Err(format!("No llegó la respuesta de {} en diez minutos. Vuelve a intentarlo.", p.name));
+        }
+        let Ok((mut stream, _)) = listener.accept() else {
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        };
+        let _ = stream.set_nonblocking(false);
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut line = String::new();
+        let _ = BufReader::new(&stream).read_line(&mut line);
+        let Some(params) = callback(&line) else {
+            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+            continue;
+        };
+        let ok = params.iter().any(|(k, _)| k == "code");
+        let text = if ok { "Listo: ya puedes cerrar esta pestaña y volver a Excubia." } else { "No se conectó. Vuelve a Excubia para intentarlo de nuevo." };
+        let body = format!("<!doctype html><meta charset=utf-8><title>Excubia</title><p style=\"font:18px system-ui;margin:3em\">{text}</p>");
+        let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+        break params;
+    };
+    let get = |k: &str| params.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    if let Some(e) = get("error") {
+        return Err(if e == "access_denied" { p.denied.into() } else { format!("{} respondió: {}", p.name, get("error_description").unwrap_or(e)) });
+    }
+    if get("state").as_deref() != Some(state.as_str()) {
+        return Err("La respuesta no era de este intento de conexión. Vuelve a intentarlo.".into());
+    }
+    let code = get("code").ok_or(format!("{} no mandó el código.", p.name))?;
+    let mut body = vec![("code", code.as_str()), ("client_id", client_id), ("redirect_uri", redirect.as_str()), ("grant_type", "authorization_code"), ("code_verifier", verifier.as_str())];
+    if p.needs_secret {
+        body.push(("client_secret", client_secret));
+    }
+    let tok = post(p.token, form(&body))?;
+    let (Some(access), Some(refresh)) = (tok["access_token"].as_str(), tok["refresh_token"].as_str()) else {
+        return Err(format!("{} no dio el permiso: {}", p.name, tok["error_description"].as_str().or(tok["error"].as_str()).unwrap_or("respuesta inesperada")));
+    };
+    let cuenta = email(p, access.to_owned())?;
+    let blob = json!({ "cliente": client_id, "secreto": client_secret, "refresh": refresh, "cuenta": cuenta });
+    entry(id)?.set_password(&blob.to_string()).map_err(|e| e.to_string())?;
+    let secs = tok["expires_in"].as_u64().unwrap_or(3600);
+    cache(id, Some((access.to_owned(), Instant::now() + Duration::from_secs(secs.saturating_sub(120)))));
+    Ok(cuenta)
+}
+
+/// La clave de acceso de esta hora (la renueva con el permiso guardado). Sin conexión o con el permiso retirado, nada.
+pub fn access_token(p: &'static Provider, id: &str) -> Option<String> {
+    if let Some(t) = cached(id) {
+        return Some(t);
+    }
+    let mut s = stored(id)?;
+    let mut body = vec![("client_id", s["cliente"].as_str()?), ("refresh_token", s["refresh"].as_str()?), ("grant_type", "refresh_token")];
+    if p.needs_secret {
+        body.push(("client_secret", s["secreto"].as_str()?));
+    } else {
+        body.push(("scope", p.scopes));
+    }
+    let tok = post(p.token, form(&body)).ok()?;
+    let access = tok["access_token"].as_str()?.to_owned();
+    // Microsoft cambia el permiso en cada renovación: se guarda el nuevo.
+    if let Some(r) = tok["refresh_token"].as_str().filter(|r| Some(*r) != s["refresh"].as_str()) {
+        s["refresh"] = json!(r);
+        if let Ok(e) = entry(id) {
+            let _ = e.set_password(&s.to_string());
+        }
+    }
+    let secs = tok["expires_in"].as_u64().unwrap_or(3600);
+    cache(id, Some((access.clone(), Instant::now() + Duration::from_secs(secs.saturating_sub(120)))));
+    Some(access)
+}
+
+/// Desconectar: retira el permiso en el proveedor (si se puede) y lo borra de este PC.
+pub fn disconnect(p: &'static Provider, id: &str) -> Result<(), String> {
+    if let (Some(revoke), Some(r)) = (p.revoke, stored(id).and_then(|s| s["refresh"].as_str().map(str::to_owned))) {
+        let _ = post(revoke, form(&[("token", &r)]));
+    }
+    cache(id, None);
+    match entry(id)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lee_la_respuesta_del_navegador() {
+        let p = callback("GET /?state=abc&code=4%2F0Ab&scope=x HTTP/1.1").unwrap();
+        assert!(p.contains(&("code".into(), "4/0Ab".into())) && p.contains(&("state".into(), "abc".into())));
+        assert!(callback("GET /favicon.ico HTTP/1.1").is_none());
+    }
+
+    #[test]
+    fn rechaza_un_cliente_que_no_es_de_google() {
+        assert!(connect(&GOOGLE, "gmail", "cualquier-cosa", "x", |_| panic!("no abre el navegador")).is_err());
+        assert!(connect(&GOOGLE, "gmail", "1-a.apps.googleusercontent.com", " ", |_| panic!("no abre el navegador")).is_err());
+    }
+
+    #[test]
+    fn microsoft_no_pide_secreto() {
+        assert!(check_client(&MICROSOFT, "11111111-2222-3333-4444-555555555555", "").is_ok());
+        assert!(check_client(&MICROSOFT, "", "").is_err());
+    }
+
+    #[test]
+    fn cada_integracion_tiene_su_clave_de_acceso() {
+        cache("a", Some(("ta".into(), Instant::now() + Duration::from_secs(60))));
+        cache("b", Some(("tb".into(), Instant::now() + Duration::from_secs(60))));
+        assert_eq!(cached("a").as_deref(), Some("ta"));
+        assert_eq!(cached("b").as_deref(), Some("tb"));
+        cache("a", None);
+        assert!(cached("a").is_none());
+    }
+}

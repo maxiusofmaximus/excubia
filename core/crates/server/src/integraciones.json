@@ -55,5 +55,17 @@
     "lectura": false,
     "libres": ["search_threads", "get_thread", "get_message", "list_labels", "list_drafts", "get_draft", "list_filters"],
     "web": "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server"
+  },
+  {
+    "id": "outlook",
+    "nombre": "Outlook",
+    "que": "Leer, buscar y redactar correos de Outlook o Hotmail",
+    "detalle": "Alfred busca y lee tus correos, y prepara borradores. Enviar, responder, reenviar, mover o borrar siempre te pide permiso con una tarjeta que dice a quién va y qué dice. Va por Microsoft Graph desde tu PC, sin servidores de terceros.",
+    "url": "excubia://outlook",
+    "cabeceras": {},
+    "clave": { "necesaria": true, "tipo": "microsoft", "cabecera": "Authorization", "formato": "Bearer {}", "pista": "ID de aplicación (cliente)", "donde": "https://entra.microsoft.com/#view=Microsoft_AAD_RegisteredApps.ApplicationsListBlade", "para": "El ID de aplicación (cliente) de un registro de Microsoft Entra con la plataforma «Aplicaciones móviles y de escritorio» y los permisos Mail.ReadWrite y Mail.Send. Luego entras con la cuenta de Outlook que quieras." },
+    "lectura": false,
+    "libres": ["search_messages", "get_message", "list_folders", "list_drafts"],
+    "web": "https://learn.microsoft.com/graph/outlook-mail-concept-overview"
   }
 ]

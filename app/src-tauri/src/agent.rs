@@ -121,7 +121,7 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let voice_dir = data_dir.clone();
     hub.set_transcriber(Arc::new(move |wav: &[u8]| crate::voice::transcribe(&voice_dir, wav, "es")));
     // Claves de las integraciones: del almacén de Windows, solo al armar cada turno.
-    hub.set_secrets(Arc::new(|id: &str| if google(id) { crate::google_oauth::access_token(id) } else { crate::integration_keys::load(id) }));
+    hub.set_secrets(Arc::new(|id: &str| if let Some(p) = signin(id) { crate::oauth::access_token(p, id) } else { crate::integration_keys::load(id) }));
     let preview_app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Ok(p) = excubia_server::preview::Preview::start().await {
@@ -561,17 +561,18 @@ pub fn integrations(state: State<'_, AgentState>) -> Result<Vec<serde_json::Valu
     Ok(with_accounts(hub(&state)?.integrations()))
 }
 
-/// Las integraciones que se conectan entrando con Google (no con una clave pegada).
-fn google(id: &str) -> bool {
-    excubia_server::integrations::catalog().iter().any(|i| i["id"] == id && i["clave"]["tipo"] == "google")
+/// Las integraciones que se conectan entrando con una cuenta (Google, Microsoft) y no con una clave pegada.
+fn signin(id: &str) -> Option<&'static crate::oauth::Provider> {
+    excubia_server::integrations::catalog().iter().find(|i| i["id"] == id).and_then(|i| crate::oauth::provider(i["clave"]["tipo"].as_str()?))
 }
 
-/// Con qué cuenta está conectada cada integración de Google (la pantalla lo muestra; nada secreto).
+/// Con qué cuenta está conectada cada integración de inicio de sesión (la pantalla lo muestra; nada secreto).
 fn with_accounts(mut list: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
     for i in &mut list {
-        if let Some(id) = i["id"].as_str().filter(|id| google(id)).map(str::to_owned) {
-            i["clienteIncluido"] = serde_json::json!(crate::google_oauth::builtin().is_some());
-            if let Some(c) = crate::google_oauth::account(&id) {
+        let Some(id) = i["id"].as_str().map(str::to_owned) else { continue };
+        if let Some(p) = signin(&id) {
+            i["clienteIncluido"] = serde_json::json!(p.builtin().is_some());
+            if let Some(c) = crate::oauth::account(&id) {
                 i["cuenta"] = serde_json::json!(c);
             }
         }
@@ -579,29 +580,29 @@ fn with_accounts(mut list: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
     list
 }
 
-/// Entrar con Google para una integración (abre el navegador y espera): con el cliente de Excubia o con el de la persona.
-/// `disconnect`: la desconecta.
+/// Entrar con la cuenta (Google o Microsoft) de una integración: abre el navegador y espera. Con el cliente de Excubia
+/// o con el de la persona. `disconnect`: la desconecta.
 #[tauri::command]
-pub async fn integration_google(app: tauri::AppHandle, state: State<'_, AgentState>, id: String, client_id: Option<String>, client_secret: Option<String>, disconnect: Option<bool>) -> Result<Vec<serde_json::Value>, String> {
+pub async fn integration_signin(app: tauri::AppHandle, state: State<'_, AgentState>, id: String, client_id: Option<String>, client_secret: Option<String>, disconnect: Option<bool>) -> Result<Vec<serde_json::Value>, String> {
     let hub = hub(&state)?;
-    if !google(&id) {
-        return Err("Esa integración no se conecta con Google.".into());
-    }
+    let Some(p) = signin(&id) else {
+        return Err("Esa integración no se conecta entrando con una cuenta.".into());
+    };
     let job_id = id.clone();
-    let client = match (client_id, client_secret) {
-        (Some(c), Some(s)) if !c.trim().is_empty() => Some((c, s)),
-        _ => crate::google_oauth::builtin().map(|(c, s)| (c.to_owned(), s.to_owned())),
+    let client = match client_id {
+        Some(c) if !c.trim().is_empty() => Some((c, client_secret.unwrap_or_default())),
+        _ => p.builtin().map(|(c, s)| (c.to_owned(), s.to_owned())),
     };
     if disconnect != Some(true) && client.is_none() {
-        return Err("Pon el ID de cliente y el secreto de tu proyecto de Google Cloud.".into());
+        return Err(format!("Pon el ID de cliente de tu registro en {}.", p.name));
     }
     tauri::async_runtime::spawn_blocking(move || match client.filter(|_| disconnect != Some(true)) {
-        Some((c, s)) => crate::google_oauth::connect(&job_id, &c, &s, |url| {
+        Some((c, s)) => crate::oauth::connect(p, &job_id, &c, &s, |url| {
             use tauri_plugin_opener::OpenerExt;
             let _ = app.opener().open_url(url, None::<&str>);
         })
         .map(|_| ()),
-        None => crate::google_oauth::disconnect(&job_id),
+        None => crate::oauth::disconnect(p, &job_id),
     })
     .await
     .map_err(|e| e.to_string())??;
