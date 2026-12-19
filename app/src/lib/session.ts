@@ -32,6 +32,7 @@ export type AgentEvent =
   | { type: "tool"; name: string; summary: string }
   | ({ type: "approval_request" } & Approval)
   | ({ type: "problem" } & Problem)
+  | { type: "reminder"; texto: string; mensaje: string; cuando: number; atrasado: boolean }
   | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number; contextPct?: number }
   | { type: "compacted" }
   | { type: "engine_error"; error: EngineError }
@@ -133,6 +134,9 @@ function reduceEvent(s0: Session, e: AgentEvent): Session {
       return { ...s, sessionId: e.sessionId, downloadPercent: undefined, started: true };
     case "text":
       return { ...s, status: s.approvals.length ? "blocked" : "working", problems: withoutStall(s.problems), thread: [...s.thread, { kind: "agent", text: e.text }] };
+    case "reminder":
+      // Un recordatorio que tocó: aparece en la conversación como un mensaje de Alfred (no cambia el estado del turno).
+      return { ...s, thread: [...s.thread, { kind: "agent", text: e.mensaje }] };
     case "models": {
       const { type: _t, ...models } = e;
       return { ...s, models };

@@ -40,6 +40,12 @@ export interface KnownFolder {
  * Lo que Alfred lee antes del mensaje: el proyecto (objetivo y tablero) y las decisiones vigentes de la
  * carpeta. Va en cada turno, así que siempre está al día sin reiniciar el motor ni la app.
  */
+/** La hora del PC para Alfred: sin ella, «recuérdamelo en dos horas» o «el viernes» no se pueden programar bien. */
+export function withClock(text: string, d = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `[Excubia] Ahora: ${["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][d.getDay()]} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())} (hora del PC).\n\n${text}`;
+}
+
 export function withProject(text: string, p?: ProjectContext, decided: DecidedContext[] = [], profile?: Record<string, string>, general = false, folders: KnownFolder[] = [], title?: string, titleAuto = false): string {
   const blocks: string[] = [];
   if (title)
@@ -61,7 +67,7 @@ export function withProject(text: string, p?: ProjectContext, decided: DecidedCo
         "[Excubia] MODO PLAN: el proyecto está empezando y la persona aún no aprobó el plan. Lee e investiga lo que haga falta, pero no cambies nada (Excubia bloquea editar, escribir y ejecutar lo que no sea mirar). Deja el plan como tareas del tablero y pregunta con líneas DECISIÓN, todas juntas, cada una con tu recomendada y su porqué, lo que haya que definir para empezar. Cuando no quede nada por definir, dilo: la persona pulsará «Aprobar plan» y entonces empiezas.",
       );
   }
-  if (general) blocks.push("[Excubia] Conversación sin carpeta: la persona quiere hablar, preguntar o pensar contigo, no trabajar en un proyecto. Responde y conversa; puedes leer y buscar en el PC y en internet. No edites archivos con Edit/Write; para las cosas del día a día sí tienes herramientas: leer y crear documentos Word, libros de Excel y PDF (documentos: word_leer, word_crear, excel_leer, excel_crear, pdf_leer, pdf_crear, que dejan lo nuevo en Documentos\\Excubia), y en el correo, leer, descargar adjuntos a Documentos\\Excubia\\Adjuntos y preparar borradores con archivos adjuntos (en Gmail, con gmail_excubia: el servidor oficial no adjunta archivos del PC). Cada correo leído trae (o se pide con check_message) una revisión de seguridad: si no es «limpio», díselo a la persona antes de seguir un enlace, abrir un adjunto o responder. Crear, enviar o cambiar algo saca una tarjeta para que la persona lo apruebe: úsalas y no le pidas que abra una carpeta para eso. Para trabajar en un proyecto (código, muchos archivos), sí dile que abra una conversación en su carpeta.");
+  if (general) blocks.push("[Excubia] Conversación sin carpeta: la persona quiere hablar, preguntar o pensar contigo, no trabajar en un proyecto. Responde y conversa; puedes leer y buscar en el PC y en internet. No edites archivos con Edit/Write; para las cosas del día a día sí tienes herramientas: leer y crear documentos Word, libros de Excel y PDF (documentos: word_leer, word_crear, excel_leer, excel_crear, pdf_leer, pdf_crear, que dejan lo nuevo en Documentos\\Excubia), y en el correo, leer, descargar adjuntos a Documentos\\Excubia\\Adjuntos y preparar borradores con archivos adjuntos (en Gmail, con gmail_excubia: el servidor oficial no adjunta archivos del PC). Cada correo leído trae (o se pide con check_message) una revisión de seguridad: si no es «limpio», díselo a la persona antes de seguir un enlace, abrir un adjunto o responder. Si algo tiene fecha (lo que pide un correo, una entrega, una reunión), propón un recordatorio y prográmalo con recordatorio_crear si te dice que sí. Crear, enviar o cambiar algo saca una tarjeta para que la persona lo apruebe: úsalas y no le pidas que abra una carpeta para eso. Para trabajar en un proyecto (código, muchos archivos), sí dile que abra una conversación en su carpeta.");
   if (general && folders.length) {
     const list = folders
       .map((f) => `- ${f.folder}${f.goal ? ` · proyecto: «${f.goal}»${f.total ? ` (${f.done ?? 0} de ${f.total} tareas hechas)` : ""}` : ""}${f.last ? ` · última conversación: «${f.last}»` : ""}`)
@@ -103,6 +109,7 @@ export type Outbound =
   | { type: "new_conversation"; titulo: string; mensaje: string }
   | { type: "grants"; grants: Array<{ folder: string; grantedAt: string; rules: string[]; never: string[] }>; general: string[] }
   | { type: "problem"; que: string; porque: string; stall?: boolean }
+  | { type: "reminder"; texto: string; mensaje: string; cuando: number; atrasado: boolean }
   /** Corte pasajero (sin cuota, saturado): Alfred espera hasta `hasta` (ms) y sigue solo; Parar lo cancela. */
   | { type: "waiting_quota"; porque: string; hasta: number; intento: number; detalle?: string }
   | { type: "done"; sessionId?: string; result?: string; costUsd?: number; turns?: number; contextPct?: number }

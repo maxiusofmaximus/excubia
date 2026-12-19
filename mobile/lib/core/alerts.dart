@@ -39,6 +39,8 @@ class Alerts {
         return null;
       case 'approval_request':
         return alert('Alfred pide permiso', text('summary'));
+      case 'reminder':
+        return alert('Recordatorio', text('texto'));
       case 'problem':
         return e['stall'] == true ? null : alert('A Alfred le falta algo', text('que'));
       case 'waiting_quota':

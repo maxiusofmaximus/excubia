@@ -16,6 +16,15 @@ void main() {
     expect((s.thread.first as UserEntry).fromPhone, isTrue);
   });
 
+  test('un recordatorio aparece como mensaje de Alfred sin cambiar el estado', () {
+    final s = run([
+      {'type': 'done'},
+      {'type': 'reminder', 'texto': 'Enviar la bitácora 10', 'mensaje': '⏰ **Recordatorio:** Enviar la bitácora 10'},
+    ]);
+    expect((s.thread.last as AgentEntry).text, '⏰ **Recordatorio:** Enviar la bitácora 10');
+    expect(s.status, run([{'type': 'done'}]).status);
+  });
+
   test('una tarjeta bloquea hasta que alguien la responde', () {
     var s = run([
       {'type': 'user', 'text': 'sube'},

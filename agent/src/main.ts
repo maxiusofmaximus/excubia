@@ -6,6 +6,7 @@ import { z } from "zod";
 import { commandRule, connectorTool, decide, integrationTool, planAllows } from "./policy.ts";
 import { localIntegrations } from "./local.ts";
 import { recipientNote } from "./recipients.ts";
+import { startReminders } from "./reminders.ts";
 import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls } from "./integrations.ts";
 import { classifyEngineError, retryDelay, type EngineError } from "./errors.ts";
 import { runCheck, workSnapshot } from "./check.ts";
@@ -30,7 +31,7 @@ function sendText(text: string, emit: Emit): string {
   for (const n of newConversations) emit({ type: "new_conversation", ...n });
   return rest || text;
 }
-import { contextPct, contextWindow, send, summarize, withProject, type Inbound, type Integration, type Outbound } from "./protocol.ts";
+import { contextPct, contextWindow, send, summarize, withClock, withProject, type Inbound, type Integration, type Outbound } from "./protocol.ts";
 
 const pending = new Map<string, (allow: boolean, always: boolean) => void>();
 const store = new GrantStore(process.env.EXCUBIA_DATA_DIR ?? path.join(homedir(), ".excubia"));
@@ -120,7 +121,7 @@ const RETRY_NOTE = "(Reintento automático: el proveedor cortó este turno por l
  *  espera (lo dice con la hora) y sigue solo. Solo lo paran un error de verdad o la persona (Parar). */
 async function runPrompt(msg: PromptMsg): Promise<void> {
   // Outlook y demás servidores locales: su dirección real es la del servidor que arranca aquí.
-  msg = { ...msg, integrations: await localIntegrations(msg.integrations) };
+  msg = { ...msg, integrations: await localIntegrations(msg.integrations, msg.conversationId ?? "principal") };
   const cid = msg.conversationId ?? "principal";
   const original = msg.text;
   for (let attempt = 0; ; attempt++) {
@@ -330,7 +331,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         recap: msg.recap,
         // Las integraciones activas: Opencode las recibe todas (pregunta antes de cada una); Codex, solo lo que lee.
         mcp: { key: integrationsKey(msg.integrations), servers: acpServersFor(msg.integrations), config: codexConfigFor(msg.integrations) },
-        text: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known, msg.title, msg.titleAuto),
+        text: withClock(withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known, msg.title, msg.titleAuto)),
         folder: msg.folder,
         // «sonnet»/«opus» son de Claude; el resto es un modelo que el propio motor listó.
         model: msg.model && msg.model !== "sonnet" && msg.model !== "opus" ? msg.model : undefined,
@@ -375,7 +376,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   let ctxModel: string | undefined;
   try {
     const q = query({
-      prompt: withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known, msg.title, msg.titleAuto),
+      prompt: withClock(withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known, msg.title, msg.titleAuto)),
       options: {
         cwd: msg.folder,
         resume: msg.sessionId,
@@ -501,6 +502,9 @@ _(Al juez se le negó, por ser solo lectura: ${blocked.slice(0, 3).join("; ")})_
     emit({ type: "verdict", juez: name, veredicto: "revisar", resumen, error: true });
   }
 }
+
+// Los recordatorios que tocan avisan en su conversación (y Excubia los lleva al escritorio y al móvil).
+startReminders((e) => send(e as Outbound & { conversationId?: string }));
 
 const rl = createInterface({ input: process.stdin });
 rl.on("line", (line) => {

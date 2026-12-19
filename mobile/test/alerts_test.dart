@@ -13,6 +13,10 @@ void main() {
     expect(a.notice({'type': 'done'}), isNull, reason: 'sin conversación no hay aviso');
   });
 
+  test('un recordatorio se avisa en el celular', () {
+    expect(ev(Alerts(), {'type': 'reminder', 'texto': 'Enviar la bitácora 10', 'mensaje': '⏰ …'}), const Alert('c1', 'Recordatorio', 'Enviar la bitácora 10'));
+  });
+
   test('al terminar cuenta las decisiones que quedan', () {
     final a = Alerts();
     ev(a, {'type': 'decision', 'id': 'd1'});

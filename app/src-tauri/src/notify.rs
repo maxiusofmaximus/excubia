@@ -43,6 +43,7 @@ impl Notifier {
                 None
             }
             "approval_request" => notice("Alfred pide permiso", text("summary")),
+            "reminder" => notice("Recordatorio", text("texto")),
             // Tardar no es estar parado: el aviso tranquilo del vigía no merece una notificación.
             "problem" if e.get("stall").and_then(Value::as_bool) == Some(true) => None,
             // Corte pasajero: se avisa una vez (el primer intento) y Alfred sigue solo.
@@ -138,6 +139,13 @@ mod tests {
         let w = ev(&mut n, json!({ "type": "waiting_quota", "porque": "El motor llegó a su límite de uso", "intento": 1 })).unwrap();
         assert_eq!((w.head, w.body.as_str()), ("Alfred espera y seguirá solo", "El motor llegó a su límite de uso. Retoma el trabajo en cuanto vuelva."));
         assert_eq!(ev(&mut n, json!({ "type": "waiting_quota", "porque": "x", "intento": 2 })), None, "solo el primer aviso");
+    }
+
+    #[test]
+    fn un_recordatorio_se_avisa_aunque_no_haya_turno() {
+        let mut n = Notifier::default();
+        let r = ev(&mut n, json!({ "type": "reminder", "texto": "Enviar la bitácora 10", "mensaje": "⏰ …" })).unwrap();
+        assert_eq!((r.head, r.body.as_str()), ("Recordatorio", "Enviar la bitácora 10"));
     }
 
     #[test]

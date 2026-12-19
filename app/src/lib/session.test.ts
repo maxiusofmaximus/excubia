@@ -224,3 +224,11 @@ describe("corte pasajero: Alfred espera la cuota y sigue solo", () => {
     expect(s.waiting).toBeUndefined();
   });
 });
+
+describe("recordatorios", () => {
+  it("un recordatorio aparece como mensaje de Alfred y no cambia el estado", () => {
+    const s = run([{ type: "user", text: "x" }, { type: "done" }, { type: "reminder", texto: "Enviar la bitácora 10", mensaje: "⏰ **Recordatorio:** Enviar la bitácora 10", cuando: 0, atrasado: false }]);
+    expect(s.thread[s.thread.length - 1]).toEqual({ kind: "agent", text: "⏰ **Recordatorio:** Enviar la bitácora 10" });
+    expect(s.status).toBe("done");
+  });
+});

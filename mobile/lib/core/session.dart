@@ -255,6 +255,9 @@ Session _reduce(Session s, Map<String, dynamic> e) {
         problems: s.problems.where((p) => !p.stall).toList(),
         thread: [...s.thread, AgentEntry(_s(e, 'text'))],
       );
+    case 'reminder':
+      // Un recordatorio que tocó: un mensaje de Alfred en la conversación, sin cambiar el estado del turno.
+      return s.copy(thread: [...s.thread, AgentEntry(_s(e, 'mensaje'))]);
     case 'compacted':
       return s.copy(clearContext: true, thread: [...s.thread, ToolEntry('Resumen', 'La conversación se llenó: Alfred la resumió para seguir con espacio')]);
     case 'tool':
