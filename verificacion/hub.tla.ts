@@ -13,7 +13,7 @@
 
 type Ev = { k: "user"; lleva: number; llevaR: number } | { k: "queued"; t: number } | { k: "respuesta"; t: number };
 type Op = { tipo: "enviar" | "vaciar"; t: number; paso: number; foto: number[]; fotoR: number[] };
-type Card = 1 | 2;
+type Card = 1;
 
 let historia: Ev[] = [];
 let trabajando = false;
@@ -55,7 +55,7 @@ export const escribe = (t: 1 | 2 | 3) => {
 };
 
 /** La persona contesta una decisión de Alfred: Hub::decide. */
-export const decide = (d: 11 | 12) => {
+export const decide = (d: 11) => {
   if (decididas.includes(d)) return;
   decididas = [...decididas, d];
   historia = [...historia, { k: "respuesta", t: d }];
