@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { splitDue } from "./due.ts";
 
 export type Reminder = { id: string; cuando: number; texto: string; conversationId?: string; creado: number };
 type Emit = (e: { type: "reminder"; texto: string; mensaje: string; cuando: number; atrasado: boolean; conversationId?: string }) => void;
@@ -75,10 +76,9 @@ export async function callReminderTool(name: string, a: Record<string, unknown>,
 
 /** Avisa de los que ya tocan y los quita; devuelve cuántos avisó. */
 export function fireDue(emit: Emit, now = Date.now()): number {
-  const list = loadReminders();
-  const due = list.filter((r) => r.cuando <= now);
+  const { due, rest } = splitDue(loadReminders(), now);
   if (!due.length) return 0;
-  save(list.filter((r) => r.cuando > now));
+  save(rest);
   for (const r of due) {
     const atrasado = now - r.cuando > 5 * 60_000;
     // El texto ya redactado: el escritorio y el móvil lo muestran tal cual en la conversación.

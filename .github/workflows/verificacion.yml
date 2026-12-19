@@ -1,0 +1,19 @@
+# Verificación formal con TLA-ts (modelos en verificacion/): recorre todos los estados posibles de la
+# conversación y de los recordatorios con el código real. Corre en Linux: TLA-ts 0.0.22 no funciona en Windows.
+name: Verificación TLA-ts
+on:
+  push:
+    branches: [main]
+    paths: ["verificacion/**", "app/src/lib/session.ts", "agent/src/due.ts", ".github/workflows/verificacion.yml"]
+  workflow_dispatch:
+jobs:
+  tla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Verificar los modelos
+        run: npx --yes -p tla-ts@0.0.22 tla "verificacion/*.tla.ts" -workers auto -noTE
