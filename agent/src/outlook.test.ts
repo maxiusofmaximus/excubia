@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { Integration } from "./protocol.ts";
-import { callTool, handleRpc, localIntegrations, startServer, toRecipients } from "./outlook.ts";
+import { callTool, toRecipients } from "./outlook.ts";
+import { handleRpc, localIntegrations, SERVICES, startServer, type Service } from "./local.ts";
 
 type Call = { url: string; method: string; headers: Record<string, string>; body?: any };
 
@@ -14,6 +18,8 @@ function fakeGraph(reply: (c: Call) => { status?: number; json?: unknown } = () 
   }) as typeof fetch;
   return { f, calls };
 }
+
+const outlookWith = (f: typeof fetch): Service => ({ ...SERVICES.outlook, call: (n, a, t) => callTool(n, a, t, f) });
 
 describe("Outlook por Microsoft Graph", () => {
   it("lee la bandeja con la clave de acceso, los últimos primero", async () => {
@@ -47,22 +53,22 @@ describe("Outlook por Microsoft Graph", () => {
 
   it("un permiso caducado se explica en palabras de la persona", async () => {
     const { f } = fakeGraph(() => ({ status: 401, json: { error: { code: "InvalidAuthenticationToken" } } }));
-    const r: any = await handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_folders", arguments: {} } }, "T", f);
+    const r: any = await handleRpc(outlookWith(f), { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_folders", arguments: {} } }, "T");
     expect(r.result.isError).toBe(true);
     expect(r.result.content[0].text).toMatch(/vuelve a entrar/);
   });
 
   it("habla MCP: initialize, tools/list y las notificaciones sin respuesta", async () => {
-    const init: any = await handleRpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } }, "T");
+    const init: any = await handleRpc(SERVICES.outlook, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } }, "T");
     expect(init.result).toMatchObject({ protocolVersion: "2025-03-26", capabilities: { tools: {} } });
-    const list: any = await handleRpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }, "T");
+    const list: any = await handleRpc(SERVICES.outlook, { jsonrpc: "2.0", id: 2, method: "tools/list" }, "T");
     expect(list.result.tools.map((t: any) => t.name)).toContain("send_message");
-    expect(await handleRpc({ jsonrpc: "2.0", method: "notifications/initialized" }, "T")).toBeUndefined();
+    expect(await handleRpc(SERVICES.outlook, { jsonrpc: "2.0", method: "notifications/initialized" }, "T")).toBeUndefined();
   });
 
   it("el servidor local exige la clave y contesta por HTTP", async () => {
     const { f } = fakeGraph(() => ({ json: { value: [{ id: "f", displayName: "Bandeja de entrada", totalItemCount: 2, unreadItemCount: 1 }] } }));
-    const s = await startServer(f);
+    const s = await startServer({ outlook: outlookWith(f) });
     try {
       const rpc = { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "list_folders", arguments: {} } };
       expect((await fetch(`${s.url}/outlook`, { method: "POST", body: JSON.stringify(rpc) })).status).toBe(401);
@@ -76,7 +82,7 @@ describe("Outlook por Microsoft Graph", () => {
     }
   });
 
-  it("las integraciones excubia:// pasan a la dirección del servidor local; las demás no cambian", async () => {
+  it("documentos va siempre; las integraciones excubia:// pasan a la dirección del servidor local; las demás no cambian", async () => {
     const list: Integration[] = [
       { id: "outlook", url: "excubia://outlook", headers: { Authorization: "Bearer T" }, lectura: false, libres: [] },
       { id: "context7", url: "https://mcp.context7.com/mcp", headers: {}, lectura: true, libres: [] },
@@ -84,6 +90,35 @@ describe("Outlook por Microsoft Graph", () => {
     const out = (await localIntegrations(list))!;
     expect(out[0].url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/outlook$/);
     expect(out[1]).toBe(list[1]);
-    expect(await localIntegrations(undefined)).toBeUndefined();
+    expect(out.map((i) => i.id)).toEqual(["outlook", "context7", "documentos"]);
+    expect((await localIntegrations(undefined)).map((i) => i.id)).toEqual(["documentos"]);
+  });
+});
+
+describe("adjuntos de Outlook", () => {
+  it("descarga un adjunto a Documentos\\Excubia\\Adjuntos sin pisar otro con el mismo nombre", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "excubia-docs-"));
+    process.env.EXCUBIA_DOCS = dir;
+    try {
+      const { f, calls } = fakeGraph(() => ({ json: { name: "Bitácora 8.docx", contentBytes: Buffer.from("hola").toString("base64") } }));
+      const a = await callTool("download_attachment", { id: "m1", attachment_id: "a1" }, "T", f);
+      const b = await callTool("download_attachment", { id: "m1", attachment_id: "a1" }, "T", f);
+      expect(calls[0].url).toContain("/me/messages/m1/attachments/a1");
+      expect(a).toContain(path.join(dir, "Adjuntos", "Bitácora 8.docx"));
+      expect(b).toContain("Bitácora 8 (2).docx");
+      expect(readFileSync(path.join(dir, "Adjuntos", "Bitácora 8.docx"), "utf8")).toBe("hola");
+    } finally {
+      delete process.env.EXCUBIA_DOCS;
+    }
+  });
+
+  it("el borrador lleva los archivos adjuntos", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "excubia-att-"));
+    const file = path.join(dir, "b9.docx");
+    writeFileSync(file, "x");
+    const { f, calls } = fakeGraph(() => ({ json: { id: "d1" } }));
+    await callTool("create_draft", { to: "a@x.com", subject: "S", body: "B", attachments: [file] }, "T", f);
+    expect(calls[0].body.attachments).toEqual([{ "@odata.type": "#microsoft.graph.fileAttachment", name: "b9.docx", contentBytes: Buffer.from("x").toString("base64") }]);
+    await expect(callTool("create_draft", { to: "a@x.com", subject: "S", body: "B", attachments: [path.join(dir, "no.docx")] }, "T", f)).rejects.toThrow(/No existe/);
   });
 });

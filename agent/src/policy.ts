@@ -51,6 +51,7 @@ function connectorAsk(c: { service: string; tool: string }, toolName: string, ac
   else if (mail && /label/.test(t)) what = `cambiar las etiquetas de tus correos en ${mail}`;
   else if (mail && /^(move|mark)/.test(t)) what = `ordenar tus correos en ${mail} (mover o marcar como leído)`;
   else if (/calendar/i.test(c.service) && /event/.test(t)) what = "crear, cambiar o responder un evento de tu calendario";
+  if (c.service === "documentos") return { kind: "ask", reason: t === "word_crear" ? "Quiere crear un documento Word en tu PC a partir de otro." : `Quiere usar «${t}» con tus documentos.` };
   const always = !/^(send|reply|forward|delete|trash|share|deploy|buy|create_project|pause|merge)/.test(t);
   return { kind: "ask", reason: `Quiere ${what} (${account}).`, ...(always ? { rule: `tool:${toolName}` } : {}) };
 }

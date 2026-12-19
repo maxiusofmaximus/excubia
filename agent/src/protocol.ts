@@ -61,7 +61,7 @@ export function withProject(text: string, p?: ProjectContext, decided: DecidedCo
         "[Excubia] MODO PLAN: el proyecto está empezando y la persona aún no aprobó el plan. Lee e investiga lo que haga falta, pero no cambies nada (Excubia bloquea editar, escribir y ejecutar lo que no sea mirar). Deja el plan como tareas del tablero y pregunta con líneas DECISIÓN, todas juntas, cada una con tu recomendada y su porqué, lo que haya que definir para empezar. Cuando no quede nada por definir, dilo: la persona pulsará «Aprobar plan» y entonces empiezas.",
       );
   }
-  if (general) blocks.push("[Excubia] Conversación sin carpeta: la persona quiere hablar, preguntar o pensar contigo, no trabajar en un proyecto. Responde y conversa; puedes leer y buscar en el PC y en internet, pero no crees ni cambies archivos. Si para lo que pide hace falta trabajar en una carpeta, díselo para que abra una conversación allí.");
+  if (general) blocks.push("[Excubia] Conversación sin carpeta: la persona quiere hablar, preguntar o pensar contigo, no trabajar en un proyecto. Responde y conversa; puedes leer y buscar en el PC y en internet. No edites archivos con Edit/Write; para las cosas del día a día sí tienes herramientas: leer y crear documentos Word (documentos: word_leer, word_crear, que deja lo nuevo en Documentos\\Excubia), y en el correo, leer, descargar adjuntos a Documentos\\Excubia\\Adjuntos y preparar borradores con archivos adjuntos. Crear, enviar o cambiar algo saca una tarjeta para que la persona lo apruebe: úsalas y no le pidas que abra una carpeta para eso. Para trabajar en un proyecto (código, muchos archivos), sí dile que abra una conversación en su carpeta.");
   if (general && folders.length) {
     const list = folders
       .map((f) => `- ${f.folder}${f.goal ? ` · proyecto: «${f.goal}»${f.total ? ` (${f.done ?? 0} de ${f.total} tareas hechas)` : ""}` : ""}${f.last ? ` · última conversación: «${f.last}»` : ""}`)
@@ -140,7 +140,8 @@ export function summarize(input: Record<string, unknown>, max = 200): string {
   if (v) return v.slice(0, max);
   // Una herramienta de una cuenta (enviar un correo, crear un evento): qué va a hacer, campo a campo, para que la
   // tarjeta diga a quién va y qué dice.
-  const fmt = (x: unknown) => (Array.isArray(x) ? x.map(String).join(", ") : x && typeof x === "object" ? JSON.stringify(x) : String(x));
+  const item = (x: any) => (x && typeof x === "object" ? ("buscar" in x ? `\n  «${x.buscar}» → «${x.poner ?? ""}»` : JSON.stringify(x)) : String(x));
+  const fmt = (x: unknown) => (Array.isArray(x) ? x.map(item).join(x.some((y) => y && typeof y === "object") ? "" : ", ") : x && typeof x === "object" ? JSON.stringify(x) : String(x));
   const known = Object.keys(FIELD_LABEL).filter((k) => k in input);
   const rest = Object.keys(input).filter((k) => !(k in FIELD_LABEL));
   return [...known, ...rest]
@@ -150,4 +151,4 @@ export function summarize(input: Record<string, unknown>, max = 200): string {
     .slice(0, max);
 }
 
-const FIELD_LABEL: Record<string, string> = { to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", summary: "Título", title: "Título", start: "Empieza", end: "Termina", attendees: "Invitados", body: "Texto", text: "Texto", content: "Texto" };
+const FIELD_LABEL: Record<string, string> = { to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", summary: "Título", title: "Título", start: "Empieza", end: "Termina", attendees: "Invitados", body: "Texto", text: "Texto", content: "Texto", attachments: "Adjuntos", plantilla: "A partir de", destino: "Archivo nuevo", cambios: "Cambios", reemplazar: "Sobrescribir si existe" };

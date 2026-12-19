@@ -95,3 +95,11 @@ describe("Outlook (servidor local de Excubia por Microsoft Graph)", () => {
     expect(decide("mcp__outlook__mark_read", {}, folder, { integrations })).toMatchObject({ kind: "ask", rule: "tool:mcp__outlook__mark_read" });
   });
 });
+
+describe("Documentos (Word) de Excubia", () => {
+  const integrations = [{ id: "documentos", lectura: false, libres: ["word_leer"] }];
+  it("leer un Word pasa; crear uno pide tarjeta, también sin preguntar", () => {
+    expect(decide("mcp__documentos__word_leer", {}, folder, { ...free, integrations })).toEqual({ kind: "allow" });
+    expect(decide("mcp__documentos__word_crear", {}, folder, { ...free, integrations })).toEqual({ kind: "ask", reason: "Quiere crear un documento Word en tu PC a partir de otro." });
+  });
+});

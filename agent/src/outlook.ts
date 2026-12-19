@@ -2,19 +2,23 @@
 // personales. Escucha solo en 127.0.0.1 y no guarda nada: cada petición trae la clave de acceso de esta hora (la pone
 // Excubia, que guarda el permiso) y con ella habla con Microsoft Graph. Enviar, mover o borrar pasan por la tarjeta de
 // Excubia como cualquier otra herramienta que cambia algo.
-import http from "node:http";
-import type { AddressInfo } from "node:net";
-import type { Integration } from "./protocol.ts";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { excubiaDocs } from "./documents.ts";
+import { privatePlace } from "./policy.ts";
 
 const GRAPH = "https://graph.microsoft.com/v1.0";
 const LIST_FIELDS = "id,subject,from,receivedDateTime,isRead,hasAttachments,bodyPreview";
 const MAX_BODY = 20_000;
+/** Graph acepta adjuntos en la misma petición hasta unos 3 MB. */
+const MAX_ATTACH = 3 * 1024 * 1024;
 
 type Schema = { type: "object"; properties: Record<string, unknown>; required?: string[] };
 type Tool = { name: string; description: string; inputSchema: Schema };
 
 const recipients = { type: "string", description: "Direcciones separadas por comas." };
 const id = { type: "string", description: "El id del correo (sale en search_messages o list_drafts)." };
+const files = { type: "array", items: { type: "string" }, description: "Rutas completas de archivos a adjuntar (hasta 3 MB en total)." };
 const folder = { type: "string", description: "inbox, sentitems, drafts, deleteditems, junkemail, archive o el id de una carpeta de list_folders." };
 
 export const OUTLOOK_TOOLS: Tool[] = [
@@ -22,8 +26,10 @@ export const OUTLOOK_TOOLS: Tool[] = [
   { name: "get_message", description: "Lee un correo entero (texto, remitente, destinatarios y fecha).", inputSchema: { type: "object", properties: { id }, required: ["id"] } },
   { name: "list_folders", description: "Las carpetas del buzón con cuántos correos y sin leer tiene cada una.", inputSchema: { type: "object", properties: {} } },
   { name: "list_drafts", description: "Los borradores, los más recientes primero.", inputSchema: { type: "object", properties: { top: { type: "number" } } } },
-  { name: "create_draft", description: "Guarda un borrador (no lo envía).", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, subject: { type: "string" }, body: { type: "string" } }, required: ["to", "subject", "body"] } },
-  { name: "send_message", description: "Envía un correo nuevo.", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, bcc: recipients, subject: { type: "string" }, body: { type: "string" } }, required: ["to", "subject", "body"] } },
+  { name: "list_attachments", description: "Los adjuntos de un correo (id, nombre, tamaño).", inputSchema: { type: "object", properties: { id }, required: ["id"] } },
+  { name: "download_attachment", description: "Descarga un adjunto a Documentos\\Excubia\\Adjuntos y devuelve su ruta (para leerlo, por ejemplo con word_leer o Read).", inputSchema: { type: "object", properties: { id, attachment_id: { type: "string", description: "El id que da list_attachments." } }, required: ["id", "attachment_id"] } },
+  { name: "create_draft", description: "Guarda un borrador (no lo envía), con adjuntos si hace falta.", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, subject: { type: "string" }, body: { type: "string" }, attachments: files }, required: ["to", "subject", "body"] } },
+  { name: "send_message", description: "Envía un correo nuevo, con adjuntos si hace falta.", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, bcc: recipients, subject: { type: "string" }, body: { type: "string" }, attachments: files }, required: ["to", "subject", "body"] } },
   { name: "reply", description: "Responde a un correo (reply_all: a todos).", inputSchema: { type: "object", properties: { id, body: { type: "string" }, reply_all: { type: "boolean" } }, required: ["id", "body"] } },
   { name: "forward", description: "Reenvía un correo.", inputSchema: { type: "object", properties: { id, to: recipients, body: { type: "string" } }, required: ["id", "to"] } },
   { name: "move_message", description: "Mueve un correo a otra carpeta.", inputSchema: { type: "object", properties: { id, folder }, required: ["id", "folder"] } },
@@ -49,11 +55,29 @@ function need(a: Args, k: string): string {
   return v;
 }
 
+/** Los archivos a adjuntar, leídos del disco (nunca de carpetas con datos privados de otras aplicaciones). */
+export function fileAttachments(v: unknown): Array<Record<string, string>> {
+  const list = (Array.isArray(v) ? v : v ? [v] : []).map(str).map((p) => p.trim()).filter(Boolean);
+  let total = 0;
+  return list.map((p) => {
+    const abs = path.resolve(p);
+    if (privatePlace(abs)) throw new Error(`${abs} tiene datos privados de otra aplicación; no se adjunta.`);
+    if (!existsSync(abs) || !statSync(abs).isFile()) throw new Error(`No existe el archivo ${abs}.`);
+    total += statSync(abs).size;
+    if (total > MAX_ATTACH) throw new Error("Los adjuntos pasan de 3 MB: Outlook no los acepta en un solo correo desde aquí.");
+    return { "@odata.type": "#microsoft.graph.fileAttachment", name: path.basename(abs), contentBytes: readFileSync(abs).toString("base64") };
+  });
+}
+
 function message(a: Args) {
   const to = toRecipients(a.to);
   if (!to.length) throw new Error("Falta a quién va («to»).");
-  return { subject: str(a.subject), body: { contentType: "Text", content: str(a.body) }, toRecipients: to, ccRecipients: toRecipients(a.cc), bccRecipients: toRecipients(a.bcc) };
+  const attachments = fileAttachments(a.attachments);
+  return { subject: str(a.subject), body: { contentType: "Text", content: str(a.body) }, toRecipients: to, ccRecipients: toRecipients(a.cc), bccRecipients: toRecipients(a.bcc), ...(attachments.length ? { attachments } : {}) };
 }
+
+/** Un nombre de archivo sin caracteres que Windows no admite. */
+const safeName = (n: string) => n.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").replace(/[. ]+$/, "") || "adjunto";
 
 const who = (r: unknown) => (r as { emailAddress?: { name?: string; address?: string } } | undefined)?.emailAddress;
 const person = (r: unknown) => { const e = who(r); return e ? (e.name && e.name !== e.address ? `${e.name} <${e.address}>` : str(e.address)) : ""; };
@@ -103,6 +127,21 @@ export async function callTool(name: string, a: Args, token: string, f: Fetch = 
       const d = await graph(f, token, "GET", `/me/mailFolders/drafts/messages?$top=${top}&$select=id,subject,toRecipients,lastModifiedDateTime,bodyPreview&$orderby=lastModifiedDateTime desc`);
       return JSON.stringify((d.value ?? []).map((m: any) => ({ id: m.id, asunto: m.subject, para: (m.toRecipients ?? []).map(person), cambiado: m.lastModifiedDateTime, extracto: m.bodyPreview })));
     }
+    case "list_attachments": {
+      const d = await graph(f, token, "GET", `/me/messages/${enc(need(a, "id"))}/attachments?$select=id,name,size,contentType,isInline`);
+      return JSON.stringify((d.value ?? []).map((x: any) => ({ id: x.id, nombre: x.name, bytes: x.size, tipo: x.contentType, enLinea: x.isInline })));
+    }
+    case "download_attachment": {
+      const x = await graph(f, token, "GET", `/me/messages/${enc(need(a, "id"))}/attachments/${enc(need(a, "attachment_id"))}`);
+      if (!x.contentBytes) throw new Error("Ese adjunto no es un archivo (puede ser un correo o un enlace) y no se puede descargar.");
+      const dir = excubiaDocs("Adjuntos");
+      mkdirSync(dir, { recursive: true });
+      const base = safeName(str(x.name));
+      let p = path.join(dir, base);
+      for (let n = 2; existsSync(p); n++) p = path.join(dir, base.replace(/(\.[^.]*)?$/, (ext) => ` (${n})${ext}`));
+      writeFileSync(p, Buffer.from(x.contentBytes, "base64"));
+      return `Descargado en ${p}`;
+    }
     case "create_draft": {
       const m = await graph(f, token, "POST", "/me/messages", message(a));
       return `Borrador guardado (id ${m.id}). No se envió.`;
@@ -132,83 +171,4 @@ export async function callTool(name: string, a: Args, token: string, f: Fetch = 
     default:
       throw new Error(`No existe la herramienta ${name}.`);
   }
-}
-
-type Rpc = { jsonrpc: "2.0"; id?: string | number | null; method: string; params?: any };
-
-/** Una petición JSON-RPC de MCP; sin id (notificación), nada que contestar. */
-export async function handleRpc(req: Rpc, token: string, f: Fetch = fetch): Promise<object | undefined> {
-  if (req.id === undefined || req.id === null) return undefined;
-  const ok = (result: unknown) => ({ jsonrpc: "2.0", id: req.id, result });
-  switch (req.method) {
-    case "initialize":
-      return ok({ protocolVersion: req.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "excubia-outlook", version: "1.0.0" } });
-    case "ping":
-      return ok({});
-    case "tools/list":
-      return ok({ tools: OUTLOOK_TOOLS });
-    case "tools/call":
-      try {
-        return ok({ content: [{ type: "text", text: await callTool(str(req.params?.name), req.params?.arguments ?? {}, token, f) }] });
-      } catch (e) {
-        return ok({ content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }], isError: true });
-      }
-    default:
-      return { jsonrpc: "2.0", id: req.id, error: { code: -32601, message: `Método desconocido: ${req.method}` } };
-  }
-}
-
-function readBody(req: http.IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let s = "";
-    req.setEncoding("utf8");
-    req.on("data", (c) => { s += c; if (s.length > 1_000_000) req.destroy(); });
-    req.on("end", () => resolve(s));
-    req.on("error", reject);
-  });
-}
-
-/** El servidor (Streamable HTTP sin sesión: cada POST se contesta con JSON). Devuelve su dirección base. */
-export function startServer(f: Fetch = fetch): Promise<{ url: string; close: () => void }> {
-  const server = http.createServer(async (req, res) => {
-    if (req.method !== "POST" || !req.url?.startsWith("/outlook")) {
-      res.writeHead(405, { allow: "POST" }).end();
-      return;
-    }
-    const token = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? "")?.[1];
-    if (!token) {
-      res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: "Falta la clave de acceso de Outlook." }));
-      return;
-    }
-    let body: Rpc | Rpc[];
-    try {
-      body = JSON.parse(await readBody(req));
-    } catch {
-      res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "JSON no válido" } }));
-      return;
-    }
-    const out = Array.isArray(body) ? (await Promise.all(body.map((r) => handleRpc(r, token, f)))).filter(Boolean) : await handleRpc(body, token, f);
-    if (!out || (Array.isArray(out) && !out.length)) {
-      res.writeHead(202).end();
-      return;
-    }
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(out));
-  });
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address() as AddressInfo;
-      resolve({ url: `http://127.0.0.1:${port}`, close: () => server.close() });
-    });
-  });
-}
-
-let local: Promise<{ url: string }> | undefined;
-
-/** Las integraciones con dirección «excubia://…» pasan a la del servidor local (que arranca la primera vez). */
-export async function localIntegrations(list: Integration[] | undefined): Promise<Integration[] | undefined> {
-  if (!list?.some((i) => i.url.startsWith("excubia://"))) return list;
-  local ??= startServer();
-  const base = (await local).url;
-  return list.map((i) => (i.url.startsWith("excubia://") ? { ...i, url: `${base}/${i.url.slice("excubia://".length)}` } : i));
 }
