@@ -23,7 +23,8 @@ async function known(service: string, token: string, address: string, f: Fetch):
       if (!r.ok) return undefined;
       return ((await r.json()) as { value?: unknown[] }).value?.length ? true : false;
     }
-    const q = `from:${address} OR to:${address} OR cc:${address}`;
+    // in:anywhere: también Spam y Papelera (un primer correo de alguien suele caer en Spam).
+    const q = `in:anywhere (from:${address} OR to:${address} OR cc:${address})`;
     const r = await f(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1&q=${encodeURIComponent(q)}`, { headers: { authorization: token }, signal: ctl });
     if (!r.ok) return undefined;
     return ((await r.json()) as { messages?: unknown[] }).messages?.length ? true : false;

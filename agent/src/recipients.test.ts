@@ -32,7 +32,7 @@ describe("aviso de destinatarios en la tarjeta", () => {
   it("Gmail también, con su búsqueda", async () => {
     const seen: string[] = [];
     expect(await recipientNote("mcp__gmail__create_draft", { to: ["nuevo@x.com"] }, integrations, mailbox([], seen))).toMatch(/nuevo@x\.com/);
-    expect(seen[0]).toContain("Bearer G https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1&q=from:nuevo@x.com OR to:nuevo@x.com");
+    expect(seen[0]).toContain("Bearer G https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1&q=in:anywhere (from:nuevo@x.com OR to:nuevo@x.com");
   });
 
   it("todos conocidos, otra herramienta, sin clave o el buzón no contesta: nada", async () => {
