@@ -1,11 +1,11 @@
-// TLA-ts sobre el hub (core/crates/server/src/hub.rs): la cola de mensajes, las respuestas a decisiones y las
-// tarjetas de permiso cuando el PC y el móvil actúan a la vez. El hub es Rust, así que esto copia sus pasos uno
-// a uno; cada `paso` es un trozo que corre sin que otro hilo se meta (entre dos, cualquier otra cosa puede pasar):
+// TLA-ts sobre el hub (core/crates/server/src/hub.rs): la cola de mensajes y las respuestas a decisiones cuando
+// el PC y el móvil escriben a la vez. Las tarjetas de permiso van aparte (hub-tarjetas.tla.ts). El hub es Rust,
+// así que esto copia sus pasos uno a uno; cada `paso` es un trozo que corre sin que otro hilo se meta (entre
+// dos, cualquier otra cosa puede pasar):
 //   prompt_shown: 0 marca «trabajando» (o Busy) · 1 lee cola y respuestas · 2 publica `user` y manda a Alfred
 //   send:         Busy → 3 publica `queued` · 4 send_when_complete (si hay algo y Alfred está libre, lo manda)
 //   decide:       publica `decision_answered` · luego send_when_complete
-//   answer:       quita la tarjeta de `pending` (con el candado) · luego avisa a Alfred y publica la respuesta
-//   done:         con el candado: libre y tarjetas caducadas · luego send_when_complete
+//   done:         con el candado: libre · luego send_when_complete
 // Si cambias esas funciones del hub, cambia también este modelo.
 //
 // Encontró dos fallos (arreglados): un mensaje que entraba en cola mientras arrancaba el turno se perdía, y con
@@ -13,24 +13,16 @@
 
 type Ev = { k: "user"; lleva: number; llevaR: number } | { k: "queued"; t: number } | { k: "respuesta"; t: number };
 type Op = { tipo: "enviar" | "vaciar"; t: number; paso: number; foto: number[]; fotoR: number[] };
-type Card = 1;
 
 let historia: Ev[] = [];
 let trabajando = false;
-/** Alfred ya recibió el mensaje del turno abierto (solo entonces puede pedir permiso o terminar). */
+/** Alfred ya recibió el mensaje del turno abierto (solo entonces puede terminar). */
 let turnoEnviado = false;
 let ops: Op[] = [];
 let escritos: number[] = [];
 let decididas: number[] = [];
 /** Lo que le llegó a Alfred (mensajes y respuestas), en orden. */
 let alfred: number[] = [];
-let pending: Card[] = [];
-let pedidas: Card[] = [];
-let respondiendo: Card[] = [];
-/** `approval_answered` publicados (incluye las caducadas). */
-let publicadas: Card[] = [];
-/** `approval` que recibió Alfred. */
-let aprobaciones: Card[] = [];
 
 /** queued_messages: lo que espera en cola (`user` quita solo los que llevó, `carried`). */
 const cola = (h: Ev[]): number[] =>
@@ -55,10 +47,10 @@ export const escribe = (t: 1 | 2 | 3) => {
 };
 
 /** La persona contesta una decisión de Alfred: Hub::decide. */
-export const decide = (d: 11) => {
-  if (decididas.includes(d)) return;
-  decididas = [...decididas, d];
-  historia = [...historia, { k: "respuesta", t: d }];
+export const decide = () => {
+  if (decididas.length > 0) return;
+  decididas = [11];
+  historia = [...historia, { k: "respuesta", t: 11 }];
   ops = [...ops, siCompleto()];
 };
 
@@ -92,36 +84,11 @@ export const avanza = (i: 0 | 1 | 2) => {
   }
 };
 
-/** Alfred pide permiso en su turno. */
-export const pidePermiso = (c: Card) => {
-  if (!turnoEnviado || pedidas.includes(c)) return;
-  pedidas = [...pedidas, c];
-  pending = [...pending, c];
-};
-
-/** PC o móvil responden la tarjeta: Hub::answer, primera mitad (con el candado). El segundo que responde no la
- * encuentra (NotPending). */
-export const responde = (c: Card) => {
-  if (!pending.includes(c)) return;
-  pending = pending.filter((p) => p !== c);
-  respondiendo = [...respondiendo, c];
-};
-
-/** Hub::answer, segunda mitad: a Alfred y al historial. */
-export const respuestaSale = (c: Card) => {
-  if (!respondiendo.includes(c)) return;
-  respondiendo = respondiendo.filter((p) => p !== c);
-  aprobaciones = [...aprobaciones, c];
-  publicadas = [...publicadas, c];
-};
-
-/** El turno acaba (`done`): libre, las tarjetas sin responder caducan y luego send_when_complete. */
+/** El turno acaba (`done`): libre y luego send_when_complete. */
 export const termina = () => {
   if (!trabajando || !turnoEnviado) return;
   trabajando = false;
   turnoEnviado = false;
-  publicadas = [...publicadas, ...pending];
-  pending = [];
   ops = [...ops, siCompleto()];
 };
 
@@ -133,7 +100,3 @@ export const nadaSePierde = () =>
   trabajando || ops.length > 0 || (escritos.every((t) => alfred.includes(t)) && decididas.every((d) => alfred.includes(d)));
 /** A Alfred no le llega dos veces el mismo mensaje ni la misma respuesta. */
 export const nadaDosVeces = () => alfred.length === new Set(alfred).size;
-/** Cada tarjeta tiene una sola respuesta (la del PC, la del móvil o «caducada»), aunque respondan a la vez. */
-export const unaRespuestaPorTarjeta = () => publicadas.length === new Set(publicadas).size;
-/** Alfred recibe a lo sumo una respuesta por tarjeta. */
-export const alfredUnaVez = () => aprobaciones.length === new Set(aprobaciones).size;
