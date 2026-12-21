@@ -4,6 +4,7 @@ mod claude_auth;
 mod engine;
 mod engines;
 mod firewall;
+mod installs;
 mod integration_keys;
 mod oauth;
 mod mic;
@@ -72,6 +73,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            installs::installs_list,
+            installs::install_remove,
             agent::agent_send,
             agent::agent_snapshot,
             agent::agent_model,

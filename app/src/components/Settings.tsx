@@ -3,18 +3,19 @@ import { askYesNo } from "@/lib/confirm";
 import { invoke } from "@tauri-apps/api/core";
 import { cn } from "@/lib/utils";
 import { Engines } from "@/components/Engines";
+import { InstalledList } from "@/components/Installed";
 import { PALETTES, applyPalette, currentPalette, type PaletteId } from "@/lib/palette";
 
 const MODES = [
   {
     id: "importante",
     name: "Solo lo importante",
-    text: "Alfred lee en cualquier sitio y trabaja libre en su carpeta. Te pregunta antes de escribir fuera, leer claves o credenciales, y de todo lo que sale de este PC: subir cambios, publicar, desplegar o escribir en un servicio remoto.",
+    text: "Alfred lee en cualquier sitio y trabaja libre en su carpeta. Te pregunta antes de escribir fuera, instalar algo en el PC, leer claves o credenciales, y de todo lo que sale de este PC: subir cambios, publicar, desplegar o escribir en un servicio remoto.",
   },
   {
     id: "libre",
     name: "Sin preguntar",
-    text: "Alfred no pregunta casi nunca. Solo para antes de subir cambios, publicar, desplegar, escribir en un servicio remoto o leer claves. Las reglas «Nunca» de cada carpeta se respetan siempre.",
+    text: "Alfred no pregunta casi nunca. Solo para antes de instalar algo en el PC, subir cambios, publicar, desplegar, escribir en un servicio remoto o leer claves. Las reglas «Nunca» de cada carpeta se respetan siempre.",
   },
 ] as const;
 
@@ -26,7 +27,7 @@ export function Settings() {
     invoke<string>("agent_mode", { mode: null }).then(setMode).catch(() => undefined);
   }, []);
   const pickMode = async (m: string) => {
-    if (m === "libre" && !(await askYesNo("Con «Sin preguntar», Alfred podrá escribir fuera de la carpeta, instalar programas y cambiar el sistema sin tarjeta. ¿Activarlo?"))) return;
+    if (m === "libre" && !(await askYesNo("Con «Sin preguntar», Alfred podrá escribir fuera de la carpeta y cambiar el sistema sin tarjeta (instalar algo en el PC sigue pidiendo permiso). ¿Activarlo?"))) return;
     invoke<string>("agent_mode", { mode: m }).then(setMode).catch(() => undefined);
   };
   return (
@@ -68,6 +69,7 @@ export function Settings() {
         </div>
         <p className="mt-3 text-xs text-muted-foreground">Las reglas «Nunca» de cada proyecto están en Carpetas.</p>
       </div>
+      <InstalledList />
     </section>
   );
 }
