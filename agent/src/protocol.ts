@@ -168,4 +168,4 @@ export function summarize(input: Record<string, unknown>, max = 200): string {
     .slice(0, max);
 }
 
-const FIELD_LABEL: Record<string, string> = { to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", summary: "Título", title: "Título", start: "Empieza", end: "Termina", attendees: "Invitados", body: "Texto", text: "Texto", content: "Texto", contenido: "Contenido", attachments: "Adjuntos", plantilla: "A partir de", origen: "De", destino: "Archivo nuevo", cambios: "Cambios", celdas: "Celdas", reemplazar: "Sobrescribir si existe" };
+const FIELD_LABEL: Record<string, string> = { to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", summary: "Título", title: "Título", start: "Empieza", end: "Termina", attendees: "Invitados", body: "Texto", text: "Texto", content: "Texto", contenido: "Contenido", attachments: "Adjuntos", reply_to: "En respuesta al correo", plantilla: "A partir de", origen: "De", destino: "Archivo nuevo", cambios: "Cambios", celdas: "Celdas", reemplazar: "Sobrescribir si existe" };
