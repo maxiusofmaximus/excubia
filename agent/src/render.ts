@@ -3,7 +3,9 @@
 // Excel, anchos de columna, altos de fila, celdas combinadas, rellenos, bordes, fechas y el logo de la hoja.
 import path from "node:path";
 import { readZip, unescapeXml } from "./docx.ts";
-import { cellRef, sharedStrings, sheetsOf } from "./xlsx.ts";
+import { cellRef, dateStyles, excelDate, sharedStrings, sheetsOf } from "./xlsx.ts";
+
+export { excelDate };
 
 type Entry = { name: string; data: Buffer };
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -108,12 +110,6 @@ export function docxHtml(buf: Buffer): string {
 
 // ——— Excel ———
 
-/** Una fecha de Excel (días desde 1900) en dd/mm/aaaa. */
-export function excelDate(serial: number): string {
-  const d = new Date(Date.UTC(1899, 11, 30) + Math.round(serial * 86_400_000));
-  return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`;
-}
-
 type Style = { css: string; date: boolean };
 
 function styles(entries: Entry[]): Style[] {
@@ -123,9 +119,9 @@ function styles(entries: Entry[]): Style[] {
   const fonts = items(section("fonts"), "font");
   const fills = items(section("fills"), "fill");
   const borders = items(section("borders"), "border");
-  const customDates = new Set([...section("numFmts").matchAll(/<numFmt\b[^>]*>/g)].filter((m) => /[dmy]/i.test((attr(m[0], "formatCode") ?? "").replace(/\[[^\]]*\]|"[^"]*"/g, ""))).map((m) => Number(attr(m[0], "numFmtId"))));
+  const dates = dateStyles(entries);
   const rgb = (s: string) => { const v = attr(s, "rgb"); return v && v.length >= 6 ? `#${v.slice(-6)}` : undefined; };
-  return items(section("cellXfs"), "xf").map((xf) => {
+  return items(section("cellXfs"), "xf").map((xf, i) => {
     const css: string[] = [];
     const font = fonts[Number(attr(xf, "fontId") ?? 0)] ?? "";
     if (/<b\/>|<b val="(1|true)"\/>/.test(font)) css.push("font-weight:bold");
@@ -144,8 +140,7 @@ function styles(entries: Entry[]): Style[] {
     if (h) css.push(`text-align:${h === "centerContinuous" ? "center" : h}`);
     css.push(`vertical-align:${v === "center" ? "middle" : v === "top" ? "top" : "bottom"}`);
     css.push(/wrapText="(1|true)"/.test(al) ? "white-space:pre-wrap" : "white-space:nowrap");
-    const fmt = Number(attr(xf, "numFmtId") ?? 0);
-    return { css: css.join(";"), date: (fmt >= 14 && fmt <= 22) || (fmt >= 45 && fmt <= 47) || customDates.has(fmt) };
+    return { css: css.join(";"), date: dates[i] ?? false };
   });
 }
 

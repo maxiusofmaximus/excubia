@@ -33,12 +33,35 @@ export function cellRef(ref: string): { col: number; row: number } {
   return { col: [...m[1]].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0), row: Number(m[2]) };
 }
 
+/** Una fecha de Excel (días desde 1900) en dd/mm/aaaa. */
+export function excelDate(serial: number): string {
+  const d = new Date(Date.UTC(1899, 11, 30) + Math.round(serial * 86_400_000));
+  return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`;
+}
+
+/** Por cada estilo de celda (cellXfs, el «s» de la celda), si la muestra como fecha: los formatos de fecha de
+ *  Excel (14–22, 45–47) o uno propio con d, m o y fuera de comillas y corchetes. */
+export function dateStyles(entries: Entry[]): boolean[] {
+  const x = text(entries.find((e) => e.name === "xl/styles.xml"));
+  const section = (tag: string) => new RegExp(`<(\\w+:)?${tag}\\b[^>]*>([\\s\\S]*?)</(\\w+:)?${tag}>`).exec(x)?.[2] ?? "";
+  const custom = new Set(
+    [...section("numFmts").matchAll(/<numFmt\b[^>]*>/g)]
+      .filter((m) => /[dmy]/i.test(unescapeXml(/\bformatCode="([^"]*)"/.exec(m[0])?.[1] ?? "").replace(/\[[^\]]*\]|"[^"]*"/g, "")))
+      .map((m) => Number(/\bnumFmtId="(\d+)"/.exec(m[0])?.[1])),
+  );
+  return [...section("cellXfs").matchAll(/<xf\b[^>]*>/g)].map((m) => {
+    const f = Number(/\bnumFmtId="(\d+)"/.exec(m[0])?.[1] ?? 0);
+    return (f >= 14 && f <= 22) || (f >= 45 && f <= 47) || custom.has(f);
+  });
+}
+
 const CELL_RE = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
 
 /** El texto del libro: por hoja, cada celda con algo, «B7: valor». */
 export function xlsxText(buf: Buffer, max = 4000): string {
   const entries = readZip(buf);
   const shared = sharedStrings(entries);
+  const dates = dateStyles(entries);
   const out: string[] = [];
   let n = 0;
   for (const s of sheetsOf(entries)) {
@@ -50,7 +73,9 @@ export function xlsxText(buf: Buffer, max = 4000): string {
       const ref = /\br="([^"]+)"/.exec(attrs)?.[1];
       const t = /\bt="([^"]+)"/.exec(attrs)?.[1];
       const v = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1];
-      const val = t === "s" ? shared[Number(v)] : t === "inlineStr" ? tText(inner) : v !== undefined ? unescapeXml(v) : "";
+      let val = t === "s" ? shared[Number(v)] : t === "inlineStr" ? tText(inner) : v !== undefined ? unescapeXml(v) : "";
+      // Una fecha guardada como número de días (con estilo de fecha): como la ve la persona en Excel.
+      if (val && !t && dates[Number(/\bs="(\d+)"/.exec(attrs)?.[1] ?? 0)] && /^\d+(\.\d+)?$/.test(val)) val = excelDate(Number(val));
       if (!ref || val === undefined || val === "") continue;
       if (++n > max) { out.push(`… (más de ${max} celdas; el resto no se muestra)`); return out.join("\n"); }
       out.push(`${ref}: ${val.replace(/\r?\n/g, " ⏎ ")}${/<f[ >]/.test(inner) ? " (fórmula)" : ""}`);

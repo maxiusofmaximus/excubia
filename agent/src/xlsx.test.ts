@@ -34,6 +34,15 @@ describe("Excel (.xlsx)", () => {
     expect(xlsxText(base())).toBe(["== Hoja «Bitácora»", "A1: BITÁCORA N.° 8", "C1: Del 8 de noviembre al 23 de noviembre", "A3: 8", "B3: 9 (fórmula)", "Celdas combinadas: C1:F1 (escribe en la primera de cada una)."].join("\n"));
   });
 
+  it("muestra las fechas como en Excel, no como número de días", () => {
+    const styles =
+      '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="dd&quot; de &quot;mmmm"/><numFmt numFmtId="165" formatCode="0.00&quot;d&quot;"/></numFmts>' +
+      '<cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"><alignment horizontal="center"/></xf><xf numFmtId="165"/></cellXfs></styleSheet>';
+    const files = readZip(book(sheet('<row r="1"><c r="A1"><v>46350</v></c><c r="B1" s="1"><v>46350</v></c><c r="C1" s="2"><v>46350.5</v></c><c r="D1" s="3"><v>2</v></c></row>'), []));
+    const z = writeZip([...files, { name: "xl/styles.xml", data: Buffer.from(styles) }]);
+    expect(xlsxText(z).split("\n").slice(1)).toEqual(["A1: 46350", "B1: 24/11/2026", "C1: 24/11/2026", "D1: 2"]);
+  });
+
   it("cambia textos aunque estén partidos en trozos con formato, y el más largo primero", () => {
     const { doc, counts } = xlsxCreate(base(), [{ buscar: "8", poner: "9" }, { buscar: "Del 8 de noviembre al 23 de noviembre", poner: "Del 24 de noviembre al 9 de diciembre" }]);
     expect(counts[1]).toBe(1);

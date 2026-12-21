@@ -119,7 +119,10 @@ export async function callDocumentTool(name: string, a: Record<string, unknown>)
       const src = path.resolve(String(a.origen ?? "").trim());
       if (privatePlace(src)) throw new Error("Esa ruta tiene datos privados de otra aplicación; no se abre.");
       const kind = /\.docx$/i.test(src) ? "docx" : /\.xlsx$/i.test(src) ? "xlsx" : undefined;
-      if (!kind) throw new Error("El origen tiene que ser un Word (.docx) o un Excel (.xlsx).");
+      if (!kind) {
+        const old = /\.(doc|xls)$/i.test(src) ? " Es un formato antiguo de Office: hay que abrirlo y guardarlo antes como .docx o .xlsx." : "";
+        throw new Error(`El origen tiene que ser un Word (.docx) o un Excel (.xlsx).${old}`);
+      }
       if (!existsSync(src)) throw new Error(`No existe ${src}.`);
       const raw = String(a.destino ?? "").trim() || path.basename(src).replace(/\.(docx|xlsx)$/i, ".pdf");
       const to = path.resolve(path.isAbsolute(raw) ? raw : excubiaDocs(raw.endsWith(".pdf") ? raw : `${raw}.pdf`));
