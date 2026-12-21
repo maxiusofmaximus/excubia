@@ -98,13 +98,20 @@ describe("siempre para: sale fuera de este PC o no tiene vuelta atrás", () => {
 });
 
 describe("«Solo lo importante» además pregunta por cambios del PC", () => {
-  it.each(["winget install foo", "npm i -g x", "net user admin nueva", "reg add HKCU\\x", "regedit", "git reset --hard HEAD~3", "netsh advfirewall set allprofiles state off"])(
+  it.each(["net user admin nueva", "reg add HKCU\\x", "regedit", "git reset --hard HEAD~3", "netsh advfirewall set allprofiles state off"])(
     "%s",
     (command) => {
       expect(decide("Bash", { command }, folder, careful).kind).toBe("ask");
       expect(decide("Bash", { command }, folder, free)).toEqual({ kind: "allow" });
     },
   );
+
+  it("instalar en el PC pregunta en los dos modos (y sin «Siempre»)", () => {
+    for (const command of ["winget install foo", "npm i -g x"]) {
+      expect(decide("Bash", { command }, folder, careful).kind).toBe("ask");
+      expect(decide("Bash", { command }, folder, free).kind).toBe("ask");
+    }
+  });
 
   it("en «Sin preguntar», escribir fuera no pregunta; un servidor desconocido, sí", () => {
     expect(decide("Bash", { command: "cp a.js C:/Users/yo/Desktop/" }, folder, free)).toEqual({ kind: "allow" });

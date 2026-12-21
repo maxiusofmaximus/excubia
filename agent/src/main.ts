@@ -3,8 +3,9 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResult, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { commandRule, connectorTool, decide, integrationTool, planAllows } from "./policy.ts";
+import { commandRule, connectorTool, decide, integrationTool, planAllows, detectInstalls } from "./policy.ts";
 import { localIntegrations, onProblem } from "./local.ts";
+import { recordInstalls } from "./installlog.ts";
 import { recipientNote } from "./recipients.ts";
 import { startReminders } from "./reminders.ts";
 import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls, integrationToolName } from "./integrations.ts";
@@ -86,7 +87,7 @@ Si te falta un acceso, una credencial o un archivo para seguir, usa la herramien
 Trabaja solo dentro de la carpeta concedida: no crees ni clones proyectos fuera de ella. Si te piden otro proyecto, dilo y pide que lo elijan como carpeta.
 Si un paso exige que la persona esté delante del PC (por ejemplo, confirmar algo en su navegador), dilo antes de empezar.
 Antes de decir que has terminado, ejecuta las pruebas del proyecto si existen y di el resultado tal cual.
-Trabajas sin pedir permiso dentro de la carpeta y en la carpeta temporal, y puedes leer en cualquier sitio. Solo saldrá una tarjeta para escribir fuera, leer claves o credenciales, o hacer algo que sale de este PC (push, publicar, desplegar, escribir en un servicio remoto). Antes de esos pasos, explica en una frase qué vas a hacer y por qué: la persona lo verá junto a la tarjeta.
+Trabajas sin pedir permiso dentro de la carpeta y en la carpeta temporal, y puedes leer en cualquier sitio. Solo saldrá una tarjeta para escribir fuera, leer claves o credenciales, o hacer algo que sale de este PC (push, publicar, desplegar, escribir en un servicio remoto). Antes de esos pasos, explica en una frase qué vas a hacer y por qué: la persona lo verá junto a la tarjeta. Antes de instalar algo, mira si ya está (en el proyecto: node_modules, .venv, requirements; en el PC: where, npm ls -g) y usa lo que haya. Instalar fuera del proyecto (global, en la carpeta temporal, pip, winget, npx de un paquete que no está…) saca siempre una tarjeta: instala solo lo imprescindible, no varias cosas por si acaso.
 Si encuentras credenciales o claves, no las uses sin preguntar y no las muestres. Si algo está prohibido por una regla de la carpeta, no lo intentes por otro camino: dilo.
 Al terminar, para los procesos que arrancaste (servidores, contenedores) salvo que la persona los necesite, y di qué queda en marcha.
 Si necesitas que la persona decida algo, escribe cada decisión en una línea aparte así: «DECISIÓN: <pregunta corta> || <opción que recomiendas> (recomendada) || <otra opción> || PORQUE: <por qué la recomiendas, en una frase>» (las opciones son opcionales; sin ellas, responde libre). Marca siempre una opción como (recomendada) cuando tengas criterio, y di por qué. Excubia las guarda hasta que conteste y se las enseña de una en una; cuando las haya contestado todas, te llegan juntas en un solo mensaje. No repitas la pregunta en el resto del texto. Pide solo lo que bloquea tu siguiente paso, la más importante primero. No preguntes lo que ya está decidido (Excubia te pasa las decisiones vigentes) ni lo que prohíbe una regla.
@@ -262,7 +263,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     else store.allowAlways(root, rule);
     sendGrants();
   };
-  const canUseTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
+  const decideTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
     // Consultar una integración o un conector de la cuenta (buscar un correo) no cambia nada: vale también sin carpeta.
     const reads = integrationTool(toolName, msg.integrations)?.reads === true || connectorTool(toolName)?.reads === true;
     const shell = toolName === "Bash" || toolName === "PowerShell";
@@ -307,6 +308,19 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     if (!allow) return { behavior: "deny", message: "La persona lo rechazó." };
     if (always && d.rule) rememberAlways(d.rule);
     return { behavior: "allow", updatedInput: input };
+  };
+  // Lo que se instala en el PC con permiso queda apuntado (qué, dónde, cómo quitarlo).
+  const canUseTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
+    const r = await decideTool(toolName, input);
+    if (r.behavior === "allow" && (toolName === "Bash" || toolName === "PowerShell")) {
+      const comando = String(input.command ?? "");
+      try {
+        recordInstalls(detectInstalls(comando, msg.folder), { conversacion: msg.conversationId ?? "principal", carpeta: msg.folder, comando });
+      } catch {
+        // Apuntarlo no puede parar el trabajo.
+      }
+    }
+    return r;
   };
 
   // El motor aprueba por su cuenta algunas herramientas (leer dentro de la carpeta) sin llamar a

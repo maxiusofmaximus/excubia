@@ -1,6 +1,7 @@
 // Qué puede hacer Alfred sin preguntar. Como Duet: una frontera amplia donde trabaja libre y tarjetas
 // solo para ampliarla (escribir fuera, leer secretos) o para lo que sale fuera o no tiene vuelta atrás.
 // Es una comprobación de texto, no un aislamiento real: pilla los casos normales sin estorbar.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -116,7 +117,6 @@ const PROGRAM_FILE = /\.(exe|msi|msix|appx|zip|7z|rar|tgz|tar\.(gz|xz|bz2)|ps1|b
 
 /** Solo en «Solo lo importante»: cambian el PC o deshacen trabajo. */
 const ASK_WHEN_CAREFUL: Rule[] = [
-  ["instalar", /\b(winget|choco|scoop)\s+install\b|\b(npm|pnpm)\s+(i|install|add)\s+(-g|--global)\b|\bcargo\s+install\b|\bpip\s+install\b(?![^|;&]*\s(-e|--user|-r)\b)/i, "instala programas en el sistema"],
   ["sistema", /\bnet\s+(user|localgroup)\b|\breg\s+(add|delete|import)\b|\bsetx\b|\bSet-ExecutionPolicy\b|\bsc(\.exe)?\s+(config|delete|create)\b|\b(regedit|gpedit\.msc|secpol\.msc|services\.msc|mmc)(\.exe)?\b|\bnetsh\b/i, "cambia la configuración del sistema"],
   ["deshacer", /\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--\s+\.|branch\s+-D|stash\s+(drop|clear))\b/i, "descarta trabajo de git sin vuelta atrás"],
 ];
@@ -487,6 +487,9 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
     }
     if (downloadsProgram(command))
       return { kind: "ask", reason: "Alfred quiere descargar de internet un programa o un archivo comprimido (para usarlo en este PC).", rule: "Bash:programa" };
+    // Instalar algo en el PC (fuera del proyecto): siempre con tarjeta, también en «Sin preguntar», y sin «Siempre».
+    const installs = detectInstalls(command, folder);
+    if (installs.length) return { kind: "ask", reason: installReason(installs, folder) };
     if (mode === "libre") return { kind: "allow" };
     for (const [id, pattern, reason] of ASK_WHEN_CAREFUL) {
       if (pattern.test(command)) return { kind: "ask", reason: `El comando ${reason}.`, rule: `Bash:${id}` };
@@ -500,3 +503,122 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
   return { kind: "ask", reason: `Herramienta sin regla: ${toolName}`, rule: `tool:${toolName}` };
 }
 
+/** Una instalación que hace un comando: con qué gestor, qué paquetes y si es para todo el PC o fuera del proyecto. */
+export type Install = { gestor: string; paquetes: string[]; donde: "sistema" | "fuera" };
+
+const GLOBAL_FLAG = /^(-g|--global|--location=global)$/i;
+const SYSTEM_INSTALLERS: Record<string, string[]> = {
+  winget: ["install"], choco: ["install"], scoop: ["install"], pipx: ["install"], cargo: ["install"], go: ["install"], gem: ["install"],
+};
+const PS_INSTALL = new Set(["install-module", "install-package", "install-script", "install-psresource", "add-appxpackage"]);
+
+const names = (a: string[]) => a.filter((x) => x && !x.startsWith("-") && !x.startsWith("$") && !x.startsWith("/"));
+
+/**
+ * Lo que un comando instala fuera del proyecto: npm/pnpm/yarn/bun global o desde otra carpeta (la temporal), npx y
+ * dlx de un paquete que el proyecto no tiene, pip (salvo el de un entorno del proyecto), pipx, uv tool, winget, choco,
+ * scoop, cargo/go/gem/dotnet tool, módulos de PowerShell y msiexec. Instalar las dependencias del propio proyecto, no.
+ */
+export function detectInstalls(command: string, folder: string): Install[] {
+  const out: Install[] = [];
+  let inProject = true;
+  for (const part of splitCommands(command)) {
+    const ws = words(part.trim());
+    if (!ws.length) continue;
+    let verb = path.basename(ws[0]).toLowerCase().replace(/\.(exe|cmd|ps1|bat)$/, "");
+    let args = ws.slice(1);
+    if (["cd", "set-location", "pushd", "sl", "chdir"].includes(verb)) {
+      const p = args[0] ? pathOf(args[0], folder) : undefined;
+      inProject = !!p && p !== "temp:" && isInside(folder, p);
+      continue;
+    }
+    if (["python", "python3", "py"].includes(verb) && args[0] === "-m" && args[1]) {
+      verb = args[1].toLowerCase();
+      args = args.slice(2);
+    }
+    const sub = (args[0] ?? "").toLowerCase();
+    if (verb === "uv" && sub === "pip") {
+      verb = "pip";
+      args = args.slice(1);
+    } else if (verb === "uv" && sub === "tool" && args[1] === "install") {
+      out.push({ gestor: "uv tool", paquetes: names(args.slice(2)), donde: "sistema" });
+      continue;
+    }
+    const sub2 = (args[0] ?? "").toLowerCase();
+    if (["npm", "pnpm", "yarn", "bun"].includes(verb)) {
+      const yarnGlobal = verb === "yarn" && sub2 === "global" && (args[1] ?? "").toLowerCase() === "add";
+      const global = yarnGlobal || args.some((a) => GLOBAL_FLAG.test(a));
+      if (yarnGlobal || ["install", "i", "add", "ci"].includes(sub2)) {
+        if (global || !inProject) out.push({ gestor: verb, paquetes: names(args.slice(yarnGlobal ? 2 : 1)), donde: global ? "sistema" : "fuera" });
+        continue;
+      }
+      if (sub2 === "dlx" || (verb === "npm" && sub2 === "exec")) {
+        const pkg = names(args.slice(1))[0];
+        if (pkg && !inProjectVersion(pkg, folder)) out.push({ gestor: `${verb} ${sub2}`, paquetes: [pkg], donde: "fuera" });
+      }
+      continue;
+    }
+    if (["npx", "pnpx", "bunx"].includes(verb)) {
+      const flagged = args.find((a) => /^--package=/.test(a))?.slice(10);
+      const pkg = flagged ?? names(args)[0];
+      if (pkg && !inProjectVersion(pkg, folder) && !existsSync(path.join(folder, "node_modules", ".bin", pkg.replace(/@[^/]*$/, "")))) out.push({ gestor: verb, paquetes: [pkg], donde: "fuera" });
+      continue;
+    }
+    if (["pip", "pip3"].includes(verb) && sub2 === "install") {
+      // El pip de un entorno del proyecto (.venv\Scripts\pip) instala en ese entorno: es trabajo del proyecto.
+      const exe = pathOf(ws[0], folder);
+      if (exe && exe !== "temp:" && isInside(folder, exe)) continue;
+      out.push({ gestor: "pip", paquetes: names(args.slice(1)).filter((x) => !/\.(txt|toml|cfg)$/i.test(x) && x !== "."), donde: "sistema" });
+      continue;
+    }
+    if (verb === "dotnet" && sub2 === "tool" && args[1] === "install") {
+      out.push({ gestor: "dotnet tool", paquetes: names(args.slice(2)), donde: "sistema" });
+      continue;
+    }
+    if (SYSTEM_INSTALLERS[verb]?.includes(sub2)) {
+      out.push({ gestor: verb, paquetes: names(args.slice(1)), donde: "sistema" });
+      continue;
+    }
+    if (PS_INSTALL.has(verb)) {
+      const named = args.findIndex((a) => /^-name$/i.test(a));
+      out.push({ gestor: "PowerShell", paquetes: named >= 0 && args[named + 1] ? [args[named + 1]] : names(args).slice(0, 1), donde: "sistema" });
+      continue;
+    }
+    if (verb === "msiexec" && args.some((a) => /^[/-]i$/i.test(a))) out.push({ gestor: "msiexec", paquetes: names(args).filter((x) => /\.msi$/i.test(x)).map((x) => path.basename(x)), donde: "sistema" });
+  }
+  return out;
+}
+
+/** La versión de un paquete de npm que el proyecto ya tiene (node_modules o el almacén de pnpm), o nada. */
+export function inProjectVersion(pkg: string, folder: string): string | undefined {
+  const name = pkg.replace(/(?<=.)@[^/]*$/, "");
+  try {
+    const own = path.join(folder, "node_modules", ...name.split("/"), "package.json");
+    if (existsSync(own)) return String(JSON.parse(readFileSync(own, "utf8")).version ?? "") || "?";
+    const store = path.join(folder, "node_modules", ".pnpm");
+    if (existsSync(store)) {
+      const prefix = `${name.replace("/", "+")}@`;
+      const hit = readdirSync(store).find((d) => d.startsWith(prefix));
+      if (hit) return hit.slice(prefix.length).split("_")[0] || "?";
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+const NPMISH = /^(npm|pnpm|yarn|bun|npx|pnpx|bunx)/;
+
+/** La tarjeta de una instalación: qué se instala, dónde, y si el proyecto ya lo tiene. */
+export function installReason(list: Install[], folder: string): string {
+  const what = list
+    .map((i) => `${i.paquetes.length ? i.paquetes.join(", ") : "lo que indique el comando"} (con ${i.gestor}, ${i.donde === "sistema" ? "para todo el PC" : "fuera del proyecto"})`)
+    .join("; ");
+  const present = list
+    .filter((i) => NPMISH.test(i.gestor))
+    .flatMap((i) => i.paquetes)
+    .map((p) => [p, inProjectVersion(p, folder)] as const)
+    .filter(([, v]) => v)
+    .map(([p, v]) => `${p.replace(/(?<=.)@[^/]*$/, "")} ya está en este proyecto (versión ${v}): Alfred puede usar esa en vez de instalarla.`);
+  return [`Alfred quiere instalar en tu PC: ${what}.`, ...present].join("\n");
+}
