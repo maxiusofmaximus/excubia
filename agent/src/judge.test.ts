@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { judgeEngine, judgePrompt, parseVerdict } from "./judge.ts";
+import { judgeEngine, judgePrompt, parseVerdict, verdictNote } from "./judge.ts";
 
 describe("el juez", () => {
   it("es siempre de otra familia que el motor que trabajó", () => {
@@ -30,5 +30,15 @@ describe("el juez, lo que no es juicio", () => {
   it("lo que dice antes del veredicto no entra en el resumen", () => {
     expect(parseVerdict("Voy a revisar los cambios.\n\nVEREDICTO: bien\nHace lo pedido.").resumen).toBe("Hace lo pedido.");
     expect(parseVerdict("VEREDICTO: revisar — falta la prueba de 0").resumen).toBe("falta la prueba de 0");
+  });
+});
+
+describe("verdictNote", () => {
+  it("lo que no está bien llega a Alfred en su turno siguiente; lo que está bien, nada", () => {
+    const n = verdictNote("ChatGPT", { veredicto: "mal", resumen: "Playwright ya está en node_modules." })!;
+    expect(n).toContain("«mal»");
+    expect(n).toContain("Playwright ya está en node_modules.");
+    expect(n).toMatch(/corrige lo que sea cierto/);
+    expect(verdictNote("ChatGPT", { veredicto: "bien", resumen: "Todo correcto." })).toBeUndefined();
   });
 });

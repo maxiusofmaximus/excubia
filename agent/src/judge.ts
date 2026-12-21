@@ -44,3 +44,13 @@ export function parseVerdict(text: string): Verdict {
   const resumen = after.replace(/^[\s*\-—:|.]+/, "").trim();
   return { veredicto: m ? (m[1].toLowerCase() as Veredicto) : "revisar", resumen: resumen || text.trim() };
 }
+
+/**
+ * Lo que Alfred recibe al empezar su siguiente turno cuando el juez no dio el anterior por bueno. El juez acaba
+ * después del turno (a veces con el siguiente ya en marcha): sin esto Alfred nunca lo leía y podía hacer justo lo
+ * contrario de lo que señalaba.
+ */
+export function verdictNote(juez: string, v: Verdict): string | undefined {
+  if (v.veredicto === "bien" || !v.resumen.trim()) return undefined;
+  return `[Excubia] El revisor (${juez}) revisó tu turno anterior y lo marcó «${v.veredicto}»:\n${v.resumen.trim()}\nAntes de seguir, comprueba lo que señala: corrige lo que sea cierto y díselo a la persona; si no lo es, explica por qué.`;
+}

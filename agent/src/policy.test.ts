@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decide, planAllows } from "./policy.ts";
+import { decide, downloadsProgram, planAllows } from "./policy.ts";
 
 const folder = "D:\\trabajo\\proyecto";
 const tempDirs = ["C:\\Users\\yo\\AppData\\Local\\Temp"];
@@ -319,5 +319,16 @@ describe("guardar una ruta en una variable", () => {
   it("no es escribir: abrir Docker así tampoco pregunta (como con Start-Process directo)", () => {
     expect(decide("PowerShell", { command: cmd }, "D:/Proyectos/web")).toEqual({ kind: "allow" });
     expect(decide("PowerShell", { command: '$x = "C:\\Datos\\informe.txt"; Get-Content $x' }, "D:/Proyectos/web")).toEqual({ kind: "allow" });
+  });
+});
+
+describe("descargar un programa: solo si lo descarga la misma orden y de internet", () => {
+  it("abrir Edge y preguntar a su puerto local no es descargar", () => {
+    const edge = '$perfil = Join-Path $env:TEMP "brevo-pw\\perfil-edge"; $edge = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"; $p = Start-Process $edge -ArgumentList "--remote-debugging-port=9222","--new-window","https://app.brevo.com/" -PassThru; Start-Sleep 5; (Invoke-WebRequest http://127.0.0.1:9222/json/version -UseBasicParsing).StatusCode';
+    expect(downloadsProgram(edge)).toBe(false);
+  });
+  it("bajar un instalador sí", () => {
+    expect(downloadsProgram("Invoke-WebRequest https://example.com/setup.exe -OutFile $env:TEMP\\setup.exe")).toBe(true);
+    expect(downloadsProgram("curl -L -o tool.zip https://github.com/x/y/releases/download/v1/tool.zip")).toBe(true);
   });
 });

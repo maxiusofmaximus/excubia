@@ -97,6 +97,21 @@ const ALWAYS_ASK: Rule[] = [
  *  la carpeta temporal. Un modelo flojo puede llenar el PC de programas de cualquier sitio. La dirección
  *  puede ir en una variable de otra orden del mismo comando, por eso se miran las dos cosas por separado. */
 const DOWNLOAD = /\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer|bitsadmin|DownloadFile)\b|\bcertutil\b[^;&|\n]*-urlcache/i;
+/** Una dirección de este PC (localhost, 127.0.0.1, ::1): pedirle algo no es descargar de internet. */
+const LOCAL_URL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i;
+
+/**
+ * ¿Alguna orden del comando descarga un programa o un comprimido? Tiene que ser la misma orden (no basta con que en
+ * otra se abra msedge.exe) y no a una dirección de este PC (consultar el puerto de depuración de Edge no es descargar).
+ */
+export function downloadsProgram(command: string): boolean {
+  return splitCommands(command).some((part) => {
+    if (!DOWNLOAD.test(part) || !PROGRAM_FILE.test(part)) return false;
+    const urls = part.match(/https?:\/\/[^\s'"`)]+/gi) ?? [];
+    return urls.length === 0 || urls.some((u) => !LOCAL_URL.test(u));
+  });
+}
+
 const PROGRAM_FILE = /\.(exe|msi|msix|appx|zip|7z|rar|tgz|tar\.(gz|xz|bz2)|ps1|bat|cmd|vbs|dll|jar|scr)\b/i;
 
 /** Solo en «Solo lo importante»: cambian el PC o deshacen trabajo. */
@@ -470,7 +485,7 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
     for (const [id, pattern, reason] of ALWAYS_ASK) {
       if (pattern.test(command)) return { kind: "ask", reason: `El comando ${reason}.`, rule: `Bash:${id}` };
     }
-    if (DOWNLOAD.test(command) && PROGRAM_FILE.test(command))
+    if (downloadsProgram(command))
       return { kind: "ask", reason: "Alfred quiere descargar de internet un programa o un archivo comprimido (para usarlo en este PC).", rule: "Bash:programa" };
     if (mode === "libre") return { kind: "allow" };
     for (const [id, pattern, reason] of ASK_WHEN_CAREFUL) {

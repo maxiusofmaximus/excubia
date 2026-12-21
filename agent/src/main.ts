@@ -18,7 +18,7 @@ import { simulate } from "./simulated.ts";
 import { AcpEngine, opencodeSpec, antigravitySpec, type AcpSpec, type Gate } from "./acp.ts";
 import { CodexEngine } from "./codex.ts";
 import { extractDecisions } from "./decisions.ts";
-import { judgeEngine, judgePrompt, parseVerdict } from "./judge.ts";
+import { judgeEngine, judgePrompt, parseVerdict, verdictNote } from "./judge.ts";
 
 /** Manda texto de Alfred; las líneas DECISIÓN salen como decisiones pendientes del proyecto. */
 type Emit = (o: Outbound) => void;
@@ -54,6 +54,8 @@ const sendGrants = () => send({ type: "grants", grants: store.list(), general: s
 const runs = new Map<string, AbortController>();
 /** El emit del turno que corre en cada conversación, para los avisos de problema_avisar de los motores que no son Claude. */
 const problemEmit = new Map<string, Emit>();
+/** Lo que dijo el juez de un turno no dado por bueno, para dárselo a Alfred al empezar el siguiente de esa conversación. */
+const pendingVerdicts = new Map<string, string>();
 onProblem((c, que, porque) => {
   if (runs.has(c)) problemEmit.get(c)?.({ type: "problem", que, porque });
 });
@@ -128,6 +130,11 @@ async function runPrompt(msg: PromptMsg): Promise<void> {
   // Outlook y demás servidores locales: su dirección real es la del servidor que arranca aquí.
   msg = { ...msg, integrations: await localIntegrations(msg.integrations, msg.conversationId ?? "principal", msg.engine) };
   const cid = msg.conversationId ?? "principal";
+  const verdict = pendingVerdicts.get(cid);
+  if (verdict) {
+    pendingVerdicts.delete(cid);
+    msg = { ...msg, text: `${verdict}\n\n${msg.text}` };
+  }
   const original = msg.text;
   for (let attempt = 0; ; attempt++) {
     const hold: Hold = { attempt };
@@ -498,6 +505,9 @@ async function runJudge(cid: string, folder: string, worker: string | undefined,
 
 _(Al juez se le negó, por ser solo lectura: ${blocked.slice(0, 3).join("; ")})_`;
     emit({ type: "verdict", juez: name, ...v });
+    const note = verdictNote(name, v);
+    if (note) pendingVerdicts.set(cid, note);
+    else pendingVerdicts.delete(cid);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     const missing = /no se pudo arrancar|ENOENT|not recognized|no se reconoce/i.test(detail);
