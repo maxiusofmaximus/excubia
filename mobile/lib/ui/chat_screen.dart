@@ -535,7 +535,7 @@ class _ChatScreenState extends State<ChatScreen> {
             decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Noche.text, width: 2))),
             child: Row(children: [
               const Expanded(child: Text('¿LO PERMITES?', style: TextStyle(fontWeight: FontWeight.w900))),
-              Text(a.tool, style: const TextStyle(fontFamily: 'monospace', fontSize: 12, color: Noche.muted)),
+              Text(toolLabel(a.tool), style: const TextStyle(fontFamily: 'monospace', fontSize: 12, color: Noche.muted)),
             ]),
           ),
           Padding(

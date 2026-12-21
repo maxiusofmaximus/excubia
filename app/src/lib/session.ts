@@ -217,3 +217,14 @@ export function retryText(thread: ThreadEntry[]): string | undefined {
 export function checkMissingText(c: { command: string; missing?: string }): string {
   return `No pude ejecutar las pruebas: «${c.missing}» no está instalado en este PC. Instálalo para que Excubia las compruebe (${c.command}).`;
 }
+
+const SERVICE_NAMES: Record<string, string> = { github: "GitHub", gmail: "Gmail", outlook: "Outlook", supabase: "Supabase", hugging_face: "Hugging Face" };
+
+/** El nombre de una herramienta de integración para la persona: «mcp__gmail_excubia__create_draft» → «Gmail · create draft». */
+export function toolLabel(tool: string): string {
+  const m = /^mcp__(.+?)__(.+)$/.exec(tool);
+  if (!m) return tool;
+  const id = m[1].replace(/^claude_ai_/, "").replace(/_excubia$/, "");
+  const service = SERVICE_NAMES[id.toLowerCase()] ?? id.split("_").filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+  return `${service} · ${m[2].replace(/_/g, " ")}`;
+}

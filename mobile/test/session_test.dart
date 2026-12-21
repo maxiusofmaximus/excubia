@@ -197,4 +197,10 @@ void main() {
     s = reduce(s, {'type': 'text', 'text': 'sigo'});
     expect(s.waiting, isNull);
   });
+
+  test('toolLabel pone en palabras las herramientas de las integraciones', () {
+    expect(toolLabel('mcp__gmail_excubia__create_draft'), 'Gmail · create draft');
+    expect(toolLabel('mcp__claude_ai_Google_Calendar__list_events'), 'Google Calendar · list events');
+    expect(toolLabel('Bash'), 'Bash');
+  });
 }

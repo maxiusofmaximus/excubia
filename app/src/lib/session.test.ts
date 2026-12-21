@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { waitingSteps } from "@/components/Waiting";
-import { checkMissingText, initialSession, reduce, retryText, type AgentEvent } from "./session";
+import { checkMissingText, initialSession, reduce, retryText, toolLabel, type AgentEvent } from "./session";
 
 const run = (events: AgentEvent[]) => events.reduce(reduce, initialSession);
 
@@ -233,5 +233,14 @@ describe("recordatorios", () => {
     const s = run([{ type: "user", text: "x" }, { type: "done" }, { type: "reminder", texto: "Enviar la bitácora 10", mensaje: "⏰ **Recordatorio:** Enviar la bitácora 10", cuando: 0, atrasado: false }]);
     expect(s.thread[s.thread.length - 1]).toEqual({ kind: "agent", text: "⏰ **Recordatorio:** Enviar la bitácora 10" });
     expect(s.status).toBe("done");
+  });
+});
+
+describe("toolLabel", () => {
+  it("pone en palabras las herramientas de las integraciones y deja el resto igual", () => {
+    expect(toolLabel("mcp__gmail_excubia__create_draft")).toBe("Gmail · create draft");
+    expect(toolLabel("mcp__claude_ai_Google_Calendar__list_events")).toBe("Google Calendar · list events");
+    expect(toolLabel("mcp__github__list_issues")).toBe("GitHub · list issues");
+    expect(toolLabel("Bash")).toBe("Bash");
   });
 });

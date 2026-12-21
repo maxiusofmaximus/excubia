@@ -1,6 +1,6 @@
 // Mensajes entre el núcleo (Tauri) y este proceso: una línea JSON por mensaje, por stdin/stdout.
 import type { EngineError } from "./errors.ts";
-import { personalFolders } from "./folders.ts";
+import { personalFolders, windowsRegion } from "./folders.ts";
 
 /** Una integración activa (servidor MCP oficial). Las cabeceras llevan la clave: no se guardan ni se publican. */
 export interface Integration {
@@ -68,6 +68,11 @@ export function withProject(text: string, p?: ProjectContext, decided: DecidedCo
         "[Excubia] MODO PLAN: el proyecto está empezando y la persona aún no aprobó el plan. Lee e investiga lo que haga falta, pero no cambies nada (Excubia bloquea editar, escribir y ejecutar lo que no sea mirar). Deja el plan como tareas del tablero y pregunta con líneas DECISIÓN, todas juntas, cada una con tu recomendada y su porqué, lo que haya que definir para empezar. Cuando no quede nada por definir, dilo: la persona pulsará «Aprobar plan» y entonces empiezas.",
       );
   }
+  const region = general && !profile?.pais ? windowsRegion() : undefined;
+  if (region)
+    blocks.push(
+      `[Excubia] Región de Windows de la persona${region.pais ? `: ${region.pais}` : ""}${region.formato ? ` (formato ${region.formato})` : ""}. Mientras no diga otra cosa, habla el español de allí (si no es España, sin «vosotros» ni expresiones de España) y usa su moneda y formatos.`,
+    );
   if (general) {
     const f = personalFolders();
     blocks.push(`[Excubia] Carpetas de la persona (no hace falta buscarlas con comandos): Escritorio ${f.escritorio} · Documentos ${f.documentos} · Descargas ${f.descargas}.`);

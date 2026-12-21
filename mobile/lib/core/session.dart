@@ -314,3 +314,15 @@ Session _reduce(Session s, Map<String, dynamic> e) {
       return s;
   }
 }
+
+const _serviceNames = {'github': 'GitHub', 'gmail': 'Gmail', 'outlook': 'Outlook', 'supabase': 'Supabase', 'hugging_face': 'Hugging Face'};
+
+/// El nombre de una herramienta de integración para la persona: «mcp__gmail_excubia__create_draft» → «Gmail · create draft».
+String toolLabel(String tool) {
+  final m = RegExp(r'^mcp__(.+?)__(.+)$').firstMatch(tool);
+  if (m == null) return tool;
+  final id = m.group(1)!.replaceFirst(RegExp(r'^claude_ai_'), '').replaceFirst(RegExp(r'_excubia$'), '');
+  final service = _serviceNames[id.toLowerCase()] ??
+      id.split('_').where((w) => w.isNotEmpty).map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
+  return '$service · ${m.group(2)!.replaceAll('_', ' ')}';
+}
