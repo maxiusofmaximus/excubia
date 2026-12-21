@@ -50,7 +50,8 @@
         "languages": [
           "Spanish"
         ],
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerHooks": "windows/hooks.nsh"
       }
     },
     "publisher": "maxiusofmaximus",

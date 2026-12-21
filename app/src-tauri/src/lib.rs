@@ -8,6 +8,7 @@ mod integration_keys;
 mod oauth;
 mod mic;
 mod voice;
+mod webview_fix;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -49,6 +50,8 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Antes de cualquier hilo y de crear la ventana: WebView2 con el registro desfasado.
+    webview_fix::apply();
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
