@@ -59,8 +59,9 @@ export default function App() {
   const [later, setLater] = useState<string[]>([]);
   /** Mientras Alfred trabaja, las decisiones pendientes se pliegan en una barra; con esto se despliegan. */
   const [showDecisions, setShowDecisions] = useState(false);
-  /** Conversación nueva sin carpeta: para hablar, no para trabajar en un proyecto. */
-  const [general, setGeneral] = useState(false);
+  /** Conversación nueva sin carpeta: para hablar, el correo, documentos… Es lo que empieza «Nueva conversación»;
+   *  trabaja en una carpeta solo si la eliges o si la abres desde un proyecto (nunca la última usada sin decírtelo). */
+  const [general, setGeneral] = useState(true);
   const [picked, setFolder] = useState(import.meta.env.DEV && location.search.includes("demo") ? DEMO_FOLDER : "");
   // Una conversación abierta trabaja en su carpeta; una nueva, en la elegida (por defecto, la última usada).
   const folder = conversationId ? session.folder || "" : picked;
@@ -82,6 +83,7 @@ export default function App() {
     const f = await pickFolder();
     if (f) {
       setFolder(f);
+      setGeneral(false);
       startNew();
     }
   };
@@ -135,7 +137,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen bg-background text-foreground">
-      <Nav screen={screen} onSelect={setScreen} counts={{ home: needsYou }} version={listVersion} current={conversationId} onOpen={(id) => { void open(id); setConverting(false); }} onNew={() => { startNew(); setConverting(false); }}
+      <Nav screen={screen} onSelect={setScreen} counts={{ home: needsYou }} version={listVersion} current={conversationId} onOpen={(id) => { void open(id); setConverting(false); }} onNew={() => { startNew(); setGeneral(true); setConverting(false); }}
         onProject={(f) => { setProjectFolder(f); setScreen("project"); }} projectOf={projectOf} />
       <main className="flex min-w-0 flex-1 flex-col">
         <NetworkWarning />
@@ -199,18 +201,19 @@ export default function App() {
         {screen === "home" ? (
           <Home conversations={conversations} projects={projects} onOpen={openConversation} onOpenFile={setViewing}
             onProject={(f) => { setProjectFolder(f); setScreen("project"); }}
-            onNew={() => { startNew(); setScreen("chat"); }} onChanged={() => setBump((b) => b + 1)} />
+            onNew={() => { startNew(); setGeneral(true); setScreen("chat"); }} onChanged={() => setBump((b) => b + 1)} />
         ) : screen === "project" && viewed ? (
           <ProjectBoard key={viewed.folder} project={viewed} onOpen={openConversation} onChanged={() => setBump((b) => b + 1)}
             onRemoved={() => { startNew(); setScreen("home"); setBump((b) => b + 1); }}
-            onNew={() => { startNew(); setFolder(viewed.folder); setScreen("chat"); }} />
+            onNew={() => { startNew(); setGeneral(false); setFolder(viewed.folder); setScreen("chat"); }} />
         ) : screen === "chat" ? (
           <>
             <section ref={scroller} onScroll={(e) => { const el = e.currentTarget; setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 120); }}
               className="app-backdrop flex-1 overflow-y-auto px-6 pt-6 pb-10">
               <div className="mx-auto max-w-3xl space-y-5">
                 {empty ? (
-                  <EmptyState folder={folder} grants={session.grants} onPick={() => void choose()} onUseFolder={setFolder} onSuggest={setText} />
+                  <EmptyState folder={folder} general={general && !conversationId} grants={session.grants} onPick={() => void choose()}
+                    onUseFolder={(f) => { setFolder(f); setGeneral(false); }} onSuggest={setText} />
                 ) : (
                   <Thread entries={session.thread} status={session.status} onOpenFile={setViewing} judging={session.judging}
                     onFix={busy ? undefined : (t) => { if (folder) void prompt(t, folder); }} />

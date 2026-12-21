@@ -2,6 +2,12 @@ import { FolderOpen } from "lucide-react";
 import { AlfredFace } from "@/components/Alfred";
 import type { Grant } from "@/lib/session";
 
+const GENERAL_SUGGESTIONS = [
+  "Revisa mi correo y dime si hay algo importante o sospechoso",
+  "Recuérdame mañana a las 9 enviar la bitácora",
+  "Hazme un documento Word con…",
+];
+
 const SUGGESTIONS = [
   "Revisa este proyecto y dime qué ves",
   "Las pruebas fallan: encuentra el fallo y arréglalo",
@@ -10,13 +16,46 @@ const SUGGESTIONS = [
 
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
-export function EmptyState({ folder, grants, onPick, onUseFolder, onSuggest }: {
+export function EmptyState({ folder, general, grants, onPick, onUseFolder, onSuggest }: {
   folder: string;
+  /** Conversación sin carpeta: lo normal al empezar una nueva. */
+  general: boolean;
   grants: Grant[];
   onPick: () => void;
   onUseFolder: (f: string) => void;
   onSuggest: (t: string) => void;
 }) {
+  if (general) {
+    return (
+      <div className="mx-auto flex max-w-xl flex-col items-center gap-6 pt-10 text-center">
+        <AlfredFace status="idle" size={132} large />
+        <div className="space-y-1">
+          <h1 className="comic-title text-2xl">Hola, soy Alfred</h1>
+          <p className="text-sm text-muted-foreground">
+            Conversación sin carpeta: para hablar, tu correo, documentos o recordatorios. Si es sobre un proyecto, elige su carpeta.
+          </p>
+        </div>
+        <div className="flex w-full flex-col gap-2">
+          {GENERAL_SUGGESTIONS.map((s) => (
+            <button key={s} onClick={() => onSuggest(s.replace(/…$/, ""))} className="border bg-card px-4 py-2.5 text-left text-sm hover:border-primary">
+              {s}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <button onClick={onPick} className="flex items-center gap-1.5 border border-dashed px-3 py-1.5 text-xs hover:border-primary">
+            <FolderOpen className="size-4" /> Trabajar en una carpeta
+          </button>
+          {grants.slice(0, 4).map((g) => (
+            <button key={g.folder} title={g.folder} onClick={() => onUseFolder(g.folder)}
+              className="border bg-card px-3 py-1.5 font-mono text-xs hover:border-primary">
+              {base(g.folder)}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="mx-auto flex max-w-xl flex-col items-center gap-6 pt-10 text-center">
       <AlfredFace status="idle" size={132} large />
