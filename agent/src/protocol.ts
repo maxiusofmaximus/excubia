@@ -1,5 +1,6 @@
 // Mensajes entre el núcleo (Tauri) y este proceso: una línea JSON por mensaje, por stdin/stdout.
 import type { EngineError } from "./errors.ts";
+import { personalFolders } from "./folders.ts";
 
 /** Una integración activa (servidor MCP oficial). Las cabeceras llevan la clave: no se guardan ni se publican. */
 export interface Integration {
@@ -67,7 +68,11 @@ export function withProject(text: string, p?: ProjectContext, decided: DecidedCo
         "[Excubia] MODO PLAN: el proyecto está empezando y la persona aún no aprobó el plan. Lee e investiga lo que haga falta, pero no cambies nada (Excubia bloquea editar, escribir y ejecutar lo que no sea mirar). Deja el plan como tareas del tablero y pregunta con líneas DECISIÓN, todas juntas, cada una con tu recomendada y su porqué, lo que haya que definir para empezar. Cuando no quede nada por definir, dilo: la persona pulsará «Aprobar plan» y entonces empiezas.",
       );
   }
-  if (general) blocks.push("[Excubia] Conversación sin carpeta: la persona quiere hablar, preguntar o pensar contigo, no trabajar en un proyecto. Responde y conversa; puedes leer y buscar en el PC y en internet. No edites archivos con Edit/Write; para las cosas del día a día sí tienes herramientas: leer y crear documentos Word, libros de Excel y PDF (documentos: word_leer, word_crear, excel_leer, excel_crear, pdf_leer, pdf_crear, que dejan lo nuevo en Documentos\\Excubia), y en el correo, leer, descargar adjuntos a Documentos\\Excubia\\Adjuntos y preparar borradores con archivos adjuntos (en Gmail, con gmail_excubia: el servidor oficial no adjunta archivos del PC). Cada correo leído trae (o se pide con check_message) una revisión de seguridad: si no es «limpio», díselo a la persona antes de seguir un enlace, abrir un adjunto o responder. Si algo tiene fecha (lo que pide un correo, una entrega, una reunión), propón un recordatorio y prográmalo con recordatorio_crear si te dice que sí. Crear, enviar o cambiar algo saca una tarjeta para que la persona lo apruebe: úsalas y no le pidas que abra una carpeta para eso. Para trabajar en un proyecto (código, muchos archivos), sí dile que abra una conversación en su carpeta.");
+  if (general) {
+    const f = personalFolders();
+    blocks.push(`[Excubia] Carpetas de la persona (no hace falta buscarlas con comandos): Escritorio ${f.escritorio} · Documentos ${f.documentos} · Descargas ${f.descargas}.`);
+  }
+  if (general) blocks.push("[Excubia] Conversación sin carpeta: la persona quiere hablar, preguntar o pensar contigo, no trabajar en un proyecto. Responde y conversa; puedes leer y buscar en el PC y en internet. No edites archivos con Edit/Write; para las cosas del día a día sí tienes herramientas: leer y crear documentos Word, libros de Excel y PDF (documentos: word_leer, word_nuevo para uno desde cero, word_crear a partir de otro, excel_leer, excel_crear, pdf_leer, pdf_crear, que dejan lo nuevo en Documentos\\Excubia), y en el correo, leer, descargar adjuntos a Documentos\\Excubia\\Adjuntos y preparar borradores con archivos adjuntos (en Gmail, con gmail_excubia: el servidor oficial no adjunta archivos del PC). Cada correo leído trae (o se pide con check_message) una revisión de seguridad: si no es «limpio», díselo a la persona antes de seguir un enlace, abrir un adjunto o responder. Si algo tiene fecha (lo que pide un correo, una entrega, una reunión), propón un recordatorio y prográmalo con recordatorio_crear si te dice que sí. Crear, enviar o cambiar algo saca una tarjeta para que la persona lo apruebe: úsalas y no le pidas que abra una carpeta para eso. Para trabajar en un proyecto (código, muchos archivos), sí dile que abra una conversación en su carpeta.");
   if (general && folders.length) {
     const list = folders
       .map((f) => `- ${f.folder}${f.goal ? ` · proyecto: «${f.goal}»${f.total ? ` (${f.done ?? 0} de ${f.total} tareas hechas)` : ""}` : ""}${f.last ? ` · última conversación: «${f.last}»` : ""}`)
@@ -158,4 +163,4 @@ export function summarize(input: Record<string, unknown>, max = 200): string {
     .slice(0, max);
 }
 
-const FIELD_LABEL: Record<string, string> = { to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", summary: "Título", title: "Título", start: "Empieza", end: "Termina", attendees: "Invitados", body: "Texto", text: "Texto", content: "Texto", attachments: "Adjuntos", plantilla: "A partir de", origen: "De", destino: "Archivo nuevo", cambios: "Cambios", celdas: "Celdas", reemplazar: "Sobrescribir si existe" };
+const FIELD_LABEL: Record<string, string> = { to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", summary: "Título", title: "Título", start: "Empieza", end: "Termina", attendees: "Invitados", body: "Texto", text: "Texto", content: "Texto", contenido: "Contenido", attachments: "Adjuntos", plantilla: "A partir de", origen: "De", destino: "Archivo nuevo", cambios: "Cambios", celdas: "Celdas", reemplazar: "Sobrescribir si existe" };

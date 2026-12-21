@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { docxReplace, docxText } from "./docx.ts";
+import { wordNew } from "./wordnew.ts";
 import { xlsxCreate, xlsxText } from "./xlsx.ts";
 import { htmlToPdf, pdfText } from "./pdf.ts";
 import { docxHtml, xlsxHtml } from "./render.ts";
@@ -30,6 +31,20 @@ export const DOCUMENT_TOOLS: Tool[] = [
         reemplazar: { type: "boolean", description: "Solo si la persona pidió sobrescribir un archivo que ya existe." },
       },
       required: ["plantilla", "destino", "cambios"],
+    },
+  },
+  {
+    name: "word_nuevo",
+    description:
+      "Crea un documento Word nuevo desde cero (sin plantilla), por ejemplo una lista, una carta o un informe. «contenido» lleva marcas sencillas: «# Título», «## Subtítulo», «### Apartado», «- viñeta», «1. numerada», filas de tabla «| a | b |» (la primera es la cabecera) y **negrita**. Sin carpeta en «destino», va a Documentos\\Excubia; para el Escritorio u otra carpeta de la persona, usa la ruta completa que te da Excubia.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        destino: { type: "string", description: "Ruta o nombre del .docx nuevo." },
+        contenido: { type: "string", description: "El texto del documento con las marcas." },
+        reemplazar: { type: "boolean", description: "Solo si la persona pidió sobrescribir un archivo que ya existe." },
+      },
+      required: ["destino", "contenido"],
     },
   },
   { name: "excel_leer", description: "Lee un libro de Excel (.xlsx): por hoja, cada celda con algo como «B7: valor», y qué celdas están combinadas.", inputSchema: { type: "object", properties: { ruta: { type: "string", description: "Ruta completa del .xlsx." } }, required: ["ruta"] } },
@@ -84,6 +99,16 @@ export async function callDocumentTool(name: string, a: Record<string, unknown>)
       writeFileSync(to, doc);
       const missing = changes.filter((_, i) => !counts[i]).map((c) => `«${c.buscar}»`);
       return `Creado ${to} (${counts.reduce((x, y) => x + y, 0)} cambios).${missing.length ? ` No se encontró: ${missing.join(", ")}. Revisa el texto exacto con word_leer.` : ""}`;
+    }
+    case "word_nuevo": {
+      const raw = String(a.destino ?? "").trim();
+      const to = docxPath(path.isAbsolute(raw) ? raw : excubiaDocs(raw));
+      if (existsSync(to) && a.reemplazar !== true) throw new Error(`Ya existe ${to}. Elige otro nombre, o pide a la persona si quiere sobrescribirlo.`);
+      const content = String(a.contenido ?? "");
+      if (!content.trim()) throw new Error("Falta el contenido del documento.");
+      mkdirSync(path.dirname(to), { recursive: true });
+      writeFileSync(to, wordNew(content));
+      return `Creado ${to}.`;
     }
     case "excel_leer": {
       const p = officePath(a.ruta, "xlsx");

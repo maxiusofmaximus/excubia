@@ -57,6 +57,12 @@ describe("pide tarjeta para ampliar la frontera", () => {
     }
     expect(decide("Read", { file_path: ".env.example" }, folder, careful)).toEqual({ kind: "allow" });
   });
+
+  it("la carpeta de las conversaciones sin carpeta no es «claves o credenciales» (sí el resto de los datos de Excubia)", () => {
+    const general = "C:\\Users\\yo\\AppData\\Roaming\\dev.excubia.app\\sin-carpeta";
+    expect(decide("Read", { file_path: `${general}\\notas.txt` }, general, careful)).toEqual({ kind: "allow" });
+    expect(decide("Read", { file_path: "C:\\Users\\yo\\AppData\\Roaming\\dev.excubia.app\\conversaciones\\a.jsonl" }, general, careful).kind).toBe("ask");
+  });
 });
 
 describe("siempre para: sale fuera de este PC o no tiene vuelta atrás", () => {
