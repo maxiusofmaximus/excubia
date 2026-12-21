@@ -54,3 +54,14 @@ export function executeCalls(code: string): string[] | undefined {
   if (/\b(require|import|process|fetch|eval|Function|globalThis|constructor|Deno|Bun)\b/.test(code)) return undefined;
   return found && found === uses ? [...new Set(calls)] : undefined;
 }
+
+/**
+ * Opencode nombra las herramientas MCP «servidor_herramienta» («gmail_excubia_create_draft»). Con el id de una
+ * integración activa delante, se decide como «mcp__servidor__herramienta» (con su tarjeta); si no, como venía.
+ * Sin esto, en «Sin preguntar» una herramienta así pasaba como desconocida, también enviar un correo.
+ */
+export function integrationToolName(tool: string, ids: string[]): string {
+  if (tool.startsWith("mcp__")) return tool;
+  const id = [...ids].sort((a, b) => b.length - a.length).find((i) => tool.startsWith(`${i}_`));
+  return id ? `mcp__${id}__${tool.slice(id.length + 1)}` : tool;
+}

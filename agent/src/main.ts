@@ -7,7 +7,7 @@ import { commandRule, connectorTool, decide, integrationTool, planAllows } from 
 import { localIntegrations } from "./local.ts";
 import { recipientNote } from "./recipients.ts";
 import { startReminders } from "./reminders.ts";
-import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls } from "./integrations.ts";
+import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls, integrationToolName } from "./integrations.ts";
 import { classifyEngineError, isEngineNotice, retryDelay, type EngineError } from "./errors.ts";
 import { runCheck, workSnapshot } from "./check.ts";
 import { existsSync, mkdirSync } from "node:fs";
@@ -320,7 +320,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         for (const c of calls) if ((await canUseTool(c, { code: input.code })).behavior !== "allow") return "deny";
         return "allow";
       }
-      return (await canUseTool(tool, input)).behavior === "allow" ? "allow" : "deny";
+      const named = integrationToolName(tool, (msg.integrations ?? []).map((i) => i.id));
+      return (await canUseTool(named, input)).behavior === "allow" ? "allow" : "deny";
     };
     let done: Extract<Outbound, { type: "done" }> | undefined;
     try {
@@ -507,6 +508,17 @@ _(Al juez se le negó, por ser solo lectura: ${blocked.slice(0, 3).join("; ")})_
 startReminders((e) => send(e as Outbound & { conversationId?: string }));
 
 const rl = createInterface({ input: process.stdin });
+// Excubia se cerró (o el instalador lo cerró para actualizar): el agente se va con él. Antes seguía vivo para
+// siempre (los recordatorios y el servidor local lo mantenían) y se acumulaban agentes huérfanos.
+rl.on("close", () => process.exit(0));
+const parent = process.ppid;
+setInterval(() => {
+  try {
+    process.kill(parent, 0);
+  } catch {
+    process.exit(0);
+  }
+}, 30_000).unref();
 rl.on("line", (line) => {
   let msg: Inbound;
   try {

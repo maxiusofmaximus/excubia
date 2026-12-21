@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decide, integrationTool } from "./policy.ts";
 import { acpServersFor, codexConfigFor, executeCalls, integrationStates, integrationsKey, mcpServersFor } from "./integrations.ts";
+import { integrationToolName } from "./integrations.ts";
 
 const gh = { id: "github", url: "https://api.githubcopilot.com/mcp/", headers: { Authorization: "Bearer x", "X-MCP-Readonly": "true" }, lectura: true, libres: [] };
 const hf = { id: "huggingface", url: "https://huggingface.co/mcp", headers: {}, lectura: false, libres: ["hub_repo_details"] };
@@ -51,5 +52,19 @@ describe("integraciones", () => {
     expect(executeCalls("await tools[name].x({})")).toBeUndefined();
     expect(executeCalls("await tools.context7.search({}); await fetch(\"https://x\")")).toBeUndefined();
     expect(executeCalls("return 1")).toBeUndefined();
+  });
+});
+
+describe("integrationToolName (Opencode: «servidor_herramienta»)", () => {
+  const ids = ["gmail", "gmail_excubia", "outlook"];
+  it("con el id más largo que encaje", () => {
+    expect(integrationToolName("gmail_excubia_create_draft", ids)).toBe("mcp__gmail_excubia__create_draft");
+    expect(integrationToolName("gmail_send_message", ids)).toBe("mcp__gmail__send_message");
+    expect(integrationToolName("outlook_send_mail", ids)).toBe("mcp__outlook__send_mail");
+  });
+  it("lo demás queda igual", () => {
+    expect(integrationToolName("bash", ids)).toBe("bash");
+    expect(integrationToolName("mcp__gmail__x", ids)).toBe("mcp__gmail__x");
+    expect(integrationToolName("context7_query", ids)).toBe("context7_query");
   });
 });
