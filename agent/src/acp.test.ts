@@ -54,3 +54,35 @@ describe("Parar con un proveedor colgado", () => {
     expect(await untilStopped(Promise.resolve({ stopReason: "end_turn" }), new AbortController().signal, 20)).toEqual({ stopReason: "end_turn" });
   });
 });
+
+describe("Antigravity: herramientas de integraciones con call_mcp_tool", () => {
+  // La forma real (prueba de usuario nuevo, 2026-12-21): cada valor es JSON en texto. Antes llegaba como un Bash sin
+  // comando, pasaba como inofensivo y el borrador de Gmail se guardó sin tarjeta.
+  const call = {
+    name: "call_mcp_tool",
+    kind: "execute",
+    args: {
+      ServerName: '"gmail_excubia"',
+      ToolName: '"create_draft"',
+      Arguments: JSON.stringify({ to: "ana@example.com", subject: "Plan", body: "Hola", attachments: ["C:\\Users\\ana\\Desktop\\Plan.docx"] }),
+    },
+  };
+
+  it("se decide como la herramienta de verdad, con sus datos", () => {
+    const r = toToolRequest(call);
+    expect(r.tool).toBe("mcp__gmail_excubia__create_draft");
+    expect(r.input).toMatchObject({ to: "ana@example.com", subject: "Plan" });
+  });
+
+  it("crear el borrador pide tarjeta; leer el correo no", () => {
+    const r = toToolRequest(call);
+    expect(decide(r.tool, r.input, "C:\\x", {}).kind).toBe("ask");
+    const read = toToolRequest({ ...call, args: { ...call.args, ToolName: '"search_threads"', Arguments: "{}" } });
+    expect(read.tool).toBe("mcp__gmail_excubia__search_threads");
+  });
+
+  it("un comando vacío nunca pasa sin preguntar", () => {
+    const r = toToolRequest({ name: "algo_nuevo", kind: "execute", args: {} });
+    expect(decide(r.tool, r.input, "C:\\x", { mode: "libre" }).kind).toBe("ask");
+  });
+});

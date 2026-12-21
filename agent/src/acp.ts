@@ -80,6 +80,25 @@ export function toToolRequest(toolCall: { name?: string; kind?: string; rawInput
   const name = (toolCall.name ?? "").toLowerCase();
   const pathKey = Object.keys(raw).find((k) => /^(path|filepath|file_path|absolutepath|targetfile|directorypath|searchpath|searchdirectory)$/i.test(k));
   const firstPath = ((pathKey ? raw[pathKey] : undefined) ?? toolCall.locations?.[0]?.path) as string | undefined;
+  // Una herramienta de un servidor MCP pedida con su servidor y su nombre (Antigravity la manda como «execute» sin
+  // comando): se decide como esa herramienta, con su tarjeta («Quiere crear un borrador en tu Gmail…»).
+  const serverKey = Object.keys(raw).find((k) => /^(server|servername|server_name|mcpserver|mcp_server)$/i.test(k));
+  const toolKey = Object.keys(raw).find((k) => /^(tool|toolname|tool_name|mcptool|mcp_tool)$/i.test(k));
+  if (serverKey && toolKey && typeof raw[serverKey] === "string" && typeof raw[toolKey] === "string") {
+    // Antigravity (call_mcp_tool) manda cada valor como JSON en texto: «"gmail_excubia"» y los argumentos como objeto codificado.
+    const unjson = (v: unknown): unknown => {
+      if (typeof v !== "string") return v;
+      try {
+        return /^\s*["{[]/.test(v) ? JSON.parse(v) : v;
+      } catch {
+        return v;
+      }
+    };
+    const args = unjson(Object.entries(raw).find(([k]) => /^(arguments|args|input|params|parameters)$/i.test(k))?.[1]);
+    return { tool: `mcp__${String(unjson(raw[serverKey]))}__${String(unjson(raw[toolKey]))}`, input: args && typeof args === "object" ? (args as Record<string, unknown>) : {} };
+  }
+  const mcpName = /^mcp__.+__.+$/.test(toolCall.name ?? "") ? toolCall.name : undefined;
+  if (mcpName) return { tool: mcpName, input: raw };
   if (name === "shell" || name === "bash" || name === "run_command" || toolCall.kind === "execute") {
     const cmd = String(raw.command ?? raw.CommandLine ?? raw.commandLine ?? "");
     const cwd = raw.cwd ?? raw.Cwd ? String(raw.cwd ?? raw.Cwd) : undefined;

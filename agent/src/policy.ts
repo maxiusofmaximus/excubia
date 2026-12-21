@@ -451,6 +451,9 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
 
   if (toolName === "Bash" || toolName === "PowerShell") {
     const raw = String(input.command ?? "");
+    // Sin comando que leer (Antigravity llamaba así a las herramientas de Gmail): Excubia no sabe qué hará, así
+    // que pregunta, en cualquier modo. Antes pasaba como inofensivo y un borrador se guardó sin tarjeta.
+    if (!raw.trim()) return { kind: "ask", reason: "Alfred quiere ejecutar algo que Excubia no puede ver (el motor no dijo qué comando)." };
     const inner = unwrapShell(raw.replace(/^cd\s+("[^"]+"|\S+)\s*&&\s*/, ""));
     // Se analiza lo de dentro, conservando el «cd» inicial (la carpeta donde corre).
     const cd = /^cd\s+("[^"]+"|\S+)\s*&&\s*/.exec(raw)?.[0] ?? "";
