@@ -8,7 +8,7 @@ import { localIntegrations } from "./local.ts";
 import { recipientNote } from "./recipients.ts";
 import { startReminders } from "./reminders.ts";
 import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls } from "./integrations.ts";
-import { classifyEngineError, retryDelay, type EngineError } from "./errors.ts";
+import { classifyEngineError, isEngineNotice, retryDelay, type EngineError } from "./errors.ts";
 import { runCheck, workSnapshot } from "./check.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -24,7 +24,7 @@ import { judgeEngine, judgePrompt, parseVerdict } from "./judge.ts";
 type Emit = (o: Outbound) => void;
 function sendText(text: string, emit: Emit): string {
   const { text: rest, decisions, tasks, title, newConversations } = extractDecisions(text);
-  if (rest) emit({ type: "text", text: rest });
+  if (rest && !isEngineNotice(rest)) emit({ type: "text", text: rest });
   for (const d of decisions) emit({ type: "decision", ...d });
   for (const t of tasks) emit({ type: "task", ...t });
   if (title) emit({ type: "title", title });

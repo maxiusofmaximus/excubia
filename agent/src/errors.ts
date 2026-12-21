@@ -114,3 +114,9 @@ export function quotaBack(text: string, now = new Date()): number | undefined {
   }
   return undefined;
 }
+
+/** Avisos del propio motor que llegan como si fueran texto de Alfred («Not logged in · Please run /login»). No se
+ *  muestran: la tarjeta del error ya lo explica en español y ofrece conectar la cuenta. */
+export function isEngineNotice(text: string): boolean {
+  return /^\s*(not logged in|invalid api key|please run \/login|credit balance is too low)\b[^\n]*$/i.test(text);
+}

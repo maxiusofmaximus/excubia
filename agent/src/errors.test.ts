@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyEngineError, quotaBack, retryDelay } from "./errors.ts";
+import { classifyEngineError, isEngineNotice, quotaBack, retryDelay } from "./errors.ts";
 
 describe("classifyEngineError: el fallo del motor tiene nombre", () => {
   it("errores del asistente del SDK", () => {
@@ -71,5 +71,14 @@ describe("retryDelay: lo que se arregla esperando no da el trabajo por parado", 
   });
   it("«hit your limit» es falta de cuota", () => {
     expect(classifyEngineError({ text: "You've hit your limit · resets 3pm" }).kind).toBe("sin_cuota");
+  });
+});
+
+describe("isEngineNotice", () => {
+  it("reconoce los avisos de sesión del motor, no lo que escribe Alfred", () => {
+    expect(isEngineNotice("Not logged in · Please run /login")).toBe(true);
+    expect(isEngineNotice("Invalid API key · Fix external API key")).toBe(true);
+    expect(isEngineNotice("Para usar Claude, not logged in no es un error tuyo.\nOtra línea")).toBe(false);
+    expect(isEngineNotice("Hola, puedo ayudarte con tu correo.")).toBe(false);
   });
 });

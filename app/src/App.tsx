@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Archive, ArrowDown, ArrowUp, FolderOpen, Loader2, MessageCircle, Mic, Paperclip, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Nav, type Screen } from "@/components/Nav";
@@ -90,6 +90,7 @@ export default function App() {
 
   const submit = async () => {
     if ((!text.trim() && att.items.length === 0) || (!folder && !(general && !conversationId))) return;
+    if (empty && engineReady === false) return;
     // Dos conversaciones cambiando la misma carpeta a la vez pueden pisarse los archivos.
     const same = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
     const other = general && !conversationId ? undefined : conversations.find((c) => c.running && c.id !== conversationId && same(c.folder, folder));
@@ -108,6 +109,15 @@ export default function App() {
     if (lastText && folder) void prompt(lastText, folder);
   };
   const empty = session.thread.length === 0;
+  // ¿Hay algún motor con la cuenta conectada? Sin ninguno, la conversación nueva pide conectar uno antes de escribir
+  // (si no, el primer mensaje fallaba con el aviso del motor en inglés).
+  const [engineReady, setEngineReady] = useState<boolean | undefined>(undefined);
+  const checkEngines = useCallback(() => {
+    void invoke<Array<{ connected: boolean }>>("engines_status").then((l) => setEngineReady(l.some((e) => e.connected)), () => setEngineReady(undefined));
+  }, []);
+  useEffect(() => {
+    if (screen === "chat" && empty) checkEngines();
+  }, [screen, empty, checkEngines]);
   const project = projectOf(folder);
   const viewed = projectOf(projectFolder);
   const openConversation = (id: string) => {
@@ -212,7 +222,7 @@ export default function App() {
               className="app-backdrop flex-1 overflow-y-auto px-6 pt-6 pb-10">
               <div className="mx-auto max-w-3xl space-y-5">
                 {empty ? (
-                  <EmptyState folder={folder} general={general && !conversationId} grants={session.grants} onPick={() => void choose()}
+                  <EmptyState folder={folder} general={general && !conversationId} noEngine={engineReady === false} onEngineReady={checkEngines} grants={session.grants} onPick={() => void choose()}
                     onUseFolder={(f) => { setFolder(f); setGeneral(false); }} onSuggest={setText} />
                 ) : (
                   <Thread entries={session.thread} status={session.status} onOpenFile={setViewing} judging={session.judging}
@@ -273,7 +283,7 @@ export default function App() {
                   </div>
                 )}
                 {/* Sin sesión o sin instalar: la tarjeta del motor elegido, para arreglarlo aquí mismo (no solo Claude). */}
-                {(session.engineError?.kind === "sin_sesion" || /no está instalado/.test(session.engineError?.titulo ?? "")) && <Engines only="current" onReady={retry} />}
+                {(session.engineError?.kind === "sin_sesion" || /no está instalado/.test(session.engineError?.titulo ?? "")) && <Engines onReady={retry} />}
                 {session.engineError && lastText && (
                   <Button onClick={retry}>Reintentar</Button>
                 )}

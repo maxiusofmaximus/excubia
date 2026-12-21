@@ -1,5 +1,6 @@
 import { FolderOpen } from "lucide-react";
 import { AlfredFace } from "@/components/Alfred";
+import { Engines } from "@/components/Engines";
 import type { Grant } from "@/lib/session";
 
 const GENERAL_SUGGESTIONS = [
@@ -16,7 +17,10 @@ const SUGGESTIONS = [
 
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
-export function EmptyState({ folder, general, grants, onPick, onUseFolder, onSuggest }: {
+export function EmptyState({ folder, general, noEngine, onEngineReady, grants, onPick, onUseFolder, onSuggest }: {
+  /** Ningún motor tiene la cuenta conectada: primero eso. */
+  noEngine?: boolean;
+  onEngineReady?: () => void;
   folder: string;
   /** Conversación sin carpeta: lo normal al empezar una nueva. */
   general: boolean;
@@ -25,6 +29,23 @@ export function EmptyState({ folder, general, grants, onPick, onUseFolder, onSug
   onUseFolder: (f: string) => void;
   onSuggest: (t: string) => void;
 }) {
+  if (noEngine) {
+    return (
+      <div className="mx-auto flex max-w-3xl flex-col items-center gap-6 pt-10 text-center">
+        <AlfredFace status="idle" size={132} large />
+        <div className="space-y-1">
+          <h1 className="comic-title text-2xl">Hola, soy Alfred</h1>
+          <p className="text-sm text-muted-foreground">
+            Antes de empezar, conecta el motor con el que trabajo: tu cuenta de Claude o de ChatGPT, tu cuenta de Google
+            (Antigravity), o Opencode con la clave de un proveedor. Basta con uno.
+          </p>
+        </div>
+        <div className="w-full text-left">
+          <Engines onReady={onEngineReady} />
+        </div>
+      </div>
+    );
+  }
   if (general) {
     return (
       <div className="mx-auto flex max-w-xl flex-col items-center gap-6 pt-10 text-center">

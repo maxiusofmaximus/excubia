@@ -85,7 +85,7 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
         setWaiting(null);
         if (l?.find((x) => x.engine === engine)?.connected) {
           renew(engine);
-          onReady?.();
+          void ready(engine);
         }
       }
     }, 3000);
@@ -96,6 +96,14 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
     if (engine === "claude") return;
     void invoke("agent_send", { message: { type: "engine_refresh", engine } }).catch(() => undefined);
     void invoke("agent_send", { message: { type: "list_models", engine } }).catch(() => undefined);
+  };
+
+  // Un motor quedó conectado: si el que está en uso no tiene cuenta, Alfred pasa a usar este (si no, el usuario nuevo
+  // conecta Opencode y Alfred sigue intentándolo con Claude sin sesión).
+  const ready = async (engine: string) => {
+    const l = await refresh();
+    if (engine !== current && !l?.find((x) => x.engine === current)?.connected) await use(engine);
+    onReady?.();
   };
 
   const use = async (engine: string) => {
@@ -146,7 +154,7 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
             )}
 
             {e.engine === "claude" && !e.installed && <p className="text-xs">Excubia está descargando el motor de Claude (unos 300 MB); esto se actualiza solo.</p>}
-            {e.engine === "claude" && e.installed && !e.connected && <ConnectClaude onConnected={() => { void refresh(); onReady?.(); }} />}
+            {e.engine === "claude" && e.installed && !e.connected && <ConnectClaude onConnected={() => void ready("claude")} />}
             {e.engine !== "claude" && e.installed && !e.connected && (
               waiting === e.engine ? (
                 <p className="text-xs">Termina de entrar en el navegador; esto se actualiza solo…</p>
@@ -156,9 +164,9 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
                 </button>
               )
             )}
-            {e.engine === "opencode" && e.installed && <KeyForm providers={PROVIDERS} onSaved={() => { renew("opencode"); void refresh(); onReady?.(); }} />}
+            {e.engine === "opencode" && e.installed && <KeyForm providers={PROVIDERS} onSaved={() => { renew("opencode"); void ready("opencode"); }} />}
             {e.engine === "chatgpt" && e.installed && !e.connected && (
-              <KeyForm providers={[{ id: "openai-codex", name: "OpenAI (clave de API)" }]} title="O con una clave de API de OpenAI" onSaved={() => { renew("chatgpt"); void refresh(); onReady?.(); }} />
+              <KeyForm providers={[{ id: "openai-codex", name: "OpenAI (clave de API)" }]} title="O con una clave de API de OpenAI" onSaved={() => { renew("chatgpt"); void ready("chatgpt"); }} />
             )}
 
             <div className="flex items-center gap-3 pt-1">
