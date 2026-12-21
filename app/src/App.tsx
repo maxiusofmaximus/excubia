@@ -90,7 +90,7 @@ export default function App() {
 
   const submit = async () => {
     if ((!text.trim() && att.items.length === 0) || (!folder && !(general && !conversationId))) return;
-    if (empty && engineReady === false) return;
+    if (needsEngine) return;
     // Dos conversaciones cambiando la misma carpeta a la vez pueden pisarse los archivos.
     const same = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
     const other = general && !conversationId ? undefined : conversations.find((c) => c.running && c.id !== conversationId && same(c.folder, folder));
@@ -112,6 +112,7 @@ export default function App() {
   // ¿Hay algún motor con la cuenta conectada? Sin ninguno, la conversación nueva pide conectar uno antes de escribir
   // (si no, el primer mensaje fallaba con el aviso del motor en inglés).
   const [engineReady, setEngineReady] = useState<boolean | undefined>(undefined);
+  const needsEngine = empty && engineReady === false;
   const checkEngines = useCallback(() => {
     void invoke<Array<{ connected: boolean }>>("engines_status").then((l) => setEngineReady(l.some((e) => e.connected)), () => setEngineReady(undefined));
   }, []);
@@ -368,7 +369,7 @@ export default function App() {
                       submit();
                     }
                   }}
-                  placeholder={busy ? "Escribe: le llega cuando Alfred termine" : folder || isGeneral ? "Mensaje a Alfred" : "Primero elige la carpeta en la que puede trabajar"}
+                  placeholder={busy ? "Escribe: le llega cuando Alfred termine" : needsEngine ? "Primero conecta un motor (arriba); puedes ir escribiendo" : folder || isGeneral ? "Mensaje a Alfred" : "Primero elige la carpeta en la que puede trabajar"}
                   className="max-h-40 min-h-9 flex-1 py-1.5 text-sm"
                 />
                 {busy && text.trim() && (
@@ -384,7 +385,7 @@ export default function App() {
                     <Square className="size-4" />
                   </button>
                 ) : (
-                  <button onClick={submit} disabled={(!text.trim() && att.items.length === 0) || (!folder && !isGeneral)} aria-label="Enviar" title="Enviar"
+                  <button onClick={submit} disabled={(!text.trim() && att.items.length === 0) || (!folder && !isGeneral) || needsEngine} aria-label="Enviar" title={needsEngine ? "Primero conecta un motor (arriba)" : "Enviar"}
                     className="comic-slab grid size-10 shrink-0 place-items-center text-primary-foreground disabled:opacity-60">
                     <ArrowUp className="size-5" />
                   </button>
