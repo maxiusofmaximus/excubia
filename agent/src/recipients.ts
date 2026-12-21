@@ -39,6 +39,7 @@ async function known(service: string, token: string, address: string, f: Fetch):
  */
 export async function recipientNote(toolName: string, input: Record<string, unknown>, integrations: Integration[] = [], f: Fetch = fetch): Promise<string | undefined> {
   const m = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(toolName);
+  if (m?.[1] === "outlook" && m[2] === "reply") return replyNote(input, integrations.find((i) => i.id === "outlook")?.headers?.Authorization, f);
   if (!m || !SENDS[m[1]]?.test(m[2])) return undefined;
   const token = integrations.find((i) => i.id === m[1])?.headers?.Authorization;
   if (!token) return undefined;
@@ -49,4 +50,22 @@ export async function recipientNote(toolName: string, input: Record<string, unkn
   return nuevos.length === 1
     ? `Ojo: nunca has cruzado correos con ${nuevos[0]}. Revisa que la dirección esté bien escrita.`
     : `Ojo: nunca has cruzado correos con ${nuevos.join(", ")}. Revisa que las direcciones estén bien escritas.`;
+}
+
+type GraphAddress = { emailAddress?: { address?: string; name?: string } };
+
+/** Una respuesta de Outlook no lleva destinatarios: salen del correo original. La tarjeta dice a quién va. */
+async function replyNote(input: Record<string, unknown>, token: string | undefined, f: Fetch): Promise<string | undefined> {
+  if (!token || typeof input.id !== "string") return undefined;
+  try {
+    const r = await f(`https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(input.id)}?$select=from,replyTo,toRecipients,ccRecipients`, { headers: { authorization: token }, signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return undefined;
+    const m = (await r.json()) as { from?: GraphAddress; replyTo?: GraphAddress[]; toRecipients?: GraphAddress[]; ccRecipients?: GraphAddress[] };
+    const first = m.replyTo?.length ? m.replyTo : m.from ? [m.from] : [];
+    const all = input.reply_all === true ? [...first, ...(m.toRecipients ?? []), ...(m.ccRecipients ?? [])] : first;
+    const list = [...new Set(all.map((a) => a.emailAddress?.address?.toLowerCase()).filter((a): a is string => !!a))];
+    return list.length ? `La respuesta va a ${input.reply_all === true ? "todos los del correo: " : ""}${list.join(", ")}.` : undefined;
+  } catch {
+    return undefined;
+  }
 }

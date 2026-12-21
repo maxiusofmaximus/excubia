@@ -61,3 +61,16 @@ describe("responder y reenviar con formato", () => {
     expect(calls[1].b.body.content).toMatch(/<p[^>]*>Cordial saludo\.<\/p><p[^>]*>Adjunto la bitácora\.<\/p><\/div><hr>De: Juan/);
   });
 });
+
+describe("respuesta de Outlook: la tarjeta dice a quién va", () => {
+  const original = { from: { emailAddress: { address: "Ana@Empresa.co" } }, replyTo: [], toRecipients: [{ emailAddress: { address: "yo@hotmail.com" } }], ccRecipients: [{ emailAddress: { address: "luis@empresa.co" } }] };
+  const f = (async () => new Response(JSON.stringify(original))) as unknown as typeof fetch;
+  it("al remitente, o a todos con reply_all", async () => {
+    expect(await recipientNote("mcp__outlook__reply", { id: "m1", body: "ok" }, integrations, f)).toBe("La respuesta va a ana@empresa.co.");
+    expect(await recipientNote("mcp__outlook__reply", { id: "m1", reply_all: true }, integrations, f)).toBe("La respuesta va a todos los del correo: ana@empresa.co, yo@hotmail.com, luis@empresa.co.");
+  });
+  it("si el buzón no contesta, nada", async () => {
+    const bad = (async () => new Response("", { status: 500 })) as unknown as typeof fetch;
+    expect(await recipientNote("mcp__outlook__reply", { id: "m1" }, integrations, bad)).toBeUndefined();
+  });
+});
