@@ -28,13 +28,12 @@ describe("integraciones", () => {
     expect(integrationStates([{ name: "excubia", status: "connected" }], [])).toBeUndefined();
   });
 
-  it("Codex solo recibe lo que lee: Hugging Face con sus herramientas libres, y nada si no tiene", () => {
-    const c7 = { id: "context7", url: "https://mcp.context7.com/mcp", headers: {}, lectura: true, libres: [] };
+  it("Codex recibe todas las integraciones y pide permiso a Excubia antes de cada herramienta", () => {
     const otra = { id: "otra", url: "https://x/mcp", headers: {}, lectura: false, libres: [] };
-    expect(codexConfigFor([gh, hf, c7, otra])).toEqual({
-      "mcp_servers.github": { url: gh.url, http_headers: gh.headers },
-      "mcp_servers.huggingface": { url: hf.url, enabled_tools: ["hub_repo_details"] },
-      "mcp_servers.context7": { url: c7.url },
+    expect(codexConfigFor([gh, hf, otra])).toEqual({
+      "mcp_servers.github": { url: gh.url, http_headers: gh.headers, default_tools_approval_mode: "prompt" },
+      "mcp_servers.huggingface": { url: hf.url, default_tools_approval_mode: "prompt" },
+      "mcp_servers.otra": { url: otra.url, default_tools_approval_mode: "prompt" },
     });
     expect(codexConfigFor([])).toEqual({});
   });

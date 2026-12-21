@@ -330,7 +330,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         key: msg.copy ? `${cid}:copia` : cid,
         resume: msg.sessionId,
         recap: msg.recap,
-        // Las integraciones activas: Opencode las recibe todas (pregunta antes de cada una); Codex, solo lo que lee.
+        // Las integraciones activas: todos los motores las reciben todas y cada herramienta pasa por la política (tarjeta).
         mcp: { key: integrationsKey(msg.integrations), servers: acpServersFor(msg.integrations), config: codexConfigFor(msg.integrations) },
         text: withClock(withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known, msg.title, msg.titleAuto)),
         folder: msg.folder,

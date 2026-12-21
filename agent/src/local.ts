@@ -102,7 +102,7 @@ export async function localIntegrations(list: Integration[] | undefined, convers
   all.push({ id: "recordatorios", url: `excubia://recordatorios${conversationId ? `?c=${encodeURIComponent(conversationId)}` : ""}`, headers: {}, lectura: false, libres: ["recordatorio_crear", "recordatorio_listar", "recordatorio_borrar"] });
   // Con Gmail conectado, su complemento de Excubia (seguridad, adjuntos del PC, formato) va con la misma cuenta.
   const gmail = list?.find((i) => i.id === "gmail");
-  if (gmail) all.push({ id: "gmail_excubia", url: "excubia://gmail_excubia", headers: gmail.headers, lectura: false, libres: ["check_message", "download_attachment"] });
+  if (gmail) all.push({ id: "gmail_excubia", url: "excubia://gmail_excubia", headers: gmail.headers, lectura: false, libres: ["search_mail", "check_message", "download_attachment"] });
   local ??= startServer();
   const base = (await local).url;
   return all.map((i) => (i.url.startsWith("excubia://") ? { ...i, url: `${base}/${i.url.slice("excubia://".length)}` } : i));

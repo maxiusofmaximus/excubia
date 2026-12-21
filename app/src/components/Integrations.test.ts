@@ -17,7 +17,8 @@ describe("según el motor", () => {
   it("Claude y Opencode las ven todas; ChatGPT solo las que consultan; otro motor, ninguna", () => {
     expect(engineNote("claude")).toBeUndefined();
     expect(engineNote("opencode")).toBeUndefined();
-    expect(engineNote("chatgpt")).toContain("solo recibe las herramientas que consultan");
-    expect(engineNote("antigravity")).toContain("todavía no ve");
+    expect(engineNote("chatgpt")).toBeUndefined();
+    expect(engineNote("antigravity")).toBeUndefined();
+    expect(engineNote("otro")).toContain("todavía no ve");
   });
 });

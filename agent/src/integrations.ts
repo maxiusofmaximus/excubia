@@ -24,15 +24,12 @@ export function acpServersFor(list: Integration[] = []): Array<{ type: "http"; n
 }
 
 /**
- * Para Codex: sus servidores MCP no pasan por ninguna aprobación, así que solo recibe lo que lee. Una integración
- * que puede cambiar algo va con sus herramientas de lectura (enabled_tools) o no va.
+ * Para Codex: todas las integraciones, como en los demás motores. Con «prompt», Codex pide permiso a Excubia antes de
+ * cada herramienta (mcpServer/elicitation/request) y la llamada pasa por la misma política y la misma tarjeta.
  */
 export function codexConfigFor(list: Integration[] = []): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const i of list) {
-    if (!i.lectura && !i.libres.length) continue;
-    out[`mcp_servers.${i.id}`] = { url: i.url, ...(Object.keys(i.headers).length ? { http_headers: i.headers } : {}), ...(i.lectura ? {} : { enabled_tools: i.libres }) };
-  }
+  for (const i of list) out[`mcp_servers.${i.id}`] = { url: i.url, ...(Object.keys(i.headers).length ? { http_headers: i.headers } : {}), default_tools_approval_mode: "prompt" };
   return out;
 }
 

@@ -54,6 +54,7 @@
         "installerHooks": "windows/hooks.nsh"
       }
     },
+    "copyright": "Excubia © 2026 maxiusofmaximus",
     "publisher": "maxiusofmaximus",
     "shortDescription": "Excubia: Alfred trabaja en tu PC y lo manejas desde el móvil"
   }

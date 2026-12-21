@@ -252,6 +252,12 @@ export class CodexEngine {
         for (const file of files) if ((await verdict("Write", { file_path: file })) === "deny") return { decision: { denied: { rejection: "Rechazado por Excubia." } } };
         return { decision: "approved" };
       }
+      if (method === "mcpServer/elicitation/request") {
+        // Codex pide permiso para una herramienta de una integración: la misma política y tarjeta que en los demás motores.
+        const call = mcpApprovalCall(p);
+        if (!call) return { action: "decline", content: null, _meta: null };
+        return (await verdict(call.tool, call.input)) === "allow" ? { action: "accept", content: {}, _meta: null } : { action: "decline", content: null, _meta: null };
+      }
       // Pedir permisos extra o preguntas a la persona: por ahora no; Codex sigue sin ellos.
       throw new Error(`Excubia todavía no admite ${method}.`);
     };
@@ -287,4 +293,13 @@ export class CodexEngine {
       this.sleepWhenIdle();
     }
   }
+}
+
+/** La herramienta y sus argumentos de una petición de permiso de Codex para una herramienta MCP; otra cosa, nada. */
+export function mcpApprovalCall(p: any): { tool: string; input: Record<string, unknown> } | undefined {
+  const meta = p?._meta;
+  if (meta?.codex_approval_kind !== "mcp_tool_call" || typeof meta.tool_name !== "string" || typeof p.serverName !== "string") return undefined;
+  const tool = meta.tool_name.startsWith("mcp__") ? meta.tool_name : `mcp__${p.serverName}__${meta.tool_name}`;
+  const input = meta.tool_params && typeof meta.tool_params === "object" && !Array.isArray(meta.tool_params) ? (meta.tool_params as Record<string, unknown>) : {};
+  return { tool, input };
 }

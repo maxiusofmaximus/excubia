@@ -33,11 +33,10 @@ export function statusText(i: Pick<Integration, "activa" | "faltaClave" | "estad
   return undefined;
 }
 
-/** Lo que cambia según el motor de Alfred (nada si las ve todas igual que con Claude). */
+/** Lo que cambia según el motor de Alfred: los cuatro ven todas las integraciones, con las mismas tarjetas. */
 export function engineNote(engine: string): string | undefined {
-  if (engine === "claude" || engine === "opencode") return undefined;
-  if (engine === "chatgpt") return "Con ChatGPT, Alfred solo recibe las herramientas que consultan: lo que podría crear o cambiar algo en tu cuenta no se le da.";
-  return "Con este motor Alfred todavía no ve las integraciones. Funcionan con Claude, Opencode y ChatGPT.";
+  if (["claude", "opencode", "chatgpt", "antigravity"].includes(engine)) return undefined;
+  return "Con este motor Alfred todavía no ve las integraciones. Funcionan con Claude, ChatGPT, Opencode y Antigravity.";
 }
 
 /** Conectar entrando con Google: el cliente OAuth de la persona y su navegador. El secreto no vuelve a la pantalla. */

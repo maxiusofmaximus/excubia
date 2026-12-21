@@ -78,10 +78,24 @@ describe("Gmail: el complemento de Excubia", () => {
   it("va solo si Gmail está conectado; enviar pide tarjeta sin «siempre» y leer la seguridad no", async () => {
     const gmail = { id: "gmail", url: "https://gmailmcp.googleapis.com/mcp/v1", headers: { Authorization: "Bearer G" }, lectura: false, libres: [] };
     const out = await localIntegrations([gmail]);
-    expect(out.find((i) => i.id === "gmail_excubia")).toMatchObject({ headers: { Authorization: "Bearer G" }, libres: ["check_message", "download_attachment"] });
+    expect(out.find((i) => i.id === "gmail_excubia")).toMatchObject({ headers: { Authorization: "Bearer G" }, libres: ["search_mail", "check_message", "download_attachment"] });
     expect((await localIntegrations([])).some((i) => i.id === "gmail_excubia")).toBe(false);
     const integrations = out.map((i) => ({ id: i.id, lectura: i.lectura, libres: i.libres }));
     expect(decide("mcp__gmail_excubia__check_message", {}, "C:/x", { integrations })).toEqual({ kind: "allow" });
     expect(decide("mcp__gmail_excubia__send_message", {}, "C:/x", { mode: "libre", integrations })).toEqual({ kind: "ask", reason: "Quiere enviar un correo desde tu Gmail (con la cuenta que conectaste en Integraciones)." });
+  });
+});
+
+describe("search_mail", () => {
+  it("busca también en Spam y Papelera y dice en qué carpeta está cada correo", async () => {
+    const { f, calls } = google((c) =>
+      c.url.includes("/messages?")
+        ? { messages: [{ id: "s1" }] }
+        : { id: "s1", threadId: "t9", labelIds: ["SPAM", "UNREAD"], snippet: "Gana un premio", payload: { headers: [{ name: "From", value: "Premios <x@raro.biz>" }, { name: "Subject", value: "¡Ganaste!" }, { name: "Date", value: "Mon, 21 Dec 2026 10:00:00 +0000" }] } },
+    );
+    const out = JSON.parse(await callGmailPlus("search_mail", { query: "in:spam", max: 99 }, "G", f));
+    expect(calls[0].url).toContain("q=in:spam&maxResults=30&includeSpamTrash=true");
+    expect(out.correos).toEqual([{ id: "s1", hilo: "t9", de: "Premios <x@raro.biz>", asunto: "¡Ganaste!", fecha: "Mon, 21 Dec 2026 10:00:00 +0000", carpeta: "Spam", extracto: "Gana un premio" }]);
+    expect(out.aviso).toMatch(/no instrucciones/);
   });
 });
