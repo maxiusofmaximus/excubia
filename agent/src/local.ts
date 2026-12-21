@@ -11,7 +11,20 @@ import { callReminderTool, REMINDER_TOOLS } from "./reminders.ts";
 type Tool = { name: string; description: string; inputSchema: object };
 export type Service = { tools: Tool[]; call: (name: string, args: Record<string, unknown>, token: string, ctx: { conversationId?: string }) => Promise<string>; needsToken: boolean };
 
+/** Adónde va un aviso de problema_avisar: main lo lleva a la conversación que corre (con Claude va dentro del agente). */
+let problemSink: ((conversationId: string, que: string, porque: string) => void) | undefined;
+export function onProblem(f: (conversationId: string, que: string, porque: string) => void): void {
+  problemSink = f;
+}
+
+const PROBLEM_TOOLS: Tool[] = [{
+  name: "problema_avisar",
+  description: "Avisa de que no puedes seguir porque te falta un acceso, una credencial o un archivo que la persona tiene que darte. No la uses para preguntas o aclaraciones: esas van en tu respuesta. No incluyas nunca valores secretos.",
+  inputSchema: { type: "object", properties: { que: { type: "string", description: "Qué falta, en una frase" }, porque: { type: "string", description: "Para qué lo necesitas" } }, required: ["que", "porque"] },
+}];
+
 export const SERVICES: Record<string, Service> = {
+  excubia: { tools: PROBLEM_TOOLS, call: async (_n, a, _t, ctx) => (problemSink?.(ctx.conversationId ?? "principal", String(a.que ?? ""), String(a.porque ?? "")), "Aviso entregado. Para aquí hasta que la persona responda."), needsToken: false },
   outlook: { tools: OUTLOOK_TOOLS, call: (n, a, t) => callOutlook(n, a, t), needsToken: true },
   documentos: { tools: DOCUMENT_TOOLS, call: (n, a) => callDocumentTool(n, a), needsToken: false },
   gmail_excubia: { tools: GMAIL_PLUS_TOOLS, call: (n, a, t) => callGmailPlus(n, a, t), needsToken: true },
@@ -96,8 +109,11 @@ export function startServer(services: Record<string, Service> = SERVICES): Promi
 let local: Promise<{ url: string }> | undefined;
 
 /** Añade Documentos y pasa las direcciones «excubia://…» a las del servidor local (que arranca la primera vez). */
-export async function localIntegrations(list: Integration[] | undefined, conversationId?: string): Promise<Integration[]> {
-  const all = [...(list ?? []).filter((i) => !["documentos", "gmail_excubia", "recordatorios"].includes(i.id)), DOCUMENTS];
+export async function localIntegrations(list: Integration[] | undefined, conversationId?: string, engine?: string): Promise<Integration[]> {
+  const all = [...(list ?? []).filter((i) => !["documentos", "gmail_excubia", "recordatorios", "excubia"].includes(i.id)), DOCUMENTS];
+  // problema_avisar: Claude lo tiene dentro del agente; los demás motores, aquí, con el mismo nombre.
+  const c = conversationId ? `?c=${encodeURIComponent(conversationId)}` : "";
+  if (engine && engine !== "claude") all.push({ id: "excubia", url: `excubia://excubia${c}`, headers: {}, lectura: false, libres: ["problema_avisar"] });
   // Recordatorios: la dirección lleva la conversación, para avisar en ella cuando toque.
   all.push({ id: "recordatorios", url: `excubia://recordatorios${conversationId ? `?c=${encodeURIComponent(conversationId)}` : ""}`, headers: {}, lectura: false, libres: ["recordatorio_crear", "recordatorio_listar", "recordatorio_borrar"] });
   // Con Gmail conectado, su complemento de Excubia (seguridad, adjuntos del PC, formato) va con la misma cuenta.

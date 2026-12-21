@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResult, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { commandRule, connectorTool, decide, integrationTool, planAllows } from "./policy.ts";
-import { localIntegrations } from "./local.ts";
+import { localIntegrations, onProblem } from "./local.ts";
 import { recipientNote } from "./recipients.ts";
 import { startReminders } from "./reminders.ts";
 import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls, integrationToolName } from "./integrations.ts";
@@ -52,6 +52,11 @@ function settingSources(): Array<"user" | "project" | "local"> {
 const sendGrants = () => send({ type: "grants", grants: store.list(), general: store.generalRules() });
 /** Conversaciones trabajando ahora, cada una con su botón de parar. */
 const runs = new Map<string, AbortController>();
+/** El emit del turno que corre en cada conversación, para los avisos de problema_avisar de los motores que no son Claude. */
+const problemEmit = new Map<string, Emit>();
+onProblem((c, que, porque) => {
+  if (runs.has(c)) problemEmit.get(c)?.({ type: "problem", que, porque });
+});
 const acpEngines = new Map<string, AcpEngine>();
 const ACP_SPECS: Record<string, () => AcpSpec> = { opencode: opencodeSpec, antigravity: antigravitySpec };
 const INSTALL_HELP: Record<string, string> = {
@@ -121,7 +126,7 @@ const RETRY_NOTE = "(Reintento automático: el proveedor cortó este turno por l
  *  espera (lo dice con la hora) y sigue solo. Solo lo paran un error de verdad o la persona (Parar). */
 async function runPrompt(msg: PromptMsg): Promise<void> {
   // Outlook y demás servidores locales: su dirección real es la del servidor que arranca aquí.
-  msg = { ...msg, integrations: await localIntegrations(msg.integrations, msg.conversationId ?? "principal") };
+  msg = { ...msg, integrations: await localIntegrations(msg.integrations, msg.conversationId ?? "principal", msg.engine) };
   const cid = msg.conversationId ?? "principal";
   const original = msg.text;
   for (let attempt = 0; ; attempt++) {
@@ -196,6 +201,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     }
     send(Object.assign({}, o, { conversationId: cid }));
   };
+  problemEmit.set(cid, emit);
+
   const release = () => {
     clearInterval(watch);
     if (runs.get(cid) === ctl) runs.delete(cid);
@@ -336,8 +343,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         folder: msg.folder,
         // «sonnet»/«opus» son de Claude; el resto es un modelo que el propio motor listó.
         model: msg.model && msg.model !== "sonnet" && msg.model !== "opus" ? msg.model : undefined,
-        // problema_avisar solo existe con Claude: aquí lo que falta se dice en la respuesta.
-        preamble: `${SYSTEM_APPEND.replace(/usa la herramienta problema_avisar y para/, "dilo en tu respuesta y para").replace(/, sin problema_avisar/, "")}\nResponde siempre en español.`,
+        preamble: `${SYSTEM_APPEND}\nResponde siempre en español.`,
         send: (o) => {
           if (o.type === "done") done = o;
           else {

@@ -99,3 +99,13 @@ describe("search_mail", () => {
     expect(out.aviso).toMatch(/no instrucciones/);
   });
 });
+
+describe("problema_avisar en los motores que no son Claude", () => {
+  it("va con el mismo nombre y sin tarjeta; con Claude no se añade", async () => {
+    const other = await localIntegrations([], "c1", "chatgpt");
+    const av = other.find((i) => i.id === "excubia");
+    expect(av?.url).toMatch(/\/excubia\?c=c1$/);
+    expect(decide("mcp__excubia__problema_avisar", { que: "x", porque: "y" }, "C:/x", { integrations: other })).toEqual({ kind: "allow" });
+    expect((await localIntegrations([], "c1", "claude")).some((i) => i.id === "excubia")).toBe(false);
+  });
+});
