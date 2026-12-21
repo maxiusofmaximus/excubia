@@ -10,6 +10,8 @@ export function ApprovalBubble({ approvals, onAnswer }: { approvals: Approval[];
   const [open, setOpen] = useState(false);
   const a = approvals[0];
   if (!a) return null;
+  // La primera línea del motivo va en la cabecera; las demás (a quién va un correo, un aviso) se ven siempre debajo.
+  const [head, ...notes] = a.reason.split("\n");
   return (
     <motion.div key={a.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} role="alertdialog" aria-label="Alfred pide permiso"
       className="absolute inset-x-0 bottom-full mb-2 border-2 border-foreground bg-card px-3 py-2 shadow-[var(--comic-shadow)]">
@@ -21,7 +23,7 @@ export function ApprovalBubble({ approvals, onAnswer }: { approvals: Approval[];
             <span className="font-semibold">Alfred pide trabajar en «{a.summary.split(/[\\/]/).filter(Boolean).pop()}»</span>
           ) : (
             <>
-              <span className="font-semibold">{a.reason}</span>
+              <span className="font-semibold">{head}</span>
               {a.summary && <span className="ml-2 font-mono text-xs text-muted-foreground">{a.summary}</span>}
             </>
           )}
@@ -32,6 +34,7 @@ export function ApprovalBubble({ approvals, onAnswer }: { approvals: Approval[];
         {a.canAlways && <Button size="sm" variant="secondary" title="Permitir siempre en este proyecto" onClick={() => onAnswer(a.id, true, true)}>Siempre</Button>}
         <Button size="sm" variant="ghost" onClick={() => onAnswer(a.id, false)}>No</Button>
       </div>
+      {a.tool !== "Carpeta" && notes.length > 0 && <p className="mt-1 pl-6 text-sm text-state-blocked">{notes.join(" ")}</p>}
       {open && (
         <div className="mt-2 space-y-2 border-t pt-2">
           {a.tool === "Carpeta" && <p className="text-sm">{a.reason}</p>}

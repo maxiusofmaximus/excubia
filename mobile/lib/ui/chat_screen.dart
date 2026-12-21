@@ -671,7 +671,9 @@ class Md extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = TextStyle(color: color, fontWeight: bold ? FontWeight.w600 : FontWeight.w400, height: 1.45);
-    final mono = TextStyle(fontFamily: 'monospace', fontSize: 13, color: color, backgroundColor: Noche.raised);
+    // Fondos teñidos con el color del texto: se leen en la burbuja oscura de Alfred y en la crema de la persona.
+    final tint = color.withValues(alpha: 0.13);
+    final mono = TextStyle(fontFamily: 'monospace', fontSize: 13, color: color, backgroundColor: tint);
     return MarkdownBody(
       data: text,
       selectable: true,
@@ -683,7 +685,7 @@ class Md extends StatelessWidget {
         h2: base.copyWith(fontSize: 18, fontWeight: FontWeight.w900),
         h3: base.copyWith(fontSize: 16, fontWeight: FontWeight.w800),
         code: mono,
-        codeblockDecoration: const BoxDecoration(color: Noche.raised),
+        codeblockDecoration: BoxDecoration(color: tint),
         tableHead: base.copyWith(fontWeight: FontWeight.w800),
         tableBody: base,
         tableBorder: TableBorder.all(color: Noche.muted, width: 0.5),

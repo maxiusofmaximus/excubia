@@ -398,7 +398,9 @@ export function commandPaths(command: string, folder: string, tempDirs: string[]
     }
     // Mandar la salida a la nada (2>/dev/null, 2>&1, >$null) no escribe ningún archivo.
     const realRedirect = /(^|\s)\d?>>?\s*\S/.test(part.replace(HARMLESS_REDIRECT, ""));
-    const readOnly = READ_ONLY.has(verb) && !(verb === "git" && GIT_WRITES.test(ws[1] ?? "")) && !realRedirect;
+    // `$p = "C:\…"` (PowerShell) solo guarda una ruta en una variable: no escribe nada.
+    const assignment = /^\$[\w:]+$/.test(ws[0]) && ws[1] === "=";
+    const readOnly = (assignment || READ_ONLY.has(verb)) && !(verb === "git" && GIT_WRITES.test(ws[1] ?? "")) && !realRedirect;
     // Tras un `cd` fuera, un comando que no solo lee escribe ahí aunque no nombre ninguna ruta (git clone, npm init…).
     if (!readOnly && !isInside(folder, cwd) && !inTemp(cwd)) writesOutside.push(cwd);
     for (let i = 1; i < ws.length; i++) {
@@ -482,3 +484,4 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
   if (mode === "libre") return { kind: "allow" };
   return { kind: "ask", reason: `Herramienta sin regla: ${toolName}`, rule: `tool:${toolName}` };
 }
+

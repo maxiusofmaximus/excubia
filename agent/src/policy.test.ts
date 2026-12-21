@@ -313,3 +313,11 @@ describe("adjuntos", () => {
     expect(decide("Read", { file_path: "C:\\Users\\x\\AppData\\Roaming\\dev.excubia.app\\conversaciones\\c1.jsonl" }, folder).kind).toBe("ask");
   });
 });
+
+describe("guardar una ruta en una variable", () => {
+  const cmd = '$p = "C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe"; if (Test-Path $p) { Start-Process $p; "iniciado" } else { "no encontrado" }';
+  it("no es escribir: abrir Docker así tampoco pregunta (como con Start-Process directo)", () => {
+    expect(decide("PowerShell", { command: cmd }, "D:/Proyectos/web")).toEqual({ kind: "allow" });
+    expect(decide("PowerShell", { command: '$x = "C:\\Datos\\informe.txt"; Get-Content $x' }, "D:/Proyectos/web")).toEqual({ kind: "allow" });
+  });
+});
