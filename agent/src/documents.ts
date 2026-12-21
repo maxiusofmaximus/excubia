@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { docxReplace, docxText } from "./docx.ts";
 import { wordNew } from "./wordnew.ts";
+import { xlsxNew, type Sheet } from "./xlsxnew.ts";
 import { xlsxCreate, xlsxText } from "./xlsx.ts";
 import { htmlToPdf, pdfText } from "./pdf.ts";
 import { docxHtml, xlsxHtml } from "./render.ts";
@@ -45,6 +46,31 @@ export const DOCUMENT_TOOLS: Tool[] = [
         reemplazar: { type: "boolean", description: "Solo si la persona pidió sobrescribir un archivo que ya existe." },
       },
       required: ["destino", "contenido"],
+    },
+  },
+  {
+    name: "excel_nuevo",
+    description:
+      "Crea un libro de Excel nuevo desde cero (sin plantilla), por ejemplo una lista de gastos o un inventario. Cada hoja lleva sus filas; la primera fila es la cabecera. Los números van como números y un texto que empieza por «=» es una fórmula (=SUM(C2:C4)). Sin carpeta en «destino», va a Documentos\\Excubia; para el Escritorio u otra carpeta de la persona, usa la ruta completa que te da Excubia.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        destino: { type: "string", description: "Ruta o nombre del .xlsx nuevo." },
+        hojas: {
+          type: "array",
+          description: "Las hojas del libro, en orden.",
+          items: {
+            type: "object",
+            properties: {
+              nombre: { type: "string", description: "Nombre de la hoja (por defecto Hoja1, Hoja2…)." },
+              filas: { type: "array", items: { type: "array", items: { type: ["string", "number", "boolean", "null"] } }, description: "Las filas; la primera es la cabecera." },
+            },
+            required: ["filas"],
+          },
+        },
+        reemplazar: { type: "boolean", description: "Solo si la persona pidió sobrescribir un archivo que ya existe." },
+      },
+      required: ["destino", "hojas"],
     },
   },
   { name: "excel_leer", description: "Lee un libro de Excel (.xlsx): por hoja, cada celda con algo como «B7: valor», y qué celdas están combinadas.", inputSchema: { type: "object", properties: { ruta: { type: "string", description: "Ruta completa del .xlsx." } }, required: ["ruta"] } },
@@ -109,6 +135,16 @@ export async function callDocumentTool(name: string, a: Record<string, unknown>)
       mkdirSync(path.dirname(to), { recursive: true });
       writeFileSync(to, wordNew(content));
       return `Creado ${to}.`;
+    }
+    case "excel_nuevo": {
+      const raw = String(a.destino ?? "").trim();
+      const to = officePath(path.isAbsolute(raw) ? raw : excubiaDocs(raw), "xlsx");
+      if (existsSync(to) && a.reemplazar !== true) throw new Error(`Ya existe ${to}. Elige otro nombre, o pide a la persona si quiere sobrescribirlo.`);
+      const hojas = (Array.isArray(a.hojas) ? a.hojas : []).map((h: any) => ({ nombre: h?.nombre ? String(h.nombre) : undefined, filas: Array.isArray(h?.filas) ? h.filas.filter(Array.isArray) : [] })) as Sheet[];
+      const book = xlsxNew(hojas);
+      mkdirSync(path.dirname(to), { recursive: true });
+      writeFileSync(to, book);
+      return `Creado ${to} (${hojas.length} ${hojas.length === 1 ? "hoja" : "hojas"}, ${hojas.reduce((n, h) => n + h.filas.length, 0)} filas).`;
     }
     case "excel_leer": {
       const p = officePath(a.ruta, "xlsx");
