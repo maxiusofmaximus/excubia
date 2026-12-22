@@ -256,6 +256,12 @@ export class AcpEngine {
     else if (m.id !== undefined) this.reply(m.id, null);
   }
 
+  /** Olvida la sesión de esa clave: el siguiente mensaje empieza una nueva (el juez, cada vez limpio). */
+  forget(key: string): void {
+    this.sessions.delete(key);
+    this.sessionMcp.delete(key);
+  }
+
   /** Corre un mensaje en la sesión de esa carpeta y traduce lo que pasa a eventos de Excubia. */
   async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; resume?: string; recap?: string; mcp?: { key: string; servers: AcpMcpServer[] }; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
     const { send, gate } = opts;

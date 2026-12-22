@@ -8,9 +8,24 @@ export interface Verdict {
   resumen: string;
 }
 
-/** Qué motor juzga: siempre de otra familia que el que trabajó. */
-export function judgeEngine(worker: string | undefined): "chatgpt" | "claude" {
-  return worker === "chatgpt" ? "claude" : "chatgpt";
+/** Qué motores pueden juzgar, por orden: nunca el que trabajó. Si el primero no puede (sin cuota, sin sesión,
+ *  sin instalar), revisa el siguiente; así un turno no se queda sin revisar porque a un motor se le acabó la cuota. */
+export function judgeEngines(worker: string | undefined): string[] {
+  const order = worker === "chatgpt" ? ["claude", "antigravity", "opencode"] : ["chatgpt", "claude", "antigravity", "opencode"];
+  return order.filter((e) => e !== (worker ?? "claude"));
+}
+
+/** Hasta cuándo no tiene sentido pedirle otro juicio a un motor sin cuota: la hora que dio («10:07 PM»), o media hora. */
+export function restUntil(back: string | undefined, now: Date = new Date()): number {
+  const m = back && /^(\d{1,2}):(\d{2})\s*([AP]M)?$/i.exec(back.trim());
+  if (!m) return now.getTime() + 30 * 60_000;
+  let h = Number(m[1]) % 12;
+  if (m[3]) h += /p/i.test(m[3]) ? 12 : 0;
+  else h = Number(m[1]);
+  const t = new Date(now);
+  t.setHours(h, Number(m[2]), 0, 0);
+  if (t.getTime() <= now.getTime()) t.setDate(t.getDate() + 1);
+  return t.getTime();
 }
 
 export function judgePrompt(o: { request: string; reply: string; check?: { command: string; ok: boolean; output: string; missing?: string } }): string {

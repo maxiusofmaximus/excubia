@@ -1,12 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { judgeEngine, judgePrompt, parseVerdict, verdictNote } from "./judge.ts";
+import { judgeEngines, judgePrompt, restUntil, parseVerdict, verdictNote } from "./judge.ts";
 
 describe("el juez", () => {
-  it("es siempre de otra familia que el motor que trabajó", () => {
-    expect(judgeEngine("claude")).toBe("chatgpt");
-    expect(judgeEngine(undefined)).toBe("chatgpt");
-    expect(judgeEngine("opencode")).toBe("chatgpt");
-    expect(judgeEngine("chatgpt")).toBe("claude");
+  it("es siempre otro motor que el que trabajó, con relevo si el primero no puede", () => {
+    expect(judgeEngines("claude")).toEqual(["chatgpt", "antigravity", "opencode"]);
+    expect(judgeEngines(undefined)).toEqual(["chatgpt", "antigravity", "opencode"]);
+    expect(judgeEngines("opencode")).toEqual(["chatgpt", "claude", "antigravity"]);
+    expect(judgeEngines("chatgpt")).toEqual(["claude", "antigravity", "opencode"]);
+    expect(judgeEngines("antigravity")).toEqual(["chatgpt", "claude", "opencode"]);
+  });
+
+  it("no vuelve a pedir juicio a un motor sin cuota hasta su hora", () => {
+    const now = new Date(2026, 11, 21, 21, 50);
+    expect(new Date(restUntil("10:07 PM", now)).getHours()).toBe(22);
+    expect(new Date(restUntil("10:07 PM", now)).getDate()).toBe(21);
+    expect(new Date(restUntil("9:00 PM", now)).getDate()).toBe(22);
+    expect(new Date(restUntil("12:30 AM", now)).getHours()).toBe(0);
+    expect(restUntil(undefined, now)).toBe(now.getTime() + 30 * 60_000);
   });
 
   it("lee el veredicto y el porqué", () => {

@@ -148,7 +148,7 @@ function Judge() {
     <div>
       <h2 className="comic-title text-lg">El juez</h2>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        Cuando Alfred termina un trabajo que cambió algo, otro motor de otra familia (ChatGPT; o Claude, si Alfred trabaja con ChatGPT) lo revisa sin tocar nada y deja su veredicto en la conversación. No te hace esperar.
+        Cuando Alfred termina un trabajo que cambió algo, otro motor (ChatGPT; o Claude, si Alfred trabaja con ChatGPT) lo revisa sin tocar nada y deja su veredicto en la conversación. Si ese motor se quedó sin cuota o sin sesión, lo revisa el siguiente que tengas conectado. No te hace esperar.
       </p>
       <div className="mt-3 flex gap-3">
         {[{ id: "auto", name: "Revisar cada trabajo" }, { id: "no", name: "Sin juez" }].map((o) => (

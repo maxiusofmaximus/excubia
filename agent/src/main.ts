@@ -19,7 +19,7 @@ import { simulate } from "./simulated.ts";
 import { AcpEngine, opencodeSpec, antigravitySpec, type AcpSpec, type Gate } from "./acp.ts";
 import { CodexEngine } from "./codex.ts";
 import { extractDecisions } from "./decisions.ts";
-import { judgeEngine, judgePrompt, parseVerdict, verdictNote } from "./judge.ts";
+import { judgeEngines, judgePrompt, parseVerdict, restUntil, verdictNote } from "./judge.ts";
 
 /** Manda texto de Alfred; las líneas DECISIÓN salen como decisiones pendientes del proyecto. */
 type Emit = (o: Outbound) => void;
@@ -481,65 +481,95 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
 
 /** El juez: otro motor revisa el turno en solo lectura y deja su veredicto en la conversación. */
 async function runJudge(cid: string, folder: string, worker: string | undefined, request: string, reply: string, check: { command: string; ok: boolean; output: string } | undefined, emit: Emit): Promise<void> {
-  const juez = judgeEngine(worker);
-  const name = juez === "chatgpt" ? "ChatGPT" : "Claude";
-  emit({ type: "verdict_pending", juez: name });
   const prompt = judgePrompt({ request, reply, check });
+  // Los que no pudieron, para decir quién revisó al final y por qué no fue el primero.
+  const skipped: string[] = [];
+  let lastDetail = "";
+  for (const juez of judgeEngines(worker)) {
+    const name = JUDGE_NAME[juez];
+    const rest = judgeResting.get(juez);
+    if (rest && rest.until > Date.now()) { skipped.push(`${name} ${rest.why}`); continue; }
+    emit({ type: "verdict_pending", juez: name });
+    // Lo que se le negó (para que un fallo del filtro de solo lectura se vea en el veredicto).
+    const blocked: string[] = [];
+    const allowRead = (tool: string, input: Record<string, unknown>) => {
+      const ok = planAllows(tool, input);
+      if (!ok) blocked.push(`${tool}: ${summarize(input, 400)}`);
+      return ok;
+    };
+    try {
+      const text = await judgeWith(juez, cid, folder, prompt, allowRead);
+      const v = parseVerdict(text);
+      if (skipped.length) v.resumen = `_(Revisa ${name} porque ${skipped.join("; ")}.)_\n\n${v.resumen}`;
+      if (blocked.length) v.resumen += `\n\n_(Al juez se le negó, por ser solo lectura: ${blocked.slice(0, 3).join("; ")})_`;
+      emit({ type: "verdict", juez: name, ...v });
+      const note = verdictNote(name, v);
+      if (note) pendingVerdicts.set(cid, note);
+      else pendingVerdicts.delete(cid);
+      return;
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      lastDetail = detail;
+      const missing = /no se pudo arrancar|ENOENT|not recognized|no se reconoce/i.test(detail);
+      // Sin cuota, sin sesión, saturado o sin instalar: se pasa al siguiente juez (y a este no se le vuelve a pedir un rato).
+      const kind = (err as { kind?: string }).kind ?? classifyEngineError({ text: detail }).kind;
+      const back = /try again (?:at|in) ([^.;\n]{1,30})/i.exec(detail)?.[1]?.trim();
+      const why = missing ? "no está instalado" : kind === "sin_cuota" ? `llegó a su límite de uso${back ? ` (vuelve a las ${back})` : ""}` : kind === "sin_sesion" ? "no tiene la sesión iniciada" : kind === "ocupado" ? "está saturado" : "falló";
+      skipped.push(`${name} ${why}`);
+      const until = kind === "sin_cuota" ? restUntil(back) : missing || kind === "sin_sesion" ? Date.now() + 10 * 60_000 : 0;
+      if (until) judgeResting.set(juez, { until, why });
+    }
+  }
+  const resumen = skipped.length
+    ? `Este turno queda sin revisar: ${skipped.join("; ")}. Conecta otro motor en Ajustes › Motores para que haga de juez.`
+    : `El juez no pudo revisar: ${lastDetail.slice(0, 300)}`;
+  emit({ type: "verdict", juez: "Excubia", veredicto: "revisar", resumen, error: true });
+}
+
+const JUDGE_NAME: Record<string, string> = { claude: "Claude", ...ENGINE_NAME };
+/** Motores que no pueden juzgar por un rato (sin cuota hasta su hora, sin sesión o sin instalar unos minutos). */
+const judgeResting = new Map<string, { until: number; why: string }>();
+
+/** Un juicio con un motor concreto, en solo lectura y en una sesión nueva. Si el motor no puede, lanza el error. */
+async function judgeWith(juez: string, cid: string, folder: string, prompt: string, allowRead: (tool: string, input: Record<string, unknown>) => boolean): Promise<string> {
   let text = "";
-  // Lo que se le negó (para que un fallo del filtro de solo lectura se vea en el veredicto).
-  const blocked: string[] = [];
-  const allowRead = (tool: string, input: Record<string, unknown>) => {
-    const ok = planAllows(tool, input);
-    if (!ok) blocked.push(`${tool}: ${summarize(input, 400)}`);
-    return ok;
-  };
-  try {
-    if (juez === "chatgpt") {
-      const engine = (codex ??= new CodexEngine());
-      const key = `juez:${cid}`;
-      engine.forget(key); // cada juicio empieza limpio: no arrastra lo que pensó la vez anterior
+  const key = `juez:${cid}`;
+  if (juez === "chatgpt" || ACP_SPECS[juez]) {
+    const engine = juez === "chatgpt" ? (codex ??= new CodexEngine()) : acpEngine(juez);
+    engine.forget(key); // cada juicio empieza limpio: no arrastra lo que pensó la vez anterior
+    try {
       await engine.prompt({
         key, text: prompt, folder, signal: new AbortController().signal,
         send: (o) => { if (o.type === "text") text += (text ? "\n" : "") + o.text; },
         gate: async ({ tool, input }) => (allowRead(tool, input) ? "allow" : "deny"),
       });
+    } finally {
       engine.forget(key);
-    } else {
-      const readOnly = async (tool: string, input: Record<string, unknown>): Promise<PermissionResult> =>
-        allowRead(tool, input) ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "El juez solo lee." };
-      for await (const m of query({
-        prompt,
-        options: {
-          cwd: folder,
-          canUseTool: readOnly,
-          hooks: { PreToolUse: [{ hooks: [async (i) => { const pre = i as PreToolUseHookInput; const r = await readOnly(pre.tool_name, (pre.tool_input ?? {}) as Record<string, unknown>); return { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: r.behavior === "allow" ? ("allow" as const) : ("deny" as const) } }; }] }] },
-          settingSources: [],
-          maxTurns: 15,
-          model: "sonnet",
-          ...(process.env.EXCUBIA_CLAUDE_EXE ? { pathToClaudeCodeExecutable: process.env.EXCUBIA_CLAUDE_EXE, settingsDelivery: "initialize" as const } : {}),
-        },
-      })) {
-        if (m.type === "result" && m.subtype === "success") text = m.result;
-      }
     }
-    const v = parseVerdict(text);
-    if (blocked.length) v.resumen += `
-
-_(Al juez se le negó, por ser solo lectura: ${blocked.slice(0, 3).join("; ")})_`;
-    emit({ type: "verdict", juez: name, ...v });
-    const note = verdictNote(name, v);
-    if (note) pendingVerdicts.set(cid, note);
-    else pendingVerdicts.delete(cid);
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
-    const missing = /no se pudo arrancar|ENOENT|not recognized|no se reconoce/i.test(detail);
-    // Sin cuota, sin sesión o saturado: decirlo en una frase (el veredicto queda «sin revisar», no «revisar»).
-    const kind = classifyEngineError({ text: detail }).kind;
-    const back = /try again (?:at|in) ([^.;\n]{1,30})/i.exec(detail)?.[1]?.trim();
-    const why = kind === "sin_cuota" ? `llegó a su límite de uso${back ? ` (vuelve a las ${back})` : ""}` : kind === "sin_sesion" ? "no tiene la sesión iniciada" : kind === "ocupado" ? "está saturado" : undefined;
-    const resumen = missing ? `El juez (${name}) no está disponible. ${INSTALL_HELP.chatgpt}` : why ? `Este turno queda sin revisar: el juez (${name}) ${why}.` : `El juez no pudo revisar: ${detail.slice(0, 300)}`;
-    emit({ type: "verdict", juez: name, veredicto: "revisar", resumen, error: true });
+    return text;
   }
+  const readOnly = async (tool: string, input: Record<string, unknown>): Promise<PermissionResult> =>
+    allowRead(tool, input) ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "El juez solo lee." };
+  let failure = "";
+  let failureKind: string | undefined;
+  for await (const m of query({
+    prompt,
+    options: {
+      cwd: folder,
+      canUseTool: readOnly,
+      hooks: { PreToolUse: [{ hooks: [async (i) => { const pre = i as PreToolUseHookInput; const r = await readOnly(pre.tool_name, (pre.tool_input ?? {}) as Record<string, unknown>); return { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: r.behavior === "allow" ? ("allow" as const) : ("deny" as const) } }; }] }] },
+      settingSources: [],
+      maxTurns: 15,
+      model: "sonnet",
+      ...(process.env.EXCUBIA_CLAUDE_EXE ? { pathToClaudeCodeExecutable: process.env.EXCUBIA_CLAUDE_EXE, settingsDelivery: "initialize" as const } : {}),
+    },
+  })) {
+    if (m.type === "result" && m.subtype === "success") text = m.result;
+    else if (m.type === "result") failure ||= m.subtype;
+    if (m.type === "assistant" && m.error) { failure = String(m.error); failureKind = classifyEngineError({ assistantError: m.error }).kind; }
+  }
+  if (!text && failure) throw Object.assign(new Error(failure), { kind: failureKind });
+  return text;
 }
 
 // Los recordatorios que tocan avisan en su conversación (y Excubia los lleva al escritorio y al móvil).
