@@ -59,7 +59,7 @@ impl Preview {
 /// Lo que nunca se sirve aunque esté en la carpeta.
 fn private(rel: &str) -> bool {
     let lower = rel.replace('\\', "/").to_lowercase();
-    lower.split('/').any(|part| part == ".git" || part == ".env" || part.starts_with(".env.") || part == ".ssh" || part == "node_modules")
+    lower.split('/').any(|part| part == ".git" || part == ".env" || part.starts_with(".env.") || part == ".ssh" || part == ".insforge" || part == "node_modules")
         || [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx"].iter().any(|ext| lower.ends_with(ext))
 }
 

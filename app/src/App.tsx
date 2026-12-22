@@ -76,7 +76,9 @@ export default function App() {
   useEffect(() => void invoke("set_utc_offset", { secs: -new Date().getTimezoneOffset() * 60 }).catch(() => undefined), []);
 
   /** Archivo abierto en el visor (los que nombran Alfred o sus decisiones). */
-  const [viewing, setViewing] = useState<string | undefined>();
+  const [viewing, setViewing] = useState<{ path: string; conversationId?: string } | undefined>();
+  // Una ruta relativa se busca en la conversación que la nombra, que en Inicio no es la que está abierta.
+  const openFile = (path: string, from = conversationId) => setViewing({ path, conversationId: from });
 
   const choose = async () => {
     // La carpeta se elige al empezar; una conversación ya empezada sigue en la suya.
@@ -212,7 +214,7 @@ export default function App() {
         )}
 
         {screen === "home" ? (
-          <Home conversations={conversations} projects={projects} onOpen={openConversation} onOpenFile={setViewing}
+          <Home conversations={conversations} projects={projects} onOpen={openConversation} onOpenFile={openFile}
             onProject={(f) => { setProjectFolder(f); setScreen("project"); }}
             onNew={() => { startNew(); setGeneral(true); setScreen("chat"); }} onChanged={() => setBump((b) => b + 1)} />
         ) : screen === "project" && viewed ? (
@@ -228,7 +230,7 @@ export default function App() {
                   <EmptyState folder={folder} general={general && !conversationId} noEngine={engineReady === false} onEngineReady={checkEngines} grants={session.grants} onPick={() => void choose()}
                     onUseFolder={(f) => { setFolder(f); setGeneral(false); }} onSuggest={setText} />
                 ) : (
-                  <Thread entries={session.thread} status={session.status} onOpenFile={setViewing} judging={session.judging}
+                  <Thread entries={session.thread} status={session.status} onOpenFile={(p) => openFile(p)} judging={session.judging}
                     onFix={busy ? undefined : (t) => { if (folder) void prompt(t, folder); }} />
                 )}
                 {session.downloadPercent !== undefined && (
@@ -253,7 +255,7 @@ export default function App() {
                       </button>
                     );
                   return (
-                    <DecisionCard key={d.id} decision={d} warning={reviewWarning(session)} position={1} total={queue.length} onOpenFile={setViewing}
+                    <DecisionCard key={d.id} decision={d} warning={reviewWarning(session)} position={1} total={queue.length} onOpenFile={(p) => openFile(p)}
                       onAnswer={(text) => void decide(d.id, text).catch((err) => window.alert(String(err)))}
                       onLater={() => setLater((l) => [...l.filter((x) => x !== d.id), d.id])}
                       onDismiss={() => void dismiss(d.id).catch((err) => window.alert(String(err)))} />
@@ -434,7 +436,7 @@ export default function App() {
           </section>
         )}
       </main>
-      {viewing && <FileViewer path={viewing} conversationId={conversationId} onClose={() => setViewing(undefined)} onOpenFile={setViewing} />}
+      {viewing && <FileViewer path={viewing.path} conversationId={viewing.conversationId} onClose={() => setViewing(undefined)} onOpenFile={(p) => openFile(p, viewing.conversationId)} />}
     </div>
   );
 }

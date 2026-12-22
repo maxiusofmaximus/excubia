@@ -698,7 +698,9 @@ fn is_secret(path: &Path) -> bool {
     let in_ssh = path.components().any(|c| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(".ssh"));
     let env = name == ".env" || (name.starts_with(".env.") && !name.ends_with(".example") && !name.ends_with(".sample") && !name.ends_with(".template"));
     let keys = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx"].iter().any(|ext| name.ends_with(ext));
-    in_ssh || env || keys || name == "keystore.properties" || name.starts_with("id_rsa") || name.starts_with("id_ed25519") || name.contains("credentials")
+    // La CLI de InsForge guarda aquí la clave del proyecto.
+    let insforge = name == "project.json" && path.parent().and_then(Path::file_name).is_some_and(|d| d.to_string_lossy().eq_ignore_ascii_case(".insforge"));
+    in_ssh || insforge || env || keys || name == "keystore.properties" || name.starts_with("id_rsa") || name.starts_with("id_ed25519") || name.contains("credentials")
 }
 
 /// Un archivo de un proyecto para verlo dentro de Excubia (los que nombran Alfred o sus decisiones).
@@ -709,20 +711,35 @@ fn allowed_roots(hub: &Hub, conversation_id: Option<&str>) -> Vec<PathBuf> {
     hub.granted_folders().into_iter().chain(copy).filter_map(|g| std::fs::canonicalize(g).ok()).collect()
 }
 
-/// Ruta relativa al proyecto que se mira, o absoluta; solo dentro de carpetas concedidas, nunca claves.
-#[tauri::command]
-pub fn project_file_read(state: State<'_, AgentState>, path: String, conversation_id: Option<String>) -> Result<Value, String> {
-    let hub = hub(&state)?;
+/// La ruta canónica de un archivo que nombra Alfred, relativa a la conversación o absoluta.
+fn resolve_file(hub: &Hub, path: &str, conversation_id: Option<&str>) -> Result<PathBuf, String> {
     let wanted = PathBuf::from(path.trim().trim_matches('`'));
     let full = if wanted.is_absolute() {
         wanted
     } else {
         // Si trabaja en una copia separada, las rutas relativas son de la copia.
-        let copy = conversation_id.as_deref().and_then(|c| hub.conversation_copy(c)).map(|(_, cwd)| cwd);
-        let base = copy.or_else(|| conversation_id.as_deref().and_then(|c| hub.conversation_folder(c))).ok_or("No hay ninguna conversación abierta.")?;
+        let copy = conversation_id.and_then(|c| hub.conversation_copy(c)).map(|(_, cwd)| cwd);
+        let base = copy.or_else(|| conversation_id.and_then(|c| hub.conversation_folder(c))).ok_or("No hay ninguna conversación abierta.")?;
         PathBuf::from(base).join(wanted)
     };
-    let full = std::fs::canonicalize(&full).map_err(|_| format!("No encuentro {}.", full.display()))?;
+    std::fs::canonicalize(&full).map_err(|e| open_error(&full, e.kind()))
+}
+
+/// Que un archivo nombrado no exista es normal (aún no se creó, se borró o es de otro sitio): se explica así.
+fn open_error(full: &Path, kind: std::io::ErrorKind) -> String {
+    let shown = full.display().to_string().replace('/', "\\");
+    if kind == std::io::ErrorKind::NotFound {
+        format!("Este archivo no existe en tu PC: {shown}. Alfred lo nombró, pero puede que aún no se haya creado, que se haya borrado o que esté en otra carpeta.")
+    } else {
+        format!("No se pudo abrir {shown}.")
+    }
+}
+
+/// Ruta relativa al proyecto que se mira, o absoluta; solo dentro de carpetas concedidas, nunca claves.
+#[tauri::command]
+pub fn project_file_read(state: State<'_, AgentState>, path: String, conversation_id: Option<String>) -> Result<Value, String> {
+    let hub = hub(&state)?;
+    let full = resolve_file(&hub, &path, conversation_id.as_deref())?;
     let inside = allowed_roots(&hub, conversation_id.as_deref()).iter().any(|g| full.starts_with(g));
     if !inside {
         return Err("Solo se abren archivos de las carpetas concedidas.".to_owned());
@@ -744,16 +761,7 @@ pub fn project_file_read(state: State<'_, AgentState>, path: String, conversatio
 #[tauri::command]
 pub fn preview_url(state: State<'_, AgentState>, path: String, conversation_id: Option<String>) -> Result<String, String> {
     let hub = hub(&state)?;
-    let wanted = PathBuf::from(path.trim().trim_matches('`'));
-    let full = if wanted.is_absolute() {
-        wanted
-    } else {
-        // Si trabaja en una copia separada, las rutas relativas son de la copia.
-        let copy = conversation_id.as_deref().and_then(|c| hub.conversation_copy(c)).map(|(_, cwd)| cwd);
-        let base = copy.or_else(|| conversation_id.as_deref().and_then(|c| hub.conversation_folder(c))).ok_or("No hay ninguna conversación abierta.")?;
-        PathBuf::from(base).join(wanted)
-    };
-    let full = std::fs::canonicalize(&full).map_err(|_| format!("No encuentro {}.", full.display()))?;
+    let full = resolve_file(&hub, &path, conversation_id.as_deref())?;
     let root = allowed_roots(&hub, conversation_id.as_deref())
         .into_iter()
         .filter(|g| full.starts_with(g))
@@ -882,6 +890,14 @@ pub fn mobile_revoke(state: State<'_, AgentState>, device_id: String) -> Result<
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn el_visor_no_muestra_la_clave_de_insforge_y_explica_lo_que_no_existe() {
+        assert!(super::is_secret(std::path::Path::new(r"D:\p\.insforge\project.json")));
+        assert!(!super::is_secret(std::path::Path::new(r"D:\p\project.json")));
+        let e = super::open_error(std::path::Path::new(r"D:\p\.insforge/project.json"), std::io::ErrorKind::NotFound);
+        assert!(e.contains(r"no existe en tu PC: D:\p\.insforge\project.json"), "{e}");
+    }
+
     use super::*;
 
     #[test]

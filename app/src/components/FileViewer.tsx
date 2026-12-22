@@ -68,7 +68,7 @@ export function FileViewer({ path, conversationId, onClose, onOpenFile }: { path
           </div>
         ) : (
         <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p className={`break-words text-sm ${error.startsWith("Este archivo no existe") ? "text-muted-foreground" : "text-destructive"}`}>{error}</p>}
           {!file && !error && <p className="text-sm text-muted-foreground">Abriendo…</p>}
           {file && (isMd ? <Md text={file.text} onOpenFile={onOpenFile} /> : <pre className="whitespace-pre-wrap font-mono text-xs">{file.text}</pre>)}
         </div>

@@ -13,7 +13,7 @@ export function Home({ conversations, projects, onOpen, onProject, onNew, onOpen
   onOpen: (id: string) => void;
   onProject: (folder: string) => void;
   onNew: () => void;
-  onOpenFile: (path: string) => void;
+  onOpenFile: (path: string, conversationId: string) => void;
   onChanged: () => void;
 }) {
   const [later, setLater] = useState<string[]>([]);
@@ -53,7 +53,7 @@ export function Home({ conversations, projects, onOpen, onProject, onNew, onOpen
                 <p className="text-xs text-muted-foreground">
                   {d.conversation.project} · <button onClick={() => onOpen(d.conversation.id)} className="underline hover:text-foreground">{d.conversation.title}</button>
                 </p>
-                <DecisionCard key={d.id} decision={d} position={1} total={queue.length} onOpenFile={onOpenFile}
+                <DecisionCard key={d.id} decision={d} position={1} total={queue.length} onOpenFile={(p) => onOpenFile(p, d.conversation.id)}
                   onAnswer={(text) => void invoke("decision_answer", { conversationId: d.conversation.id, id: d.id, text }).then(onChanged, fail)}
                   onLater={() => setLater((l) => [...l.filter((x) => x !== d.id), d.id])}
                   onDismiss={() => void invoke("decision_dismiss", { conversationId: d.conversation.id, id: d.id }).then(onChanged, fail)} />
