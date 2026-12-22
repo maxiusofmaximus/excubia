@@ -526,13 +526,13 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
 }
 
 /** Una instalación que hace un comando: con qué gestor, qué paquetes y si es para todo el PC o fuera del proyecto. */
-export type Install = { gestor: string; paquetes: string[]; donde: "sistema" | "fuera" };
+export type Install = { gestor: string; paquetes: string[]; donde: "sistema" | "usuario" | "fuera" };
 
 const GLOBAL_FLAG = /^(-g|--global|--location=global)$/i;
 const SYSTEM_INSTALLERS: Record<string, string[]> = {
   winget: ["install"], choco: ["install"], scoop: ["install"], pipx: ["install"], cargo: ["install"], go: ["install"], gem: ["install"],
 };
-const PS_INSTALL = new Set(["install-module", "install-package", "install-script", "install-psresource", "add-appxpackage"]);
+const PS_INSTALL = new Set(["install-module", "install-package", "install-script", "install-psresource", "install-packageprovider", "add-appxpackage"]);
 
 const names = (a: string[]) => a.filter((x) => x && !x.startsWith("-") && !x.startsWith("$") && !x.startsWith("/"));
 
@@ -590,7 +590,7 @@ export function detectInstalls(command: string, folder: string): Install[] {
       // El pip de un entorno del proyecto (.venv\Scripts\pip) instala en ese entorno: es trabajo del proyecto.
       const exe = pathOf(ws[0], folder);
       if (exe && exe !== "temp:" && isInside(folder, exe)) continue;
-      out.push({ gestor: "pip", paquetes: names(args.slice(1)).filter((x) => !/\.(txt|toml|cfg)$/i.test(x) && x !== "."), donde: "sistema" });
+      out.push({ gestor: "pip", paquetes: names(args.slice(1)).filter((x) => !/\.(txt|toml|cfg)$/i.test(x) && x !== "."), donde: args.some((a) => a === "--user") ? "usuario" : "sistema" });
       continue;
     }
     if (verb === "dotnet" && sub2 === "tool" && args[1] === "install") {
@@ -603,7 +603,8 @@ export function detectInstalls(command: string, folder: string): Install[] {
     }
     if (PS_INSTALL.has(verb)) {
       const named = args.findIndex((a) => /^-name$/i.test(a));
-      out.push({ gestor: "PowerShell", paquetes: named >= 0 && args[named + 1] ? [args[named + 1]] : names(args).slice(0, 1), donde: "sistema" });
+      const scope = args.findIndex((a) => /^-scope$/i.test(a));
+      out.push({ gestor: "PowerShell", paquetes: named >= 0 && args[named + 1] ? [args[named + 1]] : names(args).slice(0, 1), donde: scope >= 0 && /^currentuser$/i.test(args[scope + 1] ?? "") ? "usuario" : "sistema" });
       continue;
     }
     if (verb === "msiexec" && args.some((a) => /^[/-]i$/i.test(a))) out.push({ gestor: "msiexec", paquetes: names(args).filter((x) => /\.msi$/i.test(x)).map((x) => path.basename(x)), donde: "sistema" });
@@ -634,7 +635,7 @@ const NPMISH = /^(npm|pnpm|yarn|bun|npx|pnpx|bunx)/;
 /** La tarjeta de una instalación: qué se instala, dónde, y si el proyecto ya lo tiene. */
 export function installReason(list: Install[], folder: string): string {
   const what = list
-    .map((i) => `${i.paquetes.length ? i.paquetes.join(", ") : "lo que indique el comando"} (con ${i.gestor}, ${i.donde === "sistema" ? "para todo el PC" : "fuera del proyecto"})`)
+    .map((i) => `${i.paquetes.length ? i.paquetes.join(", ") : "lo que indique el comando"} (con ${i.gestor}, ${i.donde === "sistema" ? "para todo el PC" : i.donde === "usuario" ? "solo para tu usuario" : "fuera del proyecto"})`)
     .join("; ");
   const present = list
     .filter((i) => NPMISH.test(i.gestor))

@@ -7,7 +7,7 @@ export type Installed = {
   fecha: string;
   gestor: string;
   paquetes: string[];
-  donde: "sistema" | "fuera";
+  donde: "sistema" | "usuario" | "fuera";
   carpeta: string;
   comando: string;
   quitar?: string;
@@ -17,6 +17,7 @@ export type Installed = {
 /** Dónde quedó, en palabras de la persona. */
 export function placeText(i: Pick<Installed, "donde" | "gestor">): string {
   if (i.donde === "sistema") return "para todo el PC";
+  if (i.donde === "usuario") return "solo para tu usuario";
   return /^(npm|pnpm|yarn|bun)$/.test(i.gestor) ? "en una carpeta fuera del proyecto (se va al borrar esa carpeta)" : "fuera del proyecto";
 }
 

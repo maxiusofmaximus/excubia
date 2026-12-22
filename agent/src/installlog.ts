@@ -33,7 +33,9 @@ export function readInstalls(): Installed[] {
 export function recordInstalls(list: Install[], ctx: { conversacion: string; carpeta: string; comando: string }, now = new Date()): void {
   if (!list.length) return;
   const all = readInstalls();
-  for (const i of list) all.push({ ...i, fecha: now.toISOString(), ...ctx, comando: ctx.comando.slice(0, 2000), quitar: uninstallCommand(i) });
+  // Un reintento de lo mismo (falló la primera vez) no se apunta dos veces.
+  const same = (x: Install, y: Install) => x.gestor === y.gestor && x.donde === y.donde && x.paquetes.join(" ") === y.paquetes.join(" ");
+  for (const i of list.filter((n) => !all.some((x) => same(x, n)))) all.push({ ...i, fecha: now.toISOString(), ...ctx, comando: ctx.comando.slice(0, 2000), quitar: uninstallCommand(i) });
   mkdirSync(path.dirname(file()), { recursive: true });
   writeFileSync(file(), JSON.stringify(all.slice(-500), null, 2));
 }

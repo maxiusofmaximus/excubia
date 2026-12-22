@@ -21,9 +21,11 @@ describe("instalar algo en el PC", () => {
 
   it("global, pip, winget, módulos de PowerShell y demás", () => {
     expect(detectInstalls("npm i -g typescript", proj)).toEqual([{ gestor: "npm", paquetes: ["typescript"], donde: "sistema" }]);
-    expect(detectInstalls("python -m pip install --user requests", proj)).toEqual([{ gestor: "pip", paquetes: ["requests"], donde: "sistema" }]);
+    expect(detectInstalls("python -m pip install --user requests", proj)).toEqual([{ gestor: "pip", paquetes: ["requests"], donde: "usuario" }]);
     expect(detectInstalls("winget install --id Docker.DockerDesktop -e", proj)[0]).toMatchObject({ gestor: "winget", donde: "sistema" });
-    expect(detectInstalls("Install-Module -Name Pester -Scope CurrentUser", proj)).toEqual([{ gestor: "PowerShell", paquetes: ["Pester"], donde: "sistema" }]);
+    expect(detectInstalls("Install-Module -Name Pester -Scope CurrentUser", proj)).toEqual([{ gestor: "PowerShell", paquetes: ["Pester"], donde: "usuario" }]);
+    expect(detectInstalls("Install-PackageProvider -Name NuGet -Scope CurrentUser -Force; Install-Module PSWriteColor -Scope CurrentUser", proj).map((i) => i.paquetes[0])).toEqual(["NuGet", "PSWriteColor"]);
+    expect(installReason([{ gestor: "PowerShell", paquetes: ["Pester"], donde: "usuario" }], proj)).toBe("Alfred quiere instalar en tu PC: Pester (con PowerShell, solo para tu usuario).");
     expect(detectInstalls("uv tool install ruff", proj)).toEqual([{ gestor: "uv tool", paquetes: ["ruff"], donde: "sistema" }]);
     expect(detectInstalls("npx -y cowsay hola", proj)).toEqual([{ gestor: "npx", paquetes: ["cowsay"], donde: "fuera" }]);
     expect(installReason([{ gestor: "winget", paquetes: ["Git.Git"], donde: "sistema" }], proj)).toBe("Alfred quiere instalar en tu PC: Git.Git (con winget, para todo el PC).");
@@ -47,6 +49,9 @@ describe("registro de lo instalado", () => {
     const got = readInstalls();
     expect(got.map((i) => i.quitar)).toEqual(["npm uninstall -g typescript", "python -m pip uninstall requests"]);
     expect(got[0]).toMatchObject({ conversacion: "c1", fecha: "2026-12-21T12:00:00.000Z", donde: "sistema" });
+    // El reintento de lo mismo no se apunta otra vez.
+    recordInstalls([{ gestor: "pip", paquetes: ["requests"], donde: "sistema" }], { conversacion: "c1", carpeta: proj, comando: "pip install requests" });
+    expect(readInstalls()).toHaveLength(2);
     delete process.env.EXCUBIA_DATA_DIR;
   });
 });
