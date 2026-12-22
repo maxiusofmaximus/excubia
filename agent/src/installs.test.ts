@@ -50,3 +50,14 @@ describe("registro de lo instalado", () => {
     delete process.env.EXCUBIA_DATA_DIR;
   });
 });
+
+describe("comprobar si ya está instalado solo mira", async () => {
+  const { planAllows } = await import("./policy.ts");
+  it.each(["npm ls -g cowsay --depth=0", "pip show requests", "python -m pip list", "winget list --id Git.Git", "Get-Module -ListAvailable Pester", "dotnet tool list -g"])("%s", (command) => {
+    expect(planAllows("PowerShell", { command })).toBe(true);
+  });
+  it("instalar no", () => {
+    expect(planAllows("PowerShell", { command: "npm i -g cowsay" })).toBe(false);
+    expect(planAllows("PowerShell", { command: "winget install Git.Git" })).toBe(false);
+  });
+});

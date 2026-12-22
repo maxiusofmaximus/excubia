@@ -164,9 +164,31 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
     if (ws.length === 0) continue;
     const verb = path.basename(ws[0]).toLowerCase().replace(/\.exe$/, "");
     if (verb === "cd" || verb === "set-location" || verb === "pushd") continue;
+    if (packageQuery(ws)) continue;
     if (!PLAN_COMMANDS.has(verb) || (verb === "git" && GIT_WRITES.test(ws[1] ?? ""))) return false;
   }
   return true;
+}
+
+/**
+ * Consultar qué hay instalado (npm ls, pip show, winget list…) solo mira: así Alfred comprueba si algo ya está antes de
+ * instalarlo sin sacar una tarjeta.
+ */
+export function packageQuery(ws: string[]): boolean {
+  let verb = path.basename(ws[0] ?? "").toLowerCase().replace(/\.(exe|cmd)$/, "");
+  let args = ws.slice(1).map((a) => a.toLowerCase());
+  if (["python", "python3", "py"].includes(verb) && args[0] === "-m" && args[1]) {
+    verb = args[1];
+    args = args.slice(2);
+  }
+  const sub = args[0] ?? "";
+  if (["npm", "pnpm", "yarn", "bun"].includes(verb)) return /^(ls|list|ll|la|view|info|show|outdated|why|-v|--version)$/.test(sub);
+  if (["pip", "pip3"].includes(verb)) return /^(show|list|freeze|--version|-v)$/.test(sub);
+  if (["winget", "choco", "scoop"].includes(verb)) return /^(list|search|show|info|--version)$/.test(sub);
+  if (verb === "dotnet") return sub === "tool" && args[1] === "list";
+  if (verb === "gem") return sub === "list";
+  if (verb === "cargo") return sub === "install" && args[1] === "--list";
+  return ["get-installedmodule", "get-package"].includes(verb) || (verb === "get-module" && args.includes("-listavailable"));
 }
 
 /**
