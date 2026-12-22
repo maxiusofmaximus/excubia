@@ -1,3 +1,4 @@
+import { Scale } from "lucide-react";
 import { useState } from "react";
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ export function DecisionCard({ decision, warning, position, total, onAnswer, onL
         {total > 1 && <span className="font-mono text-xs text-muted-foreground">{position} de {total}</span>}
       </div>
       <div className="space-y-3 px-4 py-3">
-        {warning && <p role="status" className="text-xs font-semibold text-primary">⚖ {warning}</p>}
+        {warning && <p role="status" className="flex items-center gap-1.5 text-xs font-semibold text-primary"><Scale className="size-3.5 shrink-0" />{warning}</p>}
         <div className="text-sm font-medium"><Md text={decision.pregunta} onOpenFile={onOpenFile} inline /></div>
         {decision.opciones.length > 0 && (
           <div className="flex flex-wrap gap-2">

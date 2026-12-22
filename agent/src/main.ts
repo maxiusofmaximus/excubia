@@ -123,7 +123,7 @@ const makeTools = (emit: Emit) => createSdkMcpServer({
 
 type PromptMsg = Extract<Inbound, { type: "prompt" }>;
 /** Lo que un intento deja apartado cuando el corte se arregla esperando (sin cuota, saturado). */
-interface Hold { attempt: number; actions: string[]; error?: EngineError; sessionId?: string }
+interface Hold { attempt: number; actions: string[]; decisions: string[]; error?: EngineError; sessionId?: string }
 
 const RETRY_NOTE = "(Reintento automático: el proveedor cortó este turno por límite de uso o saturación y ya volvió. Si ya habías empezado, continúa donde lo dejaste sin repetir lo hecho.)";
 
@@ -141,7 +141,7 @@ async function runPrompt(msg: PromptMsg): Promise<void> {
   const original = msg.text;
   const actions: string[] = []; // lo que hizo Alfred en el turno, también antes de un reintento
   for (let attempt = 0; ; attempt++) {
-    const hold: Hold = { attempt, actions };
+    const hold: Hold = { attempt, actions, decisions: [] };
     await runPromptOnce({ ...msg, text: attempt ? `${RETRY_NOTE}\n\n${original}` : original }, hold);
     const wait = hold.error && retryDelay(hold.error, attempt);
     if (!hold.error || !wait) return;
@@ -190,6 +190,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     lastAt = Date.now();
     lastType = o.type;
     if (o.type === "session") hold.sessionId = o.sessionId;
+    if (o.type === "decision") hold.decisions.push(`${o.pregunta} (${o.opciones.join(" / ")})${o.recomendada ? ` · recomienda: ${o.recomendada}` : ""}`);
     if (o.type === "tool" && !["Read", "Glob", "Grep", "LS", "TodoWrite", "ToolSearch"].includes(o.name)) hold.actions.push(`${o.name}: ${o.summary.slice(0, 240)}`);
     // Corte pasajero: no se muestra como fallo ni cierra el turno; runPrompt espera y vuelve a intentarlo.
     if (o.type === "engine_error" && !ctl.signal.aborted && retryDelay(o.error, hold.attempt)) {
@@ -274,7 +275,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     const work = first ?? { request: msg.text, base: before?.split("\n")[0] };
     judgedWork.set(cid, work);
     const request = first ? `${first.request}\n\n(Ronda ${msg.round} de corrección. A Alfred se le pasó esto; comprueba si quedó resuelto o si Alfred explica con razón por qué no hacía falta:)\n${msg.text}` : work.request;
-    void runJudge(cid, msg.folder, msg.engine, { request, reply: lastText, check: lastCheck, rejected, base: work.base, actions: hold.actions }, msg.round, emit);
+    void runJudge(cid, msg.folder, msg.engine, { request, reply: lastText, check: lastCheck, rejected, base: work.base, actions: hold.actions, decisions: hold.decisions }, msg.round, emit);
   };
   // Las reglas «siempre»: las de la carpeta o, sin carpeta, las de las conversaciones sin carpeta.
   const allowedAlways = (rule: string) => (msg.general ? store.isAllowedGeneral(rule) : store.isAllowedAlways(root, rule));

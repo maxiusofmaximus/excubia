@@ -44,6 +44,7 @@ describe("el juez, con hallazgos", () => {
     const p = judgePrompt({ request: "r", reply: "a", base: "abc123", actions: ["Bash: git push"] });
     expect(p).toContain("git diff abc123");
     expect(p).toContain("- Bash: git push");
+    expect(judgePrompt({ request: "r", reply: "a", decisions: ["¿Moneda? (Euros / Dólares)"] })).toContain("- ¿Moneda? (Euros / Dólares)");
   });
 });
 

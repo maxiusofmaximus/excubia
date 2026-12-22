@@ -138,7 +138,7 @@ function reduceEvent(s0: Session, e: AgentEvent): Session {
       return { ...s, decisions: s.decisions.filter((d) => d.id !== e.id), ready: e.descartada ? s.ready : s.ready + 1 };
     case "user":
       // Un mensaje nuevo responde a lo que faltaba: los avisos anteriores ya no bloquean.
-      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], ready: e.answersCarried === undefined ? 0 : Math.max(0, s.ready - e.answersCarried), queued: e.carried === undefined ? [] : s.queued.slice(e.carried), copyBrought: false, started: false, thread: [...s.thread, { kind: "user", text: e.text, ...(e.origin === "juez" ? { auto: true } : {}) }] };
+      return { ...s, folder: e.folder ?? s.folder, /* La petición de carpeta puede llegar antes que el mensaje. */ status: s.approvals.length ? "blocked" : "working", engineError: undefined, check: undefined, problems: [], ready: e.answersCarried === undefined ? 0 : Math.max(0, s.ready - e.answersCarried), queued: e.carried === undefined ? [] : s.queued.slice(e.carried), copyBrought: false, started: false, thread: [...s.thread, { kind: "user", text: e.text, ...(e.origin === "juez" ? { auto: true } : {}) }] };
     case "queued":
       return { ...s, queued: [...s.queued, e.text] };
     case "worktree":

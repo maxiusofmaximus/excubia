@@ -41,6 +41,8 @@ export interface JudgeInput {
   request: string;
   reply: string;
   check?: { command: string; ok: boolean; output: string; missing?: string };
+  /** Las decisiones que Alfred le preguntó a la persona: Excubia las saca del texto y las enseña en tarjetas. */
+  decisions?: string[];
   /** Permisos que la persona rechazó en el turno. */
   rejected?: string[];
   /** El commit que había antes de empezar: lo que Alfred ya guardó en commits también se revisa. */
@@ -71,6 +73,7 @@ export function judgePrompt(o: JudgeInput): string {
     "",
     `Lo que respondió Alfred:\n«${o.reply.slice(0, 3000)}»`,
     "",
+    ...(o.decisions?.length ? [`Además, Alfred le preguntó esto a la persona (Excubia lo enseña en una tarjeta aparte):\n${o.decisions.map((d) => `- ${d}`).join("\n")}`, ""] : []),
     ...actions,
     check,
     "",

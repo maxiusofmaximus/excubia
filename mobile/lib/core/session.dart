@@ -255,7 +255,7 @@ Session _reduce(Session s, Map<String, dynamic> e) {
       return s.copy(queued: const []);
     case 'user':
       return s.copy(
-        status: Status.working,
+        status: s.approvals.isEmpty ? Status.working : Status.blocked,
         clearError: true,
         clearCheck: true,
         problems: const [], // un mensaje nuevo responde a lo que faltaba

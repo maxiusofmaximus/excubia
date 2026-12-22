@@ -22,6 +22,11 @@ describe("la revisión del juez", () => {
     expect(reviewWarning({ thread: [user, v({}), user] })).toBeUndefined();
     expect(reviewWarning({ thread: [user, v({ veredicto: "bien" })] })).toBeUndefined();
   });
+  it("esperar un permiso no se confunde con estar trabajando", () => {
+    let s = reduce(initialSession, { type: "approval_request", id: "a", tool: "Carpeta", summary: "D:/x", reason: "r", canAlways: false });
+    s = reduce(s, { type: "user", text: "haz x", origin: "pc" });
+    expect(s.status).toBe("blocked");
+  });
   it("la vuelta automática no cuenta como mensaje de la persona", () => {
     let s = reduce(initialSession, { type: "user", text: "haz x", origin: "pc" });
     s = reduce(s, { type: "user", text: "corrige", origin: "juez" });
