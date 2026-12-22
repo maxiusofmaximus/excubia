@@ -71,7 +71,10 @@ class _DecisionCardState extends State<DecisionCard> {
                 onTap: widget.onOpen,
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 6),
-                  child: Text('${widget.where!}  ›', style: const TextStyle(fontSize: 12, color: Noche.muted, decoration: TextDecoration.underline)),
+                  child: Row(children: [
+                    Flexible(child: Text(widget.where!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Noche.muted, decoration: TextDecoration.underline, decorationColor: Noche.muted))),
+                    const Text('  ›', style: TextStyle(fontSize: 12, color: Noche.muted)),
+                  ]),
                 ),
               ),
             if (widget.warning != null)
