@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../core/session.dart';
 import 'theme.dart';
 
+/// Lo que se le manda a Alfred cuando una decisión llega sin recomendación (igual que en el PC).
+const askRecommendation = 'No me dijiste cuál recomiendas. Dime cuál de esas opciones recomiendas y por qué, en una frase, y vuelve a escribir la DECISIÓN con (recomendada) y PORQUE.';
+
 /// Una decisión pendiente: opciones o respuesta libre, «Después» y «Descartar». La usan la conversación y
 /// la cola «Te necesita» del inicio. Los callbacks devuelven un error para mostrar, o null.
 class DecisionCard extends StatefulWidget {
@@ -74,10 +77,22 @@ class _DecisionCardState extends State<DecisionCard> {
               // La que recomienda Alfred va primera y destacada.
               for (final o in [...d.opciones.where((o) => o == d.recomendada), ...d.opciones.where((o) => o != d.recomendada)])
                 if (o == d.recomendada)
-                  FilledButton(key: const Key('recomendada'), onPressed: _sending ? null : () => _run(() => widget.onAnswer(o)), child: Text('★ $o'))
+                  FilledButton(key: const Key('recomendada'), onPressed: _sending ? null : () => _run(() => widget.onAnswer(o)), child: Text('★ $o', softWrap: true))
                 else
-                  OutlinedButton(onPressed: _sending ? null : () => _run(() => widget.onAnswer(o)), child: Text(o)),
+                  OutlinedButton(onPressed: _sending ? null : () => _run(() => widget.onAnswer(o)), child: Text(o, softWrap: true)),
             ]),
+            if (d.opciones.length > 1 && d.recomendada == null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
+                  const Text('Alfred no dijo cuál recomienda.', style: TextStyle(fontSize: 12, color: Noche.muted)),
+                  TextButton(
+                    key: const Key('pedir-recomendacion'),
+                    onPressed: _sending ? null : () => _run(() => widget.onAnswer(askRecommendation)),
+                    child: const Text('Pídele su recomendación', style: TextStyle(fontSize: 12)),
+                  ),
+                ]),
+              ),
             if (d.porque != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
