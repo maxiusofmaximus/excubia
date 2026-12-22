@@ -224,7 +224,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   TextSpan(children: [
                     TextSpan(text: _isGeneral(s) ? 'Sin carpeta' : _base(s.folder ?? c.newFolder) ?? 'Carpeta del PC', style: const TextStyle(fontFamily: 'monospace', color: Noche.muted)),
                     const TextSpan(text: ' · ', style: TextStyle(color: Noche.muted)),
-                    TextSpan(text: _label[s.status]!, style: TextStyle(color: _color[s.status], fontWeight: FontWeight.w800)),
+                    // Hasta que el juez no opina, o si queda algo grave, no está «terminado».
+                    TextSpan(text: s.status == Status.done && s.judging != null ? 'En revisión…' : _label[_shown(s)]!, style: TextStyle(color: _color[s.status == Status.done && s.judging != null ? Status.working : _shown(s)], fontWeight: FontWeight.w800)),
                   ]),
                   key: const Key('carpeta'),
                   maxLines: 1,
@@ -428,11 +429,14 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Status _shown(Session s) => s.status == Status.done && needsReview(s) ? Status.blocked : s.status;
+
   Widget _decision(Decision d, int total) => Padding(
         padding: const EdgeInsets.only(top: 14),
         child: DecisionCard(
           key: Key('tarjeta-${d.id}'),
           decision: d,
+          warning: reviewWarning(c.session),
           total: total,
           onAnswer: (t) => c.decide(d.id, t),
           onDismiss: () => c.dismiss(d.id),

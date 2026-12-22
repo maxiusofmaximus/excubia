@@ -61,7 +61,7 @@ class Alerts {
         };
         return alert('Alfred terminó', body);
       case 'verdict':
-        return text('veredicto') != 'bien' && e['error'] != true ? alert('El juez pide revisar', text('resumen')) : null;
+        return text('veredicto') != 'bien' && e['error'] != true && e['arregla'] != true ? alert('El juez pide revisar', text('resumen')) : null;
     }
     return null;
   }

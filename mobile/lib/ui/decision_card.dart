@@ -9,8 +9,11 @@ const askRecommendation = 'No me dijiste cuál recomiendas. Dime cuál de esas o
 /// Una decisión pendiente: opciones o respuesta libre, «Después» y «Descartar». La usan la conversación y
 /// la cola «Te necesita» del inicio. Los callbacks devuelven un error para mostrar, o null.
 class DecisionCard extends StatefulWidget {
-  const DecisionCard({super.key, required this.decision, required this.total, required this.onAnswer, required this.onDismiss, required this.onLater, required this.onError, this.where, this.onOpen});
+  const DecisionCard({super.key, required this.decision, this.warning, required this.total, required this.onAnswer, required this.onDismiss, required this.onLater, required this.onError, this.where, this.onOpen});
   final Decision decision;
+
+  /// Reparo del juez que conviene ver antes de contestar.
+  final String? warning;
   final int total;
   final Future<String?> Function(String text) onAnswer;
   final Future<String?> Function() onDismiss;
@@ -70,6 +73,11 @@ class _DecisionCardState extends State<DecisionCard> {
                   padding: const EdgeInsets.only(bottom: 6),
                   child: Text('${widget.where!}  ›', style: const TextStyle(fontSize: 12, color: Noche.muted, decoration: TextDecoration.underline)),
                 ),
+              ),
+            if (widget.warning != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(widget.warning!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Noche.accent)),
               ),
             Text(d.pregunta, style: const TextStyle(fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),

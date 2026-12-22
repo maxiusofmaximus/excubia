@@ -35,6 +35,7 @@ void main() {
     expect(ev(a, {'type': 'waiting_quota', 'porque': 'x', 'intento': 2}), isNull);
     expect(ev(a, {'type': 'verdict', 'veredicto': 'revisar', 'resumen': 'Falta probar el carrito'})!.body, 'Falta probar el carrito');
     expect(ev(a, {'type': 'verdict', 'veredicto': 'bien', 'resumen': 'ok'}), isNull);
+    expect(ev(a, {'type': 'verdict', 'veredicto': 'mal', 'resumen': 'x', 'arregla': true}), isNull, reason: 'Alfred ya lo corrige');
   });
 
   test('línea corta', () {

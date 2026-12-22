@@ -349,3 +349,17 @@ String toolLabel(String tool) {
       id.split('_').where((w) => w.isNotEmpty).map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
   return '$service · ${m.group(2)!.replaceAll('_', ' ')}';
 }
+
+/// El juez encontró algo grave y nadie lo está corrigiendo: el trabajo espera a la persona, no está «terminado».
+bool needsReview(Session s) {
+  final last = s.thread.where((e) => e is VerdictEntry || e is UserEntry).lastOrNull;
+  return last is VerdictEntry && !last.error && !last.arregla && last.veredicto == 'mal';
+}
+
+/// Lo que la persona debe saber del juez antes de contestar una decisión; null si no hay reparos.
+String? reviewWarning(Session s) {
+  if (s.judging != null) return 'El juez aún está revisando este trabajo: conviene esperar a lo que diga.';
+  final last = s.thread.where((e) => e is VerdictEntry || e is UserEntry).lastOrNull;
+  if (last is UserEntry && last.auto) return 'Alfred está atendiendo algo grave que encontró el juez: míralo antes de decidir.';
+  return needsReview(s) ? 'El juez encontró algo grave en este trabajo: míralo antes de decidir.' : null;
+}
