@@ -82,6 +82,8 @@ export default function App() {
     // La carpeta se elige al empezar; una conversación ya empezada sigue en la suya.
     const f = await pickFolder();
     if (f) {
+      // Elegirla en el selector de Windows ya es el permiso para esa carpeta: no se pregunta otra vez. Si fallara, sale la tarjeta.
+      void grant(f);
       setFolder(f);
       setGeneral(false);
       startNew();
