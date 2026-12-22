@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mcpApprovalCall } from "./codex.ts";
+import { mcpApprovalCall, isFinalError } from "./codex.ts";
 import { decide } from "./policy.ts";
 
 describe("permiso de Codex para una herramienta de integración", () => {
@@ -24,5 +24,13 @@ describe("permiso de Codex para una herramienta de integración", () => {
     const draft = mcpApprovalCall(p({ codex_approval_kind: "mcp_tool_call", tool_name: "create_draft", tool_params: { to: "a@b.co" } }))!;
     expect(decide(read.tool, read.input, "C:/x", { integrations })).toEqual({ kind: "allow" });
     expect(decide(draft.tool, draft.input, "C:/x", { mode: "libre", integrations }).kind).toBe("ask");
+  });
+});
+
+describe("los avisos de error de Codex", () => {
+  it("no cortan el turno cuando Codex va a reintentar («Reconnecting… 2/5»)", () => {
+    expect(isFinalError({ willRetry: true })).toBe(false);
+    expect(isFinalError({ willRetry: false })).toBe(true);
+    expect(isFinalError({})).toBe(true);
   });
 });

@@ -218,7 +218,8 @@ export class CodexEngine {
         spokeAfterDeny = true;
         send({ type: "text", text: String(p.item.text) });
       } else if (method === "turn/completed") finished(p.turn?.error ? String(p.turn.error.message ?? JSON.stringify(p.turn.error)) : undefined);
-      else if (method === "error") finished(String(p?.error?.message ?? p?.message ?? "Error de Codex"));
+      // «Reconnecting… 2/5» y parecidos llegan con willRetry: Codex reintenta solo y el turno sigue; no es el final.
+      else if (method === "error" && isFinalError(p)) finished(String(p?.error?.message ?? p?.message ?? "Error de Codex"));
     };
 
     const onRequest = async (method: string, p: any): Promise<unknown> => {
@@ -302,4 +303,9 @@ export function mcpApprovalCall(p: any): { tool: string; input: Record<string, u
   const tool = meta.tool_name.startsWith("mcp__") ? meta.tool_name : `mcp__${p.serverName}__${meta.tool_name}`;
   const input = meta.tool_params && typeof meta.tool_params === "object" && !Array.isArray(meta.tool_params) ? (meta.tool_params as Record<string, unknown>) : {};
   return { tool, input };
+}
+
+/** Un aviso «error» de Codex acaba el turno solo si no va a reintentar (willRetry). */
+export function isFinalError(p: { willRetry?: boolean; will_retry?: boolean } | undefined): boolean {
+  return !(p?.willRetry ?? p?.will_retry);
 }
