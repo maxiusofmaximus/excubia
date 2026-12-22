@@ -514,7 +514,7 @@ async function runJudge(cid: string, folder: string, worker: string | undefined,
       // Sin cuota, sin sesión, saturado o sin instalar: se pasa al siguiente juez (y a este no se le vuelve a pedir un rato).
       const kind = (err as { kind?: string }).kind ?? classifyEngineError({ text: detail }).kind;
       const back = /try again (?:at|in) ([^.;\n]{1,30})/i.exec(detail)?.[1]?.trim();
-      const why = missing ? "no está instalado" : kind === "sin_cuota" ? `llegó a su límite de uso${back ? ` (vuelve a las ${back})` : ""}` : kind === "sin_sesion" ? "no tiene la sesión iniciada" : kind === "ocupado" ? "está saturado" : "falló";
+      const why = missing ? "no está instalado" : kind === "sin_cuota" ? `llegó a su límite de uso${back ? ` (vuelve a las ${back})` : ""}` : kind === "sin_sesion" ? "no tiene la sesión iniciada" : kind === "ocupado" ? "está saturado" : `falló («${detail.replace(/\s+/g, " ").slice(0, 120)}»)`;
       skipped.push(`${name} ${why}`);
       const until = kind === "sin_cuota" ? restUntil(back) : missing || kind === "sin_sesion" ? Date.now() + 10 * 60_000 : 0;
       if (until) judgeResting.set(juez, { until, why });
