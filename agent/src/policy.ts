@@ -127,6 +127,8 @@ const READ_ONLY = new Set(
     " ",
   ),
 );
+/** Órdenes que escriben, borran o mueven (o una redirección). */
+const WRITER = /(^|[\s{(])(set-content|add-content|out-file|clear-content|remove-item|move-item|copy-item|new-item|rename-item|rm|rmdir|del|mv|cp|mkdir|touch|tee|ni|sc)(?=\s|$)|>/i;
 /** Subcomandos de git que escriben; el resto de git cuenta como lectura. */
 const GIT_WRITES = /^(clone|init|worktree|add|commit|mv|rm|apply|am|merge|rebase|cherry-pick|revert|tag|checkout|switch|restore|reset|clean|stash|pull|fetch|config)$/i;
 
@@ -287,6 +289,21 @@ function defaultTempDirs(): string[] {
 
 const TEMP_VAR = /^(\$TEMP|\$TMP|\$TMPDIR|\$\{TEMP\}|%TEMP%|%TMP%|\$env:TEMP|\$env:TMP)(?=[\\/]|$)/i;
 
+/** Variables de Windows que llevan a una carpeta: sin expandirlas, «$env:USERPROFILE\\Desktop\\x» no parecía una ruta. */
+const DIR_VAR = /(\$env:|\$\{env:|\$\{?(?=(?:USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES|ALLUSERSPROFILE|PUBLIC|ONEDRIVE|WINDIR|SYSTEMROOT|HOMEPATH)\b)|%)(USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES|ALLUSERSPROFILE|PUBLIC|ONEDRIVE|WINDIR|SYSTEMROOT|HOMEPATH)(\}|%)?/gi;
+
+function dirVar(name: string): string {
+  const found = Object.entries(process.env).find(([k]) => k.toUpperCase() === name.toUpperCase())?.[1];
+  // Sin la variable (otro sistema), la carpeta personal: en la duda, fuera de la carpeta y con tarjeta.
+  return found ?? os.homedir();
+}
+
+/** Sustituye las variables de carpeta y las que el propio comando asignó antes (`$p = "C:\\…"; Set-Content $p`). */
+function expandVars(word: string, vars: Map<string, string>): string {
+  const own = word.replace(/\$\{?([A-Za-z_]\w*)\}?(?![\w:])/g, (m, n: string) => vars.get(n.toLowerCase()) ?? m);
+  return own.replace(DIR_VAR, (_m, _p, n: string) => dirVar(n)).replace(/^\(+(?=[A-Za-z]:|\$HOME)/i, "");
+}
+
 /** Parte un trozo de comando en palabras, respetando comillas (las rutas con espacios quedan enteras). */
 /**
  * Las órdenes de un comando: se separa por &&, ||, ;, saltos de línea, | y subórdenes `$(` y `\``, pero no dentro de
@@ -354,7 +371,9 @@ function pathOf(word: string, cwd: string): string | undefined {
   if (!w || w === "/dev/null" || w.startsWith("$(") || w.startsWith("http")) return undefined;
   // «//FI» es un modificador de Windows escrito en Git Bash (tasklist //FI …), no una ruta.
   if (/^\/\/[A-Za-z?]/.test(w)) return undefined;
+  w = w.replace(/^\(+(?=\$|%)/, "");
   if (TEMP_VAR.test(w)) return "temp:";
+  w = expandVars(w, new Map());
   if (w.startsWith("~")) w = path.join(os.homedir(), w.slice(1));
   else if (/^\$HOME\b|^%USERPROFILE%/i.test(w)) w = path.join(os.homedir(), w.replace(/^\$HOME|^%USERPROFILE%/i, ""));
   if (/^[A-Za-z]:[\\/]|^\/[a-zA-Z](\/|$)|^\.\.([\\/]|$)/.test(w) || w.startsWith(os.homedir()) || w === "/tmp" || w.startsWith("/tmp/"))
@@ -443,10 +462,17 @@ export function commandPaths(command: string, folder: string, tempDirs: string[]
   const all: string[] = [];
   const writesOutside: string[] = [];
   const inTemp = (p: string) => p === "temp:" || tempDirs.some((t) => isInside(t, p));
+  const vars = new Map<string, string>();
   // Las subórdenes `$(...)` y `` `...` `` se tratan como comandos aparte.
   for (const part of splitCommands(command)) {
-    const ws = words(part.trim());
+    // `$x = Remove-Item …` ejecuta la orden: se mira lo de la derecha.
+    const body = part.trim().replace(/^\$[\w:]+\s*=\s*(?=[A-Za-z&])/, "");
+    // Las variables del propio comando solo importan donde se escribe: abrir un programa ya instalado no cambia.
+    const own = WRITER.test(body) ? vars : new Map<string, string>();
+    const ws = words(body).map((w) => (TEMP_VAR.test(w) ? w : expandVars(w, own)));
     if (ws.length === 0) continue;
+    const set = /^\$?([A-Za-z_]\w*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))$/.exec(part.trim());
+    if (set) vars.set(set[1].toLowerCase(), expandVars(set[2] ?? set[3] ?? set[4], vars));
     const verb = path.basename(ws[0]).toLowerCase().replace(/\.exe$/, "");
     if (verb === "cd" || verb === "set-location" || verb === "pushd") {
       const p = ws[1] ? pathOf(ws[1], cwd) ?? path.resolve(cwd, ws[1]) : undefined;
