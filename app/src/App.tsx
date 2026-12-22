@@ -28,7 +28,7 @@ import { useConversations } from "@/lib/useConversations";
 import { Home } from "@/components/Home";
 import { MakeProject, ProjectBoard } from "@/components/ProjectBoard";
 import { DEMO_FOLDER } from "@/lib/demo";
-import { checkMissingText, retryText, reviewWarning } from "@/lib/session";
+import { checkMissingText, retryText, needsReview, reviewWarning } from "@/lib/session";
 import { useAttachments, withAttachments } from "@/lib/attachments";
 import { useDictation } from "@/lib/voice";
 import { AttachmentChips } from "@/components/Attachments";
@@ -184,7 +184,7 @@ export default function App() {
               <button onClick={() => setConverting(true)} disabled={busy} title="Darle objetivo y tablero a este trabajo"
                 className="shrink-0 border px-3 py-1 text-xs font-semibold hover:bg-muted disabled:opacity-50">Convertir en proyecto</button>
             ))}
-            {screen === "chat" && <StatusBadge status={session.status} judging={session.judging !== undefined} />}
+            {screen === "chat" && <StatusBadge status={session.status === "done" && needsReview(session) ? "blocked" : session.status} judging={session.judging !== undefined} />}
             {screen === "chat" && conversationId && !busy && !isGeneral && !project && (
               <button title="Pasar a «Sin carpeta»: para hablar; Alfred ya no cambiará archivos aquí" aria-label="Pasar a Sin carpeta"
                 onClick={async () => {

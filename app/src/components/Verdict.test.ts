@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fixRequest, splitOld, verdictSeal } from "./Verdict";
-import { initialSession, reduce, retryText, reviewWarning } from "@/lib/session";
+import { initialSession, reduce, needsReview, retryText, reviewWarning } from "@/lib/session";
 
 const v = (o: object) => ({ kind: "verdict" as const, juez: "ChatGPT", veredicto: "mal" as const, resumen: "Falta algo", ...o });
 
@@ -20,6 +20,7 @@ describe("la revisión del juez", () => {
     expect(reviewWarning({ judging: "ChatGPT", thread: [user] })).toContain("revisando");
     expect(reviewWarning({ thread: [user, v({})] })).toContain("grave");
     expect(reviewWarning({ thread: [user, v({}), user] })).toBeUndefined();
+    expect([needsReview({ thread: [user, v({})] }), needsReview({ thread: [user, v({ arregla: true })] }), needsReview({ thread: [user, v({}), user] })]).toEqual([true, false, false]);
     expect(reviewWarning({ thread: [user, v({ veredicto: "bien" })] })).toBeUndefined();
   });
   it("esperar un permiso no se confunde con estar trabajando", () => {

@@ -58,7 +58,7 @@ const problemEmit = new Map<string, Emit>();
 /** Lo que dijo el juez de un turno no dado por bueno, para dárselo a Alfred al empezar el siguiente de esa conversación. */
 const pendingVerdicts = new Map<string, string>();
 /** El encargo que se está juzgando en cada conversación (lo pedido y el commit de partida), para las rondas de corrección. */
-const judgedWork = new Map<string, { request: string; base?: string }>();
+const judgedWork = new Map<string, { request: string; base?: string; decisions: string[] }>();
 onProblem((c, que, porque) => {
   if (runs.has(c)) problemEmit.get(c)?.({ type: "problem", que, porque });
 });
@@ -272,10 +272,12 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     // Una ronda de corrección se vuelve a juzgar siempre, aunque Alfred no cambie nada (quizá explicó por qué no).
     // Al corregir lo que dijo el juez, se juzga el encargo entero (lo pedido y todo lo cambiado), no solo el retoque.
     const first = msg.round ? judgedWork.get(cid) : undefined;
-    const work = first ?? { request: msg.text, base: before?.split("\n")[0] };
+    const work = first ?? { request: msg.text, base: before?.split("\n")[0], decisions: [] };
+    // Lo que ya preguntó en una ronda anterior sigue en pantalla: no tiene que repetirlo.
+    work.decisions = [...new Set([...work.decisions, ...hold.decisions])];
     judgedWork.set(cid, work);
     const request = first ? `${first.request}\n\n(Ronda ${msg.round} de corrección. A Alfred se le pasó esto; comprueba si quedó resuelto o si Alfred explica con razón por qué no hacía falta:)\n${msg.text}` : work.request;
-    void runJudge(cid, msg.folder, msg.engine, { request, reply: lastText, check: lastCheck, rejected, base: work.base, actions: hold.actions, decisions: hold.decisions }, msg.round, emit);
+    void runJudge(cid, msg.folder, msg.engine, { request, reply: lastText, check: lastCheck, rejected, base: work.base, actions: hold.actions, decisions: work.decisions }, msg.round, emit);
   };
   // Las reglas «siempre»: las de la carpeta o, sin carpeta, las de las conversaciones sin carpeta.
   const allowedAlways = (rule: string) => (msg.general ? store.isAllowedGeneral(rule) : store.isAllowedAlways(root, rule));

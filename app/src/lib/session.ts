@@ -20,6 +20,12 @@ export interface VerdictInfo {
   arregla?: boolean; ronda?: number; relevo?: string; bloqueos?: string[];
 }
 
+/** El juez encontró algo grave y nadie lo está corrigiendo: el trabajo espera a la persona, no está «terminado». */
+export function needsReview(s: Pick<Session, "thread">): boolean {
+  const last = [...s.thread].reverse().find((e) => e.kind === "verdict" || e.kind === "user");
+  return last?.kind === "verdict" && !last.error && !last.arregla && last.veredicto === "mal";
+}
+
 /** Lo que la persona debe saber del juez antes de contestar una decisión de Alfred; nada si no hay reparos. */
 export function reviewWarning(s: Pick<Session, "judging" | "thread">): string | undefined {
   if (s.judging) return "El juez aún está revisando este trabajo: conviene esperar a lo que diga.";

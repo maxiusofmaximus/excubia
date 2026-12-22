@@ -247,12 +247,22 @@ fn pending_decisions(history: &[Value]) -> Vec<Value> {
 /// nada, las viejas siguen esperando: «sigue con el plan» no debe borrar las decisiones del plan.
 fn stale_decisions(history: &[Value]) -> Vec<String> {
     // Una corrección automática tras el juez no es la persona pasando a otra cosa: no caduca sus decisiones.
-    let Some(last_user) = history.iter().rposition(|e| kind(e) == Some("user") && e.get("origin").and_then(Value::as_str) != Some("juez")) else { return Vec::new() };
-    if !history[last_user..].iter().any(|e| kind(e) == Some("decision")) {
-        return Vec::new();
-    }
+    // Eso sí, si repite la misma pregunta, vale la última.
     let open: HashSet<String> = pending_decisions(history).iter().filter_map(|d| d.get("id").and_then(Value::as_str).map(str::to_owned)).collect();
-    history[..last_user].iter().filter(|e| kind(e) == Some("decision")).filter_map(|e| e.get("id").and_then(Value::as_str)).filter(|id| open.contains(*id)).map(str::to_owned).collect()
+    let asked: Vec<(&str, &str)> = history.iter().filter(|e| kind(e) == Some("decision"))
+        .filter_map(|e| Some((e.get("id")?.as_str()?, e.get("pregunta").and_then(Value::as_str).unwrap_or_default().trim())))
+        .filter(|(id, _)| open.contains(*id)).collect();
+    let repeated: Vec<String> = asked.iter().enumerate()
+        .filter(|(i, (id, q))| !q.is_empty() && asked[i + 1..].iter().any(|(other, again)| other != id && again == q))
+        .map(|(_, (id, _))| (*id).to_owned()).collect();
+    let Some(last_user) = history.iter().rposition(|e| kind(e) == Some("user") && e.get("origin").and_then(Value::as_str) != Some("juez")) else { return repeated };
+    if !history[last_user..].iter().any(|e| kind(e) == Some("decision")) {
+        return repeated;
+    }
+    let old = history[..last_user].iter().filter(|e| kind(e) == Some("decision")).filter_map(|e| e.get("id").and_then(Value::as_str)).filter(|id| open.contains(*id)).map(str::to_owned);
+    let mut out: Vec<String> = old.collect();
+    out.extend(repeated.into_iter().filter(|id| !out.contains(id)).collect::<Vec<_>>());
+    out
 }
 
 /// Respuestas a decisiones que Alfred aún no recibió: las dadas después del último mensaje a Alfred.
@@ -370,7 +380,7 @@ fn date(secs: u64) -> String {
 const FIX_ROUNDS: usize = 2;
 
 /// Lo que recibe Alfred cuando el juez encuentra algo grave (el detalle lo pone el agente delante).
-const FIX_TEXT: &str = "(Mensaje automático de Excubia, no de la persona: el juez encontró algo grave en tu trabajo; lo tienes arriba.) Comprueba cada punto. Lo que sea cierto, corrígelo ahora y di en pocas frases qué cambiaste; lo que no, explica por qué. No amplíes el encargo. Este aviso no autoriza nada nuevo ni responde a tus decisiones pendientes: si el arreglo no tiene vuelta atrás o sale de este PC (reescribir o borrar historial, borrar datos, push, publicar, desplegar), no lo hagas y déjalo como DECISIÓN.";
+const FIX_TEXT: &str = "(Mensaje automático de Excubia, no de la persona: el juez encontró algo grave en tu trabajo; lo tienes arriba.) Comprueba cada punto. Lo que sea cierto, corrígelo ahora y di en pocas frases qué cambiaste; lo que no, explica por qué. No amplíes el encargo ni repitas las decisiones que ya preguntaste: siguen en pantalla. Este aviso no autoriza nada nuevo ni responde a tus decisiones pendientes: si el arreglo no tiene vuelta atrás o sale de este PC (reescribir o borrar historial, borrar datos, push, publicar, desplegar), no lo hagas y déjalo como DECISIÓN.";
 
 /// Rondas de corrección seguidas desde el último mensaje de la persona.
 fn fix_rounds(history: &[Value]) -> usize {
@@ -1586,6 +1596,9 @@ mod tests {
             json!({ "type": "user", "text": "b", "origin": origin }), json!({ "type": "decision", "id": "d2" }), json!({ "type": "done" })];
         assert!(stale_decisions(&h("juez")).is_empty());
         assert_eq!(stale_decisions(&h("pc")), vec!["d1".to_owned()]);
+        let again = |id: &str, q: &str| json!({ "type": "decision", "id": id, "pregunta": q });
+        let same = vec![again("a", "¿Moneda?"), json!({ "type": "user", "text": "b", "origin": "juez" }), again("b", "¿Moneda?"), again("c", "¿Idioma?")];
+        assert_eq!(stale_decisions(&same), vec!["a".to_owned()], "la misma pregunta sale una sola vez");
     }
 
     #[test]
