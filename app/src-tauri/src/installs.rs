@@ -37,6 +37,15 @@ pub fn uninstall_args(gestor: &str, donde: &str, paquetes: &[String]) -> Option<
     if names.is_empty() || !names.iter().all(|n| valid_package(n)) {
         return None;
     }
+    // Un módulo de PowerShell: Uninstall-Module con nombres de módulo estrictos (letras, números, «.», «-», «_»), así
+    // el texto de la orden no puede llevar nada más.
+    if gestor == "PowerShell" {
+        if !names.iter().all(|n| n.chars().all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c))) {
+            return None;
+        }
+        let list = names.join(",");
+        return Some(("powershell".into(), vec!["-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), format!("Uninstall-Module -Name {list} -AllVersions -Force -ErrorAction Stop")]));
+    }
     let win = cfg!(windows);
     let exe = |n: &str| if win { format!("{n}.cmd") } else { n.to_owned() };
     let (program, mut args): (String, Vec<String>) = match (gestor, donde) {
@@ -130,5 +139,10 @@ mod tests {
         assert!(uninstall_args("pip", "sistema", &s(&["$(evil)"])).is_none());
         assert!(uninstall_args("npm", "fuera", &s(&["playwright"])).is_none());
         assert!(uninstall_args("winget", "sistema", &s(&["A.B", "C.D"])).is_none());
+        let (p, a) = uninstall_args("PowerShell", "sistema", &s(&["PSWriteColor"])).unwrap();
+        assert_eq!(p, "powershell");
+        assert_eq!(a.last().unwrap(), "Uninstall-Module -Name PSWriteColor -AllVersions -Force -ErrorAction Stop");
+        assert!(uninstall_args("PowerShell", "sistema", &s(&["x/y"])).is_none());
+        assert!(uninstall_args("PowerShell", "sistema", &s(&["a;b"])).is_none());
     }
 }
