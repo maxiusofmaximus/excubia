@@ -28,3 +28,11 @@ describe("Excel nuevo desde cero", () => {
     await expect(callDocumentTool("excel_nuevo", args)).rejects.toThrow(/Ya existe/);
   });
 });
+
+describe("la tarjeta de excel_nuevo", () => {
+  it("muestra las filas como tabla, no en JSON", async () => {
+    const { summarize } = await import("./protocol.ts");
+    const s = summarize({ destino: "gastos.xlsx", hojas: [{ nombre: "Gastos", filas: [["Fecha", "Valor"], ["2026-12-01", 85000]] }] }, 2000);
+    expect(s).toBe("Hojas: \n  Gastos: 2 filas\n    Fecha | Valor\n    2026-12-01 | 85000\nArchivo nuevo: gastos.xlsx");
+  });
+});

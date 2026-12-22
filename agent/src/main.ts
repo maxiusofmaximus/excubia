@@ -340,13 +340,21 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   if (msg.engine && msg.engine !== "claude" && (ACP_SPECS[msg.engine] || msg.engine === "chatgpt")) {
     const engine = msg.engine === "chatgpt" ? (codex ??= new CodexEngine()) : acpEngine(msg.engine);
     const engineName = ENGINE_NAME[msg.engine];
+    // Opencode pide permiso una vez por cada herramienta que llama un mismo bloque de código, siempre con ese código:
+    // lo decidido para un bloque vale para todo el turno (si no, la tarjeta salía repetida y un «No» tumbaba el resto).
+    const decidedCode = new Map<string, "allow" | "deny">();
     const acpGate: Gate = async ({ tool, input }) => {
       // Opencode llama a las integraciones desde código («execute»): cada herramienta que usa pasa por la política,
       // así las de lectura van sin tarjeta y las que cambian algo piden permiso. Otro código, como cualquier paso.
       const calls = tool === "execute" && typeof input.code === "string" ? executeCalls(input.code) : undefined;
       if (calls?.length && calls.every((c) => integrationTool(c, msg.integrations))) {
-        for (const c of calls) if ((await canUseTool(c, { code: input.code })).behavior !== "allow") return "deny";
-        return "allow";
+        const code = input.code as string;
+        const before = decidedCode.get(code);
+        if (before) return before;
+        let verdict: "allow" | "deny" = "allow";
+        for (const c of calls) if ((await canUseTool(c, { code })).behavior !== "allow") { verdict = "deny"; break; }
+        decidedCode.set(code, verdict);
+        return verdict;
       }
       const named = integrationToolName(tool, (msg.integrations ?? []).map((i) => i.id));
       return (await canUseTool(named, input)).behavior === "allow" ? "allow" : "deny";

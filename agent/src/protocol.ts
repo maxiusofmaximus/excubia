@@ -157,7 +157,9 @@ export function summarize(input: Record<string, unknown>, max = 200): string {
   if (v) return v.slice(0, max);
   // Una herramienta de una cuenta (enviar un correo, crear un evento): qué va a hacer, campo a campo, para que la
   // tarjeta diga a quién va y qué dice.
-  const item = (x: any) => (x && typeof x === "object" ? ("buscar" in x ? `\n  «${x.buscar}» → «${x.poner ?? ""}»` : "celda" in x ? `\n  ${x.hoja ? `${x.hoja}!` : ""}${x.celda} = «${x.valor}»` : JSON.stringify(x)) : String(x));
+  // Una hoja de excel_nuevo: su nombre y sus filas como tabla («Fecha | Concepto | Valor»).
+  const sheet = (x: { nombre?: unknown; filas: unknown[] }) => `\n  ${x.nombre ? `${String(x.nombre)}: ` : ""}${x.filas.length} filas${x.filas.map((r) => `\n    ${Array.isArray(r) ? r.map((c) => String(c ?? "")).join(" | ") : String(r)}`).join("")}`;
+  const item = (x: any) => (x && typeof x === "object" ? ("buscar" in x ? `\n  «${x.buscar}» → «${x.poner ?? ""}»` : "celda" in x ? `\n  ${x.hoja ? `${x.hoja}!` : ""}${x.celda} = «${x.valor}»` : Array.isArray(x.filas) ? sheet(x) : JSON.stringify(x)) : String(x));
   const fmt = (x: unknown) => (Array.isArray(x) ? x.map(item).join(x.some((y) => y && typeof y === "object") ? "" : ", ") : x && typeof x === "object" ? JSON.stringify(x) : String(x));
   const known = Object.keys(FIELD_LABEL).filter((k) => k in input);
   const rest = Object.keys(input).filter((k) => !(k in FIELD_LABEL));
