@@ -247,6 +247,13 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   // La comprobación final (pruebas del proyecto) solo tiene sentido si el turno cambió algo.
   const before = workSnapshot(msg.folder);
   let mayHaveWritten = false;
+  // Lo que la persona rechazó en una tarjeta: el juez debe saberlo para no contarlo como fallo de Alfred.
+  const rejected: string[] = [];
+  const reject = (tool: string, input: Record<string, unknown>): PermissionResult => {
+    const what = `${tool}: ${summarize(input, 400)}`;
+    if (!ctl.signal.aborted && !rejected.includes(what)) rejected.push(what);
+    return { behavior: "deny", message: "La persona lo rechazó. No lo intentes por otro camino; dilo en tu respuesta." };
+  };
   const changed = () => !msg.general && (before !== undefined ? workSnapshot(msg.folder) !== before : mayHaveWritten);
   // El juez revisa después del turno, sin hacer esperar a la persona, si el turno cambió algo.
   let lastCheck: { command: string; ok: boolean; output: string; missing?: string } | undefined;
@@ -254,7 +261,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   const maybeJudge = () => {
     if (judged || hold.error || ctl.signal.aborted || msg.judge === "no" || msg.general || lastText === undefined || !changed()) return;
     judged = true;
-    void runJudge(cid, msg.folder, msg.engine, msg.text, lastText, lastCheck, emit);
+    void runJudge(cid, msg.folder, msg.engine, msg.text, lastText, lastCheck, rejected, emit);
   };
   // Las reglas «siempre»: las de la carpeta o, sin carpeta, las de las conversaciones sin carpeta.
   const allowedAlways = (rule: string) => (msg.general ? store.isAllowedGeneral(rule) : store.isAllowedAlways(root, rule));
@@ -286,7 +293,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         if (rule && allowedAlways(rule)) return { behavior: "allow", updatedInput: input };
         const why = d.kind === "ask" ? d.reason : "Conversación sin carpeta: este comando no está en la lista de los que solo leen. Si lo permites, Alfred lo ejecuta tal cual.";
         const [allow, always] = await ask(emit, toolName, summarize(input, 20_000), await withRecipients(why), rule !== undefined, lastText);
-        if (!allow) return { behavior: "deny", message: "La persona lo rechazó." };
+        if (!allow) return reject(toolName, input);
         if (always && rule) rememberAlways(rule);
         return { behavior: "allow", updatedInput: input };
       }
@@ -296,18 +303,22 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
       const hint = shell ? " Los comandos que solo leen sí se permiten (git status, git log, dir, Get-ChildItem, type…): úsalos de uno en uno, sin bucles ni escribir en archivos." : "";
       return { behavior: "deny", message: msg.general ? `${reason}${hint} No lo intentes por otro camino; dilo en tu respuesta.` : `${reason}${hint} No lo intentes por otro camino: deja el paso en el plan (TAREA) y sigue planificando.` };
     }
-    if (!["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "TodoWrite"].includes(toolName) && !reads) mayHaveWritten = true;
+    // Solo cuenta lo que se permitió: un turno en el que todo se rechazó no cambió nada y no hay qué juzgar.
+    const allowed = (): PermissionResult => {
+      if (!["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "TodoWrite"].includes(toolName) && !reads) mayHaveWritten = true;
+      return { behavior: "allow", updatedInput: input };
+    };
     const d = decide(toolName, input, msg.folder, { mode: msg.mode, never: store.never(root), integrations: msg.integrations });
     if (d.kind === "deny") {
       emit({ type: "denied", tool: toolName, summary: summarize(input), reason: d.reason });
       return { behavior: "deny", message: `${d.reason} No lo intentes por otro camino; dilo en tu respuesta.` };
     }
-    if (d.kind === "allow" || (d.rule && allowedAlways(d.rule))) return { behavior: "allow", updatedInput: input };
+    if (d.kind === "allow" || (d.rule && allowedAlways(d.rule))) return allowed();
     // Para pedir permiso, el comando entero: la persona tiene que poder ver qué va a ejecutar.
     const [allow, always] = await ask(emit, toolName, summarize(input, 20_000), await withRecipients(d.reason), d.rule !== undefined, lastText);
-    if (!allow) return { behavior: "deny", message: "La persona lo rechazó." };
+    if (!allow) return reject(toolName, input);
     if (always && d.rule) rememberAlways(d.rule);
-    return { behavior: "allow", updatedInput: input };
+    return allowed();
   };
   // Lo que se instala en el PC con permiso queda apuntado (qué, dónde, cómo quitarlo).
   const canUseTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
@@ -480,8 +491,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
 }
 
 /** El juez: otro motor revisa el turno en solo lectura y deja su veredicto en la conversación. */
-async function runJudge(cid: string, folder: string, worker: string | undefined, request: string, reply: string, check: { command: string; ok: boolean; output: string } | undefined, emit: Emit): Promise<void> {
-  const prompt = judgePrompt({ request, reply, check });
+async function runJudge(cid: string, folder: string, worker: string | undefined, request: string, reply: string, check: { command: string; ok: boolean; output: string } | undefined, rejected: string[], emit: Emit): Promise<void> {
+  const prompt = judgePrompt({ request, reply, check, rejected });
   // Los que no pudieron, para decir quién revisó al final y por qué no fue el primero.
   const skipped: string[] = [];
   let lastDetail = "";
@@ -503,7 +514,7 @@ async function runJudge(cid: string, folder: string, worker: string | undefined,
       if (skipped.length) v.resumen = `_(Revisa ${name} porque ${skipped.join("; ")}.)_\n\n${v.resumen}`;
       if (blocked.length) v.resumen += `\n\n_(Al juez se le negó, por ser solo lectura: ${blocked.slice(0, 3).join("; ")})_`;
       emit({ type: "verdict", juez: name, ...v });
-      const note = verdictNote(name, v);
+      const note = verdictNote(name, v, rejected);
       if (note) pendingVerdicts.set(cid, note);
       else pendingVerdicts.delete(cid);
       return;

@@ -36,6 +36,21 @@ describe("el juez", () => {
   });
 });
 
+describe("permisos rechazados", () => {
+  const base = { request: "Crea a.txt en el Escritorio", reply: "No lo he creado: lo rechazaste." };
+  it("el juez sabe qué rechazó la persona y no lo cuenta como fallo", () => {
+    const p = judgePrompt({ ...base, rejected: ["PowerShell: Set-Content a.txt"] });
+    expect(p).toContain("- PowerShell: Set-Content a.txt");
+    expect(p).toMatch(/no es un fallo de Alfred/);
+    expect(judgePrompt(base)).not.toMatch(/rechaz\S+ estos permisos/);
+  });
+  it("la nota a Alfred le recuerda no volver a intentarlo", () => {
+    const v = { veredicto: "revisar" as const, resumen: "Falta el archivo." };
+    expect(verdictNote("ChatGPT", v, ["x"])).toContain("sigue rechazado");
+    expect(verdictNote("ChatGPT", v)).not.toContain("sigue rechazado");
+  });
+});
+
 describe("el juez, lo que no es juicio", () => {
   it("lo que dice antes del veredicto no entra en el resumen", () => {
     expect(parseVerdict("Voy a revisar los cambios.\n\nVEREDICTO: bien\nHace lo pedido.").resumen).toBe("Hace lo pedido.");
