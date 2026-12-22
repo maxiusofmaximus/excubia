@@ -142,7 +142,7 @@ const NULL_DEVICE = /^(\/dev\/null|\$null|nul)$/i;
 /** En modo plan los comandos solo pueden mirar: sin los intérpretes ni lo que arranca programas. */
 const PLAN_COMMANDS = new Set([
   // Filtros de PowerShell que solo dan forma a lo leído.
-  ..."select-object where-object foreach-object sort-object format-table format-list out-string write-output get-location join-path split-path get-date".split(" "),
+  ..."select-object where-object foreach-object sort-object format-table format-list format-hex out-string write-output get-location join-path split-path get-date".split(" "),
   ...[...READ_ONLY].filter((v) => !["node", "python", "python3", "docker", "supabase", "start-process", "start", "invoke-item"].includes(v)),
 ]);
 const PLAN_TOOLS = new Set(["Read", "Glob", "Grep", "LS", "TodoWrite", "ToolSearch", "Skill", "Task", "Agent", "WebFetch", "WebSearch", "mcp__excubia__problema_avisar"]);
@@ -164,10 +164,31 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
     if (ws.length === 0) continue;
     const verb = path.basename(ws[0]).toLowerCase().replace(/\.exe$/, "");
     if (verb === "cd" || verb === "set-location" || verb === "pushd") continue;
-    if (packageQuery(ws)) continue;
+    if (packageQuery(ws) || dotnetRead(part)) continue;
     if (!PLAN_COMMANDS.has(verb) || (verb === "git" && GIT_WRITES.test(ws[1] ?? ""))) return false;
   }
   return true;
+}
+
+/**
+ * Lecturas con .NET desde PowerShell, como `$b = [System.IO.File]::ReadAllBytes('x')` o
+ * `[System.Text.Encoding]::UTF8.GetString($b)`: solo miran. Nada de subexpresiones ni llamadas dentro de los argumentos.
+ */
+export function dotnetRead(part: string): boolean {
+  const call = part.trim().replace(/^\$\w+\s*=\s*/, "");
+  if (/^\$\w+$/.test(call)) return true; // mostrar una variable
+  if (/\$\(|@\(|`|;|&|\|/.test(call)) return false;
+  const m = /^\[(?:System\.)?([\w.]+)\]::([\w.]+)\s*\(([^()]*)\)$/i.exec(call);
+  if (!m) return false;
+  const t = m[1].toLowerCase();
+  const member = m[2].toLowerCase();
+  if (t === "io.file") return /^(readallbytes|readalltext|readalllines|exists|getattributes|getlastwritetime|getcreationtime)$/.test(member);
+  if (t === "io.directory") return /^(exists|getfiles|getdirectories|enumeratefiles|enumeratedirectories|getlastwritetime)$/.test(member);
+  if (t === "io.path") return /^(combine|getfilename|getextension|getdirectoryname|getfullpath|getfilenamewithoutextension)$/.test(member);
+  if (t === "bitconverter") return member === "tostring";
+  if (t === "text.encoding") return /^(utf8|ascii|unicode|default|utf32|latin1)\.(getstring|getbytes|getcharcount)$/.test(member);
+  if (t === "convert") return /^(tobase64string|tohexstring)$/.test(member);
+  return false;
 }
 
 /**

@@ -339,3 +339,19 @@ describe("descargar un programa: solo si lo descarga la misma orden y de interne
     expect(downloadsProgram("curl -L -o tool.zip https://github.com/x/y/releases/download/v1/tool.zip")).toBe(true);
   });
 });
+
+describe("el juez y las lecturas con .NET", () => {
+  it("deja leer bytes y texto de un archivo", () => {
+    const cmd = "$bytes = [System.IO.File]::ReadAllBytes('C:\\Users\\yo\\prueba\\notas.md'); [System.BitConverter]::ToString($bytes); [System.Text.Encoding]::UTF8.GetString($bytes) | Format-Hex";
+    expect(planAllows("PowerShell", { command: cmd })).toBe(true);
+    expect(planAllows("Bash", { command: "$b = [IO.File]::ReadAllText(\"a.txt\"); $b" })).toBe(true);
+  });
+
+  it("no deja escribir ni colar órdenes por los argumentos", () => {
+    expect(planAllows("PowerShell", { command: "[System.IO.File]::WriteAllText('a.txt', 'x')" })).toBe(false);
+    expect(planAllows("PowerShell", { command: "[System.IO.File]::Delete('a.txt')" })).toBe(false);
+    expect(planAllows("PowerShell", { command: "[System.IO.File]::ReadAllText($(Remove-Item a.txt))" })).toBe(false);
+    expect(planAllows("PowerShell", { command: "$b = Remove-Item a.txt" })).toBe(false);
+    expect(planAllows("PowerShell", { command: "[System.Diagnostics.Process]::Start('calc')" })).toBe(false);
+  });
+});

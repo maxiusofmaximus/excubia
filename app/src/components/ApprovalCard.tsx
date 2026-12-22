@@ -14,10 +14,10 @@ export function ApprovalBubble({ approvals, onAnswer }: { approvals: Approval[];
   const [head, ...notes] = a.reason.split("\n");
   return (
     <motion.div key={a.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} role="alertdialog" aria-label="Alfred pide permiso"
-      className="absolute inset-x-0 bottom-full mb-2 border-2 border-foreground bg-card px-3 py-2 shadow-[var(--comic-shadow)]">
+      className="mb-2 border-2 border-foreground bg-card px-3 py-2 shadow-[var(--comic-shadow)]">
       <div className="flex items-center gap-2 text-sm">
         <ShieldAlert className="size-4 shrink-0 text-state-blocked" />
-        <button onClick={() => setOpen((o) => !o)} title="Ver el detalle" className="min-w-0 flex-1 truncate text-left">
+        <button onClick={() => setOpen((o) => !o)} title="Ver el detalle" className="line-clamp-3 min-w-0 flex-1 text-left [overflow-wrap:anywhere]">
           {a.tool === "Carpeta" ? (
             // Lo que importa es qué carpeta; la explicación larga va en el detalle.
             <span className="font-semibold">Alfred pide trabajar en «{a.summary.split(/[\\/]/).filter(Boolean).pop()}»</span>
