@@ -10,6 +10,24 @@ const withoutStall = (ps: Problem[]) => (ps.some((p) => p.stall) ? ps.filter((p)
 /** Algo que Alfred necesita que la persona decida; se guarda en el proyecto hasta que responde. */
 export interface Decision { id: string; pregunta: string; opciones: string[]; recomendada?: string; porque?: string }
 
+export type Veredicto = "bien" | "revisar" | "mal";
+export type Area = "correccion" | "seguridad" | "privacidad";
+export interface Hallazgo { nivel: "grave" | "leve"; area: Area; archivo?: string; que: string; arreglo?: string }
+/** Lo que dijo el juez. `arregla`: Alfred ya lo está corrigiendo solo; `ronda`: tras qué ronda de corrección llegó. */
+export interface VerdictInfo {
+  juez: string; veredicto: Veredicto; resumen: string; error?: boolean;
+  areas?: Partial<Record<Area, Veredicto>>; hallazgos?: Hallazgo[]; sinComprobar?: string;
+  arregla?: boolean; ronda?: number; relevo?: string; bloqueos?: string[];
+}
+
+/** Lo que la persona debe saber del juez antes de contestar una decisión de Alfred; nada si no hay reparos. */
+export function reviewWarning(s: Pick<Session, "judging" | "thread">): string | undefined {
+  if (s.judging) return "El juez aún está revisando este trabajo: conviene esperar a lo que diga.";
+  const last = [...s.thread].reverse().find((e) => e.kind === "verdict" || e.kind === "user");
+  if (last?.kind === "user") return last.auto ? "Alfred está atendiendo algo grave que encontró el juez: míralo antes de decidir." : undefined;
+  return last?.kind === "verdict" && !last.error && last.veredicto === "mal" ? "El juez encontró algo grave en este trabajo: míralo antes de decidir." : undefined;
+}
+
 export type AgentEvent =
   | { type: "ready" }
   | { type: "reset" }
@@ -38,16 +56,17 @@ export type AgentEvent =
   | { type: "engine_error"; error: EngineError }
   | { type: "check"; command: string; ok: boolean; output: string; missing?: string }
   | { type: "verdict_pending"; juez: string }
-  | { type: "verdict"; juez: string; veredicto: "bien" | "revisar" | "mal"; resumen: string; error?: boolean }
+  | ({ type: "verdict" } & VerdictInfo)
   | { type: "grants"; grants: Grant[]; general?: string[] }
   | { type: "denied"; tool: string; summary: string; reason: string }
   | ({ type: "models" } & EngineModels);
 
 export type ThreadEntry =
-  | { kind: "user"; text: string }
+  /** `auto`: no lo escribió la persona; es Excubia devolviendo a Alfred lo que encontró el juez. */
+  | { kind: "user"; text: string; auto?: boolean }
   | { kind: "agent"; text: string }
   | { kind: "tool"; name: string; summary: string }
-  | { kind: "verdict"; juez: string; veredicto: "bien" | "revisar" | "mal"; resumen: string; error?: boolean };
+  | ({ kind: "verdict" } & VerdictInfo);
 
 export type Status = "idle" | "working" | "blocked" | "done" | "failed";
 
@@ -119,7 +138,7 @@ function reduceEvent(s0: Session, e: AgentEvent): Session {
       return { ...s, decisions: s.decisions.filter((d) => d.id !== e.id), ready: e.descartada ? s.ready : s.ready + 1 };
     case "user":
       // Un mensaje nuevo responde a lo que faltaba: los avisos anteriores ya no bloquean.
-      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], ready: e.answersCarried === undefined ? 0 : Math.max(0, s.ready - e.answersCarried), queued: e.carried === undefined ? [] : s.queued.slice(e.carried), copyBrought: false, started: false, thread: [...s.thread, { kind: "user", text: e.text }] };
+      return { ...s, folder: e.folder ?? s.folder, status: "working", engineError: undefined, check: undefined, problems: [], ready: e.answersCarried === undefined ? 0 : Math.max(0, s.ready - e.answersCarried), queued: e.carried === undefined ? [] : s.queued.slice(e.carried), copyBrought: false, started: false, thread: [...s.thread, { kind: "user", text: e.text, ...(e.origin === "juez" ? { auto: true } : {}) }] };
     case "queued":
       return { ...s, queued: [...s.queued, e.text] };
     case "worktree":
@@ -206,11 +225,12 @@ export function retryText(thread: ThreadEntry[]): string | undefined {
   const pending: string[] = [];
   for (let i = thread.length - 1; i >= 0; i--) {
     const e = thread[i];
+    if (e.kind === "user" && e.auto) continue;
     if (e.kind === "user") pending.unshift(e.text);
     else if (e.kind === "agent" || e.kind === "verdict") break;
   }
   if (pending.length) return pending.join("\n\n");
-  return [...thread].reverse().find((e) => e.kind === "user")?.text;
+  return [...thread].reverse().find((e): e is Extract<ThreadEntry, { kind: "user" }> => e.kind === "user" && !e.auto)?.text;
 }
 
 /** El aviso cuando el programa de las pruebas no está instalado: no es un fallo del trabajo. */

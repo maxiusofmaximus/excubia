@@ -15,7 +15,9 @@ const COLOR: Record<Status, string> = {
   failed: "var(--destructive)",
 };
 
-export function StatusBadge({ status }: { status: Status }) {
+export function StatusBadge({ status, judging }: { status: Status; judging?: boolean }) {
+  // Hasta que el juez no opina, el trabajo no está «terminado».
+  if (judging && status === "done") return <span className="shrink-0 px-2 py-1 text-xs font-medium" style={{ color: COLOR.working }}><span className="agent-shimmer">En revisión…</span></span>;
   const loud = status === "blocked" || status === "done" || status === "failed";
   return (
     <span

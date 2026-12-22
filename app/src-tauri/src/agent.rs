@@ -370,12 +370,12 @@ pub fn agent_notify(state: State<'_, AgentState>, on: Option<bool>) -> bool {
     std::fs::read_to_string(path).map_or(true, |v| v.trim() != "no")
 }
 
-/// El juez: `auto` (otro motor revisa cada turno que cambia algo) o `no`. Se guarda.
+/// El juez: `auto` (otro motor revisa cada trabajo y lo grave vuelve a Alfred), `avisar` (solo revisa) o `no`. Se guarda.
 #[tauri::command]
 pub fn agent_judge(state: State<'_, AgentState>, judge: Option<String>) -> Result<String, String> {
     let hub = hub(&state)?;
     if let Some(j) = judge {
-        let j = if j == "no" { "no" } else { "auto" };
+        let j = match j.as_str() { "no" => "no", "avisar" => "avisar", _ => "auto" };
         hub.set_judge(Some(j));
         if let Some(path) = state.judge_file.get() {
             let _ = std::fs::write(path, j);

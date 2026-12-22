@@ -68,6 +68,8 @@ impl Notifier {
                 };
                 Some(Notice { head: "Alfred terminó", body })
             }
+            // Alfred ya lo está corrigiendo: no hace falta la persona.
+            "verdict" if e.get("arregla") == Some(&Value::Bool(true)) => None,
             "verdict" if text("veredicto") != "bien" && e.get("error") != Some(&Value::Bool(true)) => notice("El juez pide revisar", text("resumen")),
             _ => None,
         }
@@ -128,6 +130,7 @@ mod tests {
         assert_eq!(ev(&mut n, json!({ "type": "done" })).unwrap().body, "Listo.");
         assert_eq!(ev(&mut n, json!({ "type": "verdict", "veredicto": "bien", "resumen": "ok" })), None);
         assert_eq!(ev(&mut n, json!({ "type": "verdict", "veredicto": "mal", "resumen": "x", "error": true })), None, "el juez que falló no es un veredicto");
+        assert_eq!(ev(&mut n, json!({ "type": "verdict", "veredicto": "mal", "resumen": "x", "arregla": true })), None, "Alfred ya lo corrige");
         assert_eq!(ev(&mut n, json!({ "type": "verdict", "veredicto": "revisar", "resumen": "Falta probar el carrito" })).unwrap().body, "Falta probar el carrito");
         assert_eq!(n.notice(&json!({ "type": "done" })), None, "sin conversación no hay aviso");
     }

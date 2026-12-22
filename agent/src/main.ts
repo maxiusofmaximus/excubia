@@ -19,7 +19,7 @@ import { simulate } from "./simulated.ts";
 import { AcpEngine, opencodeSpec, antigravitySpec, type AcpSpec, type Gate } from "./acp.ts";
 import { CodexEngine } from "./codex.ts";
 import { extractDecisions } from "./decisions.ts";
-import { judgeEngines, judgePrompt, parseVerdict, restUntil, verdictNote } from "./judge.ts";
+import { judgeEngines, judgePrompt, parseVerdict, restUntil, verdictNote, type JudgeInput } from "./judge.ts";
 
 /** Manda texto de Alfred; las líneas DECISIÓN salen como decisiones pendientes del proyecto. */
 type Emit = (o: Outbound) => void;
@@ -57,6 +57,8 @@ const runs = new Map<string, AbortController>();
 const problemEmit = new Map<string, Emit>();
 /** Lo que dijo el juez de un turno no dado por bueno, para dárselo a Alfred al empezar el siguiente de esa conversación. */
 const pendingVerdicts = new Map<string, string>();
+/** El encargo que se está juzgando en cada conversación (lo pedido y el commit de partida), para las rondas de corrección. */
+const judgedWork = new Map<string, { request: string; base?: string }>();
 onProblem((c, que, porque) => {
   if (runs.has(c)) problemEmit.get(c)?.({ type: "problem", que, porque });
 });
@@ -121,7 +123,7 @@ const makeTools = (emit: Emit) => createSdkMcpServer({
 
 type PromptMsg = Extract<Inbound, { type: "prompt" }>;
 /** Lo que un intento deja apartado cuando el corte se arregla esperando (sin cuota, saturado). */
-interface Hold { attempt: number; error?: EngineError; sessionId?: string }
+interface Hold { attempt: number; actions: string[]; error?: EngineError; sessionId?: string }
 
 const RETRY_NOTE = "(Reintento automático: el proveedor cortó este turno por límite de uso o saturación y ya volvió. Si ya habías empezado, continúa donde lo dejaste sin repetir lo hecho.)";
 
@@ -137,8 +139,9 @@ async function runPrompt(msg: PromptMsg): Promise<void> {
     msg = { ...msg, text: `${verdict}\n\n${msg.text}` };
   }
   const original = msg.text;
+  const actions: string[] = []; // lo que hizo Alfred en el turno, también antes de un reintento
   for (let attempt = 0; ; attempt++) {
-    const hold: Hold = { attempt };
+    const hold: Hold = { attempt, actions };
     await runPromptOnce({ ...msg, text: attempt ? `${RETRY_NOTE}\n\n${original}` : original }, hold);
     const wait = hold.error && retryDelay(hold.error, attempt);
     if (!hold.error || !wait) return;
@@ -187,6 +190,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     lastAt = Date.now();
     lastType = o.type;
     if (o.type === "session") hold.sessionId = o.sessionId;
+    if (o.type === "tool" && !["Read", "Glob", "Grep", "LS", "TodoWrite", "ToolSearch"].includes(o.name)) hold.actions.push(`${o.name}: ${o.summary.slice(0, 240)}`);
     // Corte pasajero: no se muestra como fallo ni cierra el turno; runPrompt espera y vuelve a intentarlo.
     if (o.type === "engine_error" && !ctl.signal.aborted && retryDelay(o.error, hold.attempt)) {
       hold.error ??= o.error;
@@ -249,6 +253,9 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   let mayHaveWritten = false;
   // Lo que la persona rechazó en una tarjeta: el juez debe saberlo para no contarlo como fallo de Alfred.
   const rejected: string[] = [];
+  // La persona aprobó algo en una tarjeta (un push, un despliegue): es de lo que más conviene revisar, aunque no
+  // cambie archivos de la carpeta.
+  let approved = false;
   const reject = (tool: string, input: Record<string, unknown>): PermissionResult => {
     const what = `${tool}: ${summarize(input, 400)}`;
     if (!ctl.signal.aborted && !rejected.includes(what)) rejected.push(what);
@@ -259,9 +266,15 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   let lastCheck: { command: string; ok: boolean; output: string; missing?: string } | undefined;
   let judged = false;
   const maybeJudge = () => {
-    if (judged || hold.error || ctl.signal.aborted || msg.judge === "no" || msg.general || lastText === undefined || !changed()) return;
+    if (judged || hold.error || ctl.signal.aborted || msg.judge === "no" || msg.general || lastText === undefined || !(changed() || approved || msg.round)) return;
     judged = true;
-    void runJudge(cid, msg.folder, msg.engine, msg.text, lastText, lastCheck, rejected, emit);
+    // Una ronda de corrección se vuelve a juzgar siempre, aunque Alfred no cambie nada (quizá explicó por qué no).
+    // Al corregir lo que dijo el juez, se juzga el encargo entero (lo pedido y todo lo cambiado), no solo el retoque.
+    const first = msg.round ? judgedWork.get(cid) : undefined;
+    const work = first ?? { request: msg.text, base: before?.split("\n")[0] };
+    judgedWork.set(cid, work);
+    const request = first ? `${first.request}\n\n(Ronda ${msg.round} de corrección. A Alfred se le pasó esto; comprueba si quedó resuelto o si Alfred explica con razón por qué no hacía falta:)\n${msg.text}` : work.request;
+    void runJudge(cid, msg.folder, msg.engine, { request, reply: lastText, check: lastCheck, rejected, base: work.base, actions: hold.actions }, msg.round, emit);
   };
   // Las reglas «siempre»: las de la carpeta o, sin carpeta, las de las conversaciones sin carpeta.
   const allowedAlways = (rule: string) => (msg.general ? store.isAllowedGeneral(rule) : store.isAllowedAlways(root, rule));
@@ -317,6 +330,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     // Para pedir permiso, el comando entero: la persona tiene que poder ver qué va a ejecutar.
     const [allow, always] = await ask(emit, toolName, summarize(input, 20_000), await withRecipients(d.reason), d.rule !== undefined, lastText);
     if (!allow) return reject(toolName, input);
+    approved = true;
     if (always && d.rule) rememberAlways(d.rule);
     return allowed();
   };
@@ -491,8 +505,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
 }
 
 /** El juez: otro motor revisa el turno en solo lectura y deja su veredicto en la conversación. */
-async function runJudge(cid: string, folder: string, worker: string | undefined, request: string, reply: string, check: { command: string; ok: boolean; output: string } | undefined, rejected: string[], emit: Emit): Promise<void> {
-  const prompt = judgePrompt({ request, reply, check, rejected });
+async function runJudge(cid: string, folder: string, worker: string | undefined, input: JudgeInput, ronda: number | undefined, emit: Emit): Promise<void> {
+  const prompt = judgePrompt(input);
   // Los que no pudieron, para decir quién revisó al final y por qué no fue el primero.
   const skipped: string[] = [];
   let lastDetail = "";
@@ -511,12 +525,12 @@ async function runJudge(cid: string, folder: string, worker: string | undefined,
     try {
       const text = await judgeWith(juez, cid, folder, prompt, allowRead);
       const v = parseVerdict(text);
-      if (skipped.length) v.resumen = `_(Revisa ${name} porque ${skipped.join("; ")}.)_\n\n${v.resumen}`;
-      if (blocked.length) v.resumen += `\n\n_(Al juez se le negó, por ser solo lectura: ${blocked.slice(0, 3).join("; ")})_`;
-      emit({ type: "verdict", juez: name, ...v });
-      const note = verdictNote(name, v, rejected);
+      // La nota, antes que el veredicto: con él, Excubia puede empezar ya la ronda de corrección.
+      const note = verdictNote(name, v, input.rejected);
       if (note) pendingVerdicts.set(cid, note);
       else pendingVerdicts.delete(cid);
+      // Lo técnico va aparte, no dentro del resumen: en pantalla se despliega solo si interesa.
+      emit({ type: "verdict", juez: name, ...v, ...(ronda ? { ronda } : {}), ...(skipped.length ? { relevo: skipped.join("; ") } : {}), ...(blocked.length ? { bloqueos: blocked.slice(0, 3) } : {}) });
       return;
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);

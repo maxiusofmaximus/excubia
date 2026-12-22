@@ -8,7 +8,9 @@ sealed class Entry {
 }
 
 class UserEntry extends Entry {
-  const UserEntry(this.text, {this.fromPhone = false});
+  const UserEntry(this.text, {this.fromPhone = false, this.auto = false});
+  /// No lo escribió la persona: Excubia devuelve a Alfred lo que encontró el juez.
+  final bool auto;
   final String text;
   final bool fromPhone;
 }
@@ -26,7 +28,28 @@ class ToolEntry extends Entry {
 
 /// El veredicto del juez (otro motor revisa el turno sin tocar nada).
 class VerdictEntry extends Entry {
-  const VerdictEntry(this.juez, this.veredicto, this.resumen, {this.error = false});
+  const VerdictEntry(this.juez, this.veredicto, this.resumen, {this.error = false, this.arregla = false, this.areas = const {}, this.hallazgos = const [], this.sinComprobar = ''});
+
+  factory VerdictEntry.from(Map<String, dynamic> e) {
+    String text(Object? v) => v is String ? v : '';
+    final areas = e['areas'];
+    final list = e['hallazgos'];
+    // Los veredictos antiguos llevaban dentro los comandos bloqueados: en el móvil no aportan nada.
+    final resumen = text(e['resumen']).split('_(Al juez se le negó').first.trim();
+    return VerdictEntry(text(e['juez']), text(e['veredicto']), resumen,
+        error: e['error'] == true,
+        arregla: e['arregla'] == true,
+        areas: areas is Map ? {for (final a in areas.entries) '${a.key}': text(a.value)} : const {},
+        hallazgos: list is List ? [for (final h in list) if (h is Map) (grave: h['nivel'] == 'grave', archivo: text(h['archivo']), que: text(h['que']), arreglo: text(h['arreglo']))] : const [],
+        sinComprobar: text(e['sinComprobar']));
+  }
+
+  /// Alfred ya lo está corrigiendo solo.
+  final bool arregla;
+  /// `correccion`, `seguridad` y `privacidad`, cada una con su veredicto.
+  final Map<String, String> areas;
+  final List<({bool grave, String archivo, String que, String arreglo})> hallazgos;
+  final String sinComprobar;
   final String juez;
   /// `bien`, `revisar` o `mal`.
   final String veredicto;
@@ -225,7 +248,7 @@ Session _reduce(Session s, Map<String, dynamic> e) {
     case 'verdict_pending':
       return s.copy(judging: _s(e, 'juez'));
     case 'verdict':
-      return s.copy(clearJudging: true, thread: [...s.thread, VerdictEntry(_s(e, 'juez'), _s(e, 'veredicto'), _s(e, 'resumen'), error: e['error'] == true)]);
+      return s.copy(clearJudging: true, thread: [...s.thread, VerdictEntry.from(e)]);
     case 'queued':
       return s.copy(queued: [...s.queued, _s(e, 'text')]);
     case 'queue_cleared':
@@ -243,7 +266,7 @@ Session _reduce(Session s, Map<String, dynamic> e) {
         clearJudging: true,
         started: false,
         folder: e['folder'] is String ? e['folder'] as String : null,
-        thread: [...s.thread, UserEntry(_s(e, 'text'), fromPhone: e['origin'] == 'movil')],
+        thread: [...s.thread, UserEntry(_s(e, 'text'), fromPhone: e['origin'] == 'movil', auto: e['origin'] == 'juez')],
       );
     case 'waiting_quota':
       final hasta = e['hasta'] is num ? DateTime.fromMillisecondsSinceEpoch((e['hasta'] as num).toInt()) : DateTime.now();

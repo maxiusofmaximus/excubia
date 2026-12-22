@@ -1,3 +1,4 @@
+import type { Area, Hallazgo, Veredicto } from "./judge.ts";
 // Mensajes entre el núcleo (Tauri) y este proceso: una línea JSON por mensaje, por stdin/stdout.
 import type { EngineError } from "./errors.ts";
 import { personalFolders, windowsRegion } from "./folders.ts";
@@ -92,7 +93,7 @@ export function withProject(text: string, p?: ProjectContext, decided: DecidedCo
 }
 
 export type Inbound =
-  | { type: "prompt"; text: string; folder: string; integrations?: Integration[]; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext; decisions?: DecidedContext[]; profile?: Record<string, string>; judge?: "auto" | "no"; general?: boolean; known?: KnownFolder[]; title?: string; titleAuto?: boolean; copy?: { root: string; branch: string }; recap?: string }
+  | { type: "prompt"; text: string; folder: string; integrations?: Integration[]; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext; decisions?: DecidedContext[]; profile?: Record<string, string>; judge?: "auto" | "avisar" | "no"; /** Ronda de corrección tras el juez (1, 2…); sin ella, es un encargo de la persona. */ round?: number; general?: boolean; known?: KnownFolder[]; title?: string; titleAuto?: boolean; copy?: { root: string; branch: string }; recap?: string }
   | { type: "approval"; id: string; allow: boolean; always?: boolean }
   | { type: "stop"; conversationId?: string }
   | { type: "list_grants" }
@@ -128,7 +129,7 @@ export type Outbound =
   | { type: "engine_error"; error: EngineError }
   | { type: "check"; command: string; ok: boolean; output: string; missing?: string }
   | { type: "verdict_pending"; juez: string }
-  | { type: "verdict"; juez: string; veredicto: "bien" | "revisar" | "mal"; resumen: string; error?: boolean };
+  | { type: "verdict"; juez: string; veredicto: "bien" | "revisar" | "mal"; resumen: string; error?: boolean; areas?: Partial<Record<Area, Veredicto>>; hallazgos?: Hallazgo[]; sinComprobar?: string; ronda?: number; relevo?: string; bloqueos?: string[] };
 
 /** Cuánto de la memoria de la conversación (ventana de contexto) está ocupado, en %. */
 export function contextPct(used: number | undefined, size: number | undefined | null): number | undefined {

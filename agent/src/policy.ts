@@ -166,10 +166,22 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
     if (ws.length === 0) continue;
     const verb = path.basename(ws[0]).toLowerCase().replace(/\.exe$/, "");
     if (verb === "cd" || verb === "set-location" || verb === "pushd") continue;
-    if (packageQuery(ws) || dotnetRead(part)) continue;
+    if (packageQuery(ws) || dotnetRead(part) || githubRead(ws)) continue;
     if (!PLAN_COMMANDS.has(verb) || (verb === "git" && GIT_WRITES.test(ws[1] ?? ""))) return false;
   }
   return true;
+}
+
+/** Consultas a GitHub con su CLI que solo leen (gh pr view, gh api sin datos ni otro método). Nunca el token. */
+export function githubRead(ws: string[]): boolean {
+  if (path.basename(ws[0] ?? "").toLowerCase().replace(/\.exe$/, "") !== "gh") return false;
+  const [group = "", action = ""] = ws.slice(1).map((w) => w.toLowerCase());
+  if (group === "api") {
+    // -f, -F e --input mandan datos (y vuelven POST la petición); -X cambia el método.
+    return ws[2] !== undefined && !/graphql/i.test(ws.join(" ")) && !ws.slice(2).some((w) => /^(-[a-zA-Z]*[XfF]|--method|--field|--raw-field|--input)/.test(w));
+  }
+  if (["pr", "issue", "repo", "run", "release", "workflow"].includes(group)) return /^(view|list|diff|checks|status)$/.test(action) && !ws.some((w) => /^(-w|--web)$/.test(w));
+  return false;
 }
 
 /**

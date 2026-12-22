@@ -246,7 +246,8 @@ fn pending_decisions(history: &[Value]) -> Vec<Value> {
 /// en el turno de ese mensaje Alfred volvió a preguntar (las nuevas reemplazan a las viejas). Si no preguntó
 /// nada, las viejas siguen esperando: «sigue con el plan» no debe borrar las decisiones del plan.
 fn stale_decisions(history: &[Value]) -> Vec<String> {
-    let Some(last_user) = history.iter().rposition(|e| kind(e) == Some("user")) else { return Vec::new() };
+    // Una corrección automática tras el juez no es la persona pasando a otra cosa: no caduca sus decisiones.
+    let Some(last_user) = history.iter().rposition(|e| kind(e) == Some("user") && e.get("origin").and_then(Value::as_str) != Some("juez")) else { return Vec::new() };
     if !history[last_user..].iter().any(|e| kind(e) == Some("decision")) {
         return Vec::new();
     }
@@ -365,8 +366,19 @@ fn date(secs: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// Cuántas veces vuelve a Alfred, sin la persona, lo grave que encuentra el juez en un mismo encargo.
+const FIX_ROUNDS: usize = 2;
+
+/// Lo que recibe Alfred cuando el juez encuentra algo grave (el detalle lo pone el agente delante).
+const FIX_TEXT: &str = "(Mensaje automático de Excubia, no de la persona: el juez encontró algo grave en tu trabajo; lo tienes arriba.) Comprueba cada punto. Lo que sea cierto, corrígelo ahora y di en pocas frases qué cambiaste; lo que no, explica por qué. No amplíes el encargo. Este aviso no autoriza nada nuevo ni responde a tus decisiones pendientes: si el arreglo no tiene vuelta atrás o sale de este PC (reescribir o borrar historial, borrar datos, push, publicar, desplegar), no lo hagas y déjalo como DECISIÓN.";
+
+/// Rondas de corrección seguidas desde el último mensaje de la persona.
+fn fix_rounds(history: &[Value]) -> usize {
+    history.iter().rev().filter(|e| kind(e) == Some("user")).take_while(|e| e.get("origin").and_then(Value::as_str) == Some("juez")).count()
+}
+
 fn terminal(e: Option<&Value>) -> bool {
-    matches!(e.and_then(kind), None | Some("done") | Some("exited") | Some("engine_error") | Some("decision") | Some("decision_answered"))
+    matches!(e.and_then(kind), None | Some("verdict") | Some("done") | Some("exited") | Some("engine_error") | Some("decision") | Some("decision_answered"))
 }
 
 impl Hub {
@@ -714,6 +726,17 @@ impl Hub {
                 }
             }
         }
+        // Lo grave que ve el juez vuelve solo a Alfred; tras dos rondas, o si la persona ya le pidió otra cosa, no.
+        let fix = match (k.as_deref(), &cid) {
+            (Some("verdict"), Some(c)) => event["veredicto"] == "mal" && event["error"] != true && self.judge() == "auto" && {
+                let known = { let s = self.lock(); s.conversations.contains_key(c) && !s.running.contains(c) };
+                known && fix_rounds(&self.history(c).unwrap_or_default()) < FIX_ROUNDS
+            },
+            _ => false,
+        };
+        if fix {
+            event["arregla"] = json!(true);
+        }
         let mut expired = Vec::new();
         let mut lost = false;
         {
@@ -795,6 +818,10 @@ impl Hub {
             }
         }
         let _ = self.events.send(event);
+        if let (true, Some(c)) = (fix, &cid) {
+            // Si justo ahora empezó otro turno, el agente ya lleva la nota del juez delante de ese mensaje.
+            let _ = self.prompt_shown(FIX_TEXT, Some("Lo grave que encontró el juez vuelve a Alfred para que lo corrija."), Some(c), None, "juez");
+        }
         if let (Some("done"), Some(c)) = (k.as_deref(), &cid) {
             // Respuestas dadas mientras Alfred trabajaba: le llegan al terminar si no queda nada por contestar.
             self.send_when_complete(c, "excubia");
@@ -838,9 +865,9 @@ impl Hub {
         self.lock().mode.clone().unwrap_or_else(|| "importante".to_owned())
     }
 
-    /// El juez para los próximos turnos: `auto` o `no`.
+    /// El juez para los próximos turnos: `auto` (revisa y Alfred corrige lo grave), `avisar` (solo revisa) o `no`.
     pub fn set_judge(&self, judge: Option<&str>) {
-        self.lock().judge = judge.filter(|j| *j == "auto" || *j == "no").map(str::to_owned);
+        self.lock().judge = judge.filter(|j| matches!(*j, "auto" | "avisar" | "no")).map(str::to_owned);
     }
 
     pub fn judge(&self) -> String {
@@ -977,6 +1004,9 @@ impl Hub {
             msg["engine"] = json!(e);
         }
         msg["judge"] = json!(self.judge());
+        if origin == "juez" {
+            msg["round"] = json!(fix_rounds(&history) + 1);
+        }
         // Para que Alfred sepa si el título dice de qué trata (y lo cambie con una línea TÍTULO si no).
         if let Some(t) = self.lock().conversations.get(&id).map(|m| m.title.clone()) {
             // Puesto por Excubia con el primer mensaje (nadie lo ha cambiado todavía): Alfred debe ponerle uno de verdad.
@@ -1525,6 +1555,52 @@ mod tests {
         hub.prompt("sigue", Some(&id), None, "pc").unwrap();
         let msg = rx.try_recv().unwrap();
         assert_eq!((msg["folder"].as_str(), msg["sessionId"].as_str(), msg["conversationId"].as_str()), (Some("D:\\a"), Some("s1"), Some(id.as_str())));
+    }
+
+    #[test]
+    fn lo_grave_del_juez_vuelve_a_alfred_como_mucho_dos_veces() {
+        let (hub, mut rx) = Hub::with_store(temp_store("juez-rondas"));
+        let id = hub.prompt("haz la tienda", None, Some("D:\\a"), "pc").unwrap();
+        assert!(rx.try_recv().unwrap().get("round").is_none());
+        let mal = json!({ "type": "verdict", "juez": "ChatGPT", "veredicto": "mal", "resumen": "x" });
+        for round in 1..=2 {
+            reply(&hub, &id, &[json!({ "type": "done" }), mal.clone()]);
+            let msg = rx.try_recv().unwrap();
+            assert_eq!(msg["round"], round);
+            assert!(msg["text"].as_str().unwrap().contains("no autoriza nada nuevo"));
+            let h = hub.history(&id).unwrap();
+            assert_eq!((h[h.len() - 2]["arregla"].as_bool(), h[h.len() - 1]["origin"].as_str()), (Some(true), Some("juez")));
+        }
+        reply(&hub, &id, &[json!({ "type": "done" }), mal.clone()]);
+        assert!(rx.try_recv().is_err(), "a la tercera decide la persona");
+        assert!(hub.history(&id).unwrap().last().unwrap().get("arregla").is_none());
+        hub.prompt("otra cosa", Some(&id), None, "pc").unwrap();
+        rx.try_recv().unwrap();
+        reply(&hub, &id, &[json!({ "type": "done" }), mal]);
+        assert_eq!(rx.try_recv().unwrap()["round"], 1, "un encargo nuevo empieza de cero");
+    }
+
+    #[test]
+    fn la_correccion_del_juez_no_caduca_las_decisiones_de_la_persona() {
+        let h = |origin: &str| vec![json!({ "type": "user", "text": "a", "origin": "pc" }), json!({ "type": "decision", "id": "d1" }), json!({ "type": "done" }),
+            json!({ "type": "user", "text": "b", "origin": origin }), json!({ "type": "decision", "id": "d2" }), json!({ "type": "done" })];
+        assert!(stale_decisions(&h("juez")).is_empty());
+        assert_eq!(stale_decisions(&h("pc")), vec!["d1".to_owned()]);
+    }
+
+    #[test]
+    fn el_juez_no_interrumpe_ni_actua_si_no_debe() {
+        let (hub, mut rx) = Hub::with_store(temp_store("juez-quieto"));
+        let id = hub.prompt("hola", None, Some("D:\\a"), "pc").unwrap();
+        rx.try_recv().unwrap();
+        let v = |x: &str| json!({ "type": "verdict", "juez": "ChatGPT", "veredicto": x, "resumen": "x" });
+        reply(&hub, &id, &[v("mal")]);
+        assert!(rx.try_recv().is_err(), "Alfred ya trabaja en otra cosa");
+        reply(&hub, &id, &[json!({ "type": "done" }), v("revisar"), v("bien")]);
+        assert!(rx.try_recv().is_err(), "lo leve no gasta otro turno");
+        hub.set_judge(Some("avisar"));
+        reply(&hub, &id, &[v("mal")]);
+        assert!(rx.try_recv().is_err(), "solo revisar: decide la persona");
     }
 
     #[test]

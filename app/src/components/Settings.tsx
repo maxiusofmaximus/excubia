@@ -148,10 +148,10 @@ function Judge() {
     <div>
       <h2 className="comic-title text-lg">El juez</h2>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        Cuando Alfred termina un trabajo que cambió algo, otro motor (ChatGPT; o Claude, si Alfred trabaja con ChatGPT) lo revisa sin tocar nada y deja su veredicto en la conversación. Si ese motor se quedó sin cuota o sin sesión, lo revisa el siguiente que tengas conectado. No te hace esperar.
+        Cuando Alfred termina un trabajo que cambió algo o hizo algo que aprobaste, otro motor lo revisa sin tocar nada: corrección, seguridad y privacidad. Con «Revisar y corregir», lo grave vuelve solo a Alfred (dos veces como mucho, con los mismos permisos) y solo te avisa si no se resuelve. Cada corrección gasta un turno más. Si un motor no puede revisar, lo hace el siguiente que tengas conectado.
       </p>
       <div className="mt-3 flex gap-3">
-        {[{ id: "auto", name: "Revisar cada trabajo" }, { id: "no", name: "Sin juez" }].map((o) => (
+        {[{ id: "auto", name: "Revisar y corregir" }, { id: "avisar", name: "Solo revisar" }, { id: "no", name: "Sin juez" }].map((o) => (
           <button key={o.id} onClick={() => void pick(o.id)}
             className={cn("border-2 bg-card px-4 py-2 text-sm", judge === o.id ? "border-[var(--accent-text)] font-semibold" : "border-border hover:border-foreground")}>
             {o.name}{judge === o.id ? " · activo" : ""}

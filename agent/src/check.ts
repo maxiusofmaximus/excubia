@@ -1,6 +1,6 @@
 // La comprobación final: al terminar, Excubia ejecuta las pruebas del proyecto y muestra el resultado.
 import { exec, execSync, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 const LOCKFILES: Array<[string, string]> = [
@@ -57,7 +57,17 @@ export function workSnapshot(folder: string): string | undefined {
   if (!existsSync(path.join(folder, ".git"))) return undefined;
   try {
     const run = (args: string) => execSync(`git ${args}`, { cwd: folder, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15_000 });
-    return `${run("rev-parse HEAD").trim()}\n${run("status --porcelain")}`;
+    const status = run("status --porcelain");
+    // Editar otra vez un archivo que ya estaba cambiado deja el mismo «status»: la fecha y el tamaño lo delatan.
+    const stamps = status.split("\n").filter(Boolean).slice(0, 500).map((l) => {
+      try {
+        const st = statSync(path.join(folder, l.slice(3).split(" -> ").pop()!.replace(/^"|"$/g, "")));
+        return `${st.mtimeMs}:${st.size}`;
+      } catch {
+        return "-";
+      }
+    });
+    return `${run("rev-parse HEAD").trim()}\n${status}\n${stamps.join(",")}`;
   } catch {
     return undefined;
   }

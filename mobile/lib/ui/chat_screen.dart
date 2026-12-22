@@ -11,6 +11,7 @@ import '../core/controller.dart';
 import '../core/voice.dart';
 import '../core/session.dart';
 import 'decision_card.dart';
+import 'verdict_card.dart';
 import 'theme.dart';
 import 'waiting.dart';
 
@@ -458,6 +459,9 @@ class _ChatScreenState extends State<ChatScreen> {
     var firstOfRun = true;
     for (final e in s.thread) {
       switch (e) {
+        case UserEntry(:final text, auto: true):
+          firstOfRun = true;
+          yield Padding(padding: const EdgeInsets.only(left: 52, top: 10), child: Text('↳ $text', style: const TextStyle(fontSize: 12, color: Noche.muted)));
         case UserEntry(:final text):
           firstOfRun = true;
           yield Align(
@@ -486,24 +490,13 @@ class _ChatScreenState extends State<ChatScreen> {
               overflow: TextOverflow.ellipsis,
             ),
           );
-        case VerdictEntry(:final juez, :final veredicto, :final resumen, :final error):
-          final look = switch (veredicto) { 'bien' => ('✓ Bien', Noche.done), 'mal' => ('✕ Mal', Noche.blocked), _ => ('! Revisar', Noche.accent) };
+        case VerdictEntry():
           final last = identical(e, s.thread.last);
-          yield Container(
-            margin: const EdgeInsets.only(left: 52, top: 10),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Noche.surface, border: Border(left: BorderSide(color: error ? Noche.muted : look.$2, width: 4))),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(error ? 'El juez ($juez) no pudo revisar' : 'El juez ($juez): ${look.$1}', style: const TextStyle(fontFamily: 'monospace', fontSize: 12, color: Noche.muted)),
-              const SizedBox(height: 4),
-              Md(resumen),
-              if (!error && veredicto != 'bien' && last && !_busy(s))
-                TextButton(
-                  key: const Key('arreglar'),
-                  onPressed: () async => _toast(await c.send('El juez ($juez) revisó tu último trabajo y dice:\n\n«$resumen»\n\nCompruébalo. Si tiene razón, arréglalo; si no, explícame por qué.')),
-                  child: const Text('Pedir a Alfred que lo arregle'),
-                ),
-            ]),
+          yield VerdictCard(
+            verdict: e,
+            onFix: !e.error && !e.arregla && e.veredicto != 'bien' && last && !_busy(s)
+                ? () async => _toast(await c.send('El juez (${e.juez}) revisó tu último trabajo y dice:\n\n«${e.resumen}»\n\n${e.hallazgos.map((h) => '- ${h.archivo.isEmpty ? '' : '${h.archivo}: '}${h.que}\n').join()}\nCompruébalo. Si tiene razón, arréglalo; si no, explícame por qué.'))
+                : null,
           );
         case AgentEntry(:final text):
           final first = firstOfRun;

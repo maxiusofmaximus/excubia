@@ -6,7 +6,7 @@ import { Md } from "@/components/Markdown";
 
 // Una decisión que Alfred dejó pendiente. Se responde con una opción o con texto libre; la respuesta se
 // guarda y Alfred las recibe todas juntas en un solo mensaje. La opción que recomienda va primera y marcada.
-export function DecisionCard({ decision, position, total, onAnswer, onLater, onDismiss, onOpenFile }: { decision: Decision; position: number; total: number; onAnswer: (text: string) => void; onLater: () => void; onDismiss: () => void; onOpenFile?: (path: string) => void }) {
+export function DecisionCard({ decision, warning, position, total, onAnswer, onLater, onDismiss, onOpenFile }: { decision: Decision; /** Reparo del juez que conviene ver antes de contestar. */ warning?: string; position: number; total: number; onAnswer: (text: string) => void; onLater: () => void; onDismiss: () => void; onOpenFile?: (path: string) => void }) {
   // Las opciones largas parten en varias líneas dentro de la tarjeta (antes se salían por el borde).
   const wrap = "h-auto max-w-full whitespace-normal py-1.5 text-left";
   const [text, setText] = useState("");
@@ -17,6 +17,7 @@ export function DecisionCard({ decision, position, total, onAnswer, onLater, onD
         {total > 1 && <span className="font-mono text-xs text-muted-foreground">{position} de {total}</span>}
       </div>
       <div className="space-y-3 px-4 py-3">
+        {warning && <p role="status" className="text-xs font-semibold text-primary">⚖ {warning}</p>}
         <div className="text-sm font-medium"><Md text={decision.pregunta} onOpenFile={onOpenFile} inline /></div>
         {decision.opciones.length > 0 && (
           <div className="flex flex-wrap gap-2">
