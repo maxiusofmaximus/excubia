@@ -70,7 +70,8 @@ onConfirm(async (c, q, signal) => {
   const emit = problemEmit.get(c);
   if (!emit || !runs.has(c) || signal.aborted) return false;
   const stopped = new Promise<false>((r) => signal.addEventListener("abort", () => r(false), { once: true }));
-  const asked = ask(emit, q.tool, q.detalle || q.pregunta, `El servicio pide tu confirmación antes de hacerlo.${q.pregunta ? `\n${q.pregunta}` : ""}`, false).then(([allow]) => allow);
+  const who = q.tool.startsWith("mcp__google_drive__") ? "Google Drive" : q.tool.startsWith("mcp__gmail__") ? "Gmail" : "El servicio";
+  const asked = ask(emit, q.tool, q.detalle || q.pregunta, `${who} pide que lo confirmes antes de hacerlo.`, false).then(([allow]) => allow);
   return Promise.race([asked, stopped]);
 });
 const acpEngines = new Map<string, AcpEngine>();

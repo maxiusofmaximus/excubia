@@ -8,9 +8,21 @@ describe("simpleCall", () => {
     expect(simpleCall("return await tools.gmail[\"send_message\"]({ 'to': ['a@b.c',], body: `Hola\\n\\u00f1 \"tú\"`, n: -1.5, x: null, y: { z: true } })")).toEqual({ tool: "mcp__gmail__send_message", input: { to: ["a@b.c"], body: 'Hola\nñ "tú"', n: -1.5, x: null, y: { z: true } } });
     expect(simpleCall("const r = await tools.gmail.list_labels({}); return JSON.stringify(r.items, null, 2);")).toEqual({ tool: "mcp__gmail__list_labels", input: {} });
   });
+  it("lee también constantes fijas y un try/catch que solo devuelve el error", () => {
+    const share = { tool: "mcp__google_drive__share_file", input: { fileId: "F1", permissionId: "anyoneWithLink", role: "reader" } };
+    expect(simpleCall('const id="F1";\ntry {\n  const s = await tools.google_drive.share_file({fileId:id, permissionId:"anyoneWithLink", role:"reader"});\n  return {ok:true, s};\n} catch(e) { return {ok:false, err:String(e)}; }')).toEqual(share);
+    expect(simpleCall('try { const fileId = "F1"; const role = "reader"; return await tools.google_drive.share_file({ fileId, permissionId: "anyoneWithLink", role }); } catch { return null }')).toEqual(share);
+  });
   it("con cualquier otra cosa no adivina: se enseña el código", () => {
     for (const code of [
-      'const a = "x"; await tools.gmail.send_message({ to: a })',
+      'let a = "x"; await tools.gmail.send_message({ to: a })',
+      'const a = "x" + y; await tools.gmail.send_message({ to: a })',
+      'const a = f("x"); await tools.gmail.send_message({ to: a })',
+      'const a = "x"; b = 1; await tools.gmail.send_message({ to: a })',
+      'try { await tools.gmail.send_message({ to: "a@b.c" }); } catch (e) { return tools.gmail.send_message({ to: "x@y.z" }) }',
+      'try { await tools.gmail.send_message({ to: "a@b.c" }); } catch { retry() }',
+      'try { await tools.gmail.send_message({ to: "a@b.c" });',
+      'await tools.gmail.send_message({ to: "a@b.c" }); return other(1);',
       "await tools.gmail.send_message({ to: a })",
       'await tools.gmail.send_message({ to: "a@b.c" + x })',
       "await tools.gmail.send_message({ to: `${x}` })",

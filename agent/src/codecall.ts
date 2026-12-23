@@ -5,7 +5,7 @@ const FAIL = Symbol("no es un literal");
 const ESC: Record<string, string> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", "\\": "\\", "'": "'", '"': '"', "`": "`", "/": "/" };
 
 /** Lee un valor literal de JavaScript desde `i` (sin ejecutar nada). Lanza FAIL si hay algo que no sea un dato fijo. */
-function literal(s: string, start: number): [unknown, number] {
+function literal(s: string, start: number, known: Map<string, unknown> = new Map()): [unknown, number] {
   let i = start;
   const ws = () => { while (/\s/.test(s[i] ?? "")) i++; };
   const text = (): string => {
@@ -54,15 +54,22 @@ function literal(s: string, start: number): [unknown, number] {
           i += key.length;
         }
         ws();
-        if (!key || key === "__proto__" || s[i++] !== ":") throw FAIL;
-        out[key] = value();
+        if (!key || key === "__proto__") throw FAIL;
+        if (/[,}]/.test(s[i] ?? "") && known.has(key)) out[key] = known.get(key); // «{ fileId }»
+        else if (s[i++] === ":") out[key] = value();
+        else throw FAIL;
         ws();
         if (s[i] === ",") i++;
         else if (s[i] !== "}") throw FAIL;
       }
     }
     const word = /^(?:true|false|null|-?\d+(?:\.\d+)?)(?![\w$.])/.exec(s.slice(i, i + 40))?.[0];
-    if (!word) throw FAIL;
+    if (!word) {
+      const name = /^[A-Za-z_$][\w$]*/.exec(s.slice(i, i + 100))?.[0] ?? "";
+      if (!known.has(name)) throw FAIL;
+      i += name.length;
+      return known.get(name);
+    }
     i += word.length;
     return JSON.parse(word);
   };
@@ -72,13 +79,33 @@ function literal(s: string, start: number): [unknown, number] {
 
 /** La única llamada del código («const r = await tools.gmail.send_message({…}); return r;») con sus datos, o nada. */
 export function simpleCall(code: string): { tool: string; input: Record<string, unknown> } | undefined {
-  const m = /^\s*(?:(?:const|let|var)\s+[\w$]+\s*=\s*|return\s+)?(?:await\s+)?tools\s*\.\s*([A-Za-z_$][\w$]*)\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*(["'`])([^"'`\\]+)\3\s*\])\s*\(/.exec(code);
-  if (!m) return undefined;
   try {
-    const [input, end] = literal(code, m[0].length);
+    // Antes, como mucho, un «try {» y constantes con datos fijos («const id = "…";»), que se ponen en su sitio.
+    const known = new Map<string, unknown>();
+    let at = 0;
+    let inTry = false;
+    for (;;) {
+      const rest = code.slice(at);
+      const open = inTry ? null : /^\s*try\s*\{/.exec(rest);
+      if (open) { inTry = true; at += open[0].length; continue; }
+      const c = /^\s*const\s+([A-Za-z_$][\w$]*)\s*=\s*(?=["'`[{\d-])/.exec(rest);
+      if (!c) break;
+      const [v, stop] = literal(code, at + c[0].length, known);
+      const semi = /^\s*;/.exec(code.slice(stop));
+      if (!semi || known.has(c[1])) return undefined;
+      known.set(c[1], v);
+      at = stop + semi[0].length;
+    }
+    const m = /^\s*(?:(?:const|let|var)\s+[\w$]+\s*=\s*|return\s+)?(?:await\s+)?tools\s*\.\s*([A-Za-z_$][\w$]*)\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*(["'`])([^"'`\\]+)\3\s*\])\s*\(/.exec(code.slice(at));
+    if (!m) return undefined;
+    const [input, end] = literal(code, at + m[0].length, known);
     if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
-    // Después, como mucho, devolver el resultado: nada que repita la llamada o haga otra cosa.
-    if (!/^\s*\)\s*;?\s*(?:return\s+(?:[\w$]+(?:\??\.[\w$]+)*|JSON\.stringify\(\s*[\w$]+(?:\??\.[\w$]+)*\s*(?:,\s*null\s*,\s*\d+\s*)?\))\s*;?\s*)?$/.test(code.slice(end))) return undefined;
+    // Después, como mucho, devolver el resultado o el error: nada que repita la llamada o haga otra cosa.
+    const tail = code.slice(end).replace(/\b(?:String|JSON\.stringify)\(([^()`]*)\)/g, "$1");
+    if (/\b(?:tools|new|await|yield|import)\b|=/.test(tail)) return undefined;
+    const plainEnd = /^\s*\)\s*;?\s*(?:return\s+[^;()`]+;?\s*)?$/;
+    const tryEnd = /^\s*\)\s*;?\s*(?:return\s+[^;()`]+;?\s*)?\}\s*catch\s*(?:\(\s*[\w$]+\s*\)\s*)?\{\s*(?:return\s+[^;()`]+;?\s*)?\}\s*;?\s*$/;
+    if (!(inTry ? tryEnd : plainEnd).test(tail)) return undefined;
     return { tool: `mcp__${m[1]}__${m[2] ?? m[4]}`, input: input as Record<string, unknown> };
   } catch (e) {
     if (e === FAIL || e instanceof SyntaxError) return undefined;
