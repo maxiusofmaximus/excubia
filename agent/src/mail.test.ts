@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { callGmailPlus } from "./gmailplus.ts";
 import { localIntegrations } from "./local.ts";
-import { applyChange, approveMail, forgetMail, mailCard, mailForm, mailNote, readChange, useOwnMail, hideReplaced } from "./mail.ts";
+import { applyChange, approveMail, forgetMail, mailCard, mailForm, mailNote, missingMail, readChange, useOwnMail, hideReplaced } from "./mail.ts";
 import { fireMail, LATE_MS, schedule, scheduled } from "./mailqueue.ts";
 import { callTool } from "./outlook.ts";
 import type { Integration } from "./protocol.ts";
@@ -91,6 +91,13 @@ describe("la tarjeta dice de qué correo se trata", () => {
     expect(await mailNote(GMAIL, mail, both, f)).toBeUndefined();
     expect(await mailNote("mcp__outlook__forward", { id: "o1" }, both, (async () => new Response("", { status: 404 })) as typeof fetch)).toMatch(/no pude abrir/);
   });
+});
+
+it("una llamada sin id o sin cambios vuelve al motor, no a la persona", () => {
+  expect(missingMail("mcp__gmail_excubia__update_draft", {})).toMatch(/Falta id \(el del borrador\) y lo que cambia/);
+  expect(missingMail("mcp__outlook__forward", { to: "a@x.com" })).toMatch(/Falta id/);
+  expect(missingMail("mcp__gmail_excubia__update_draft", { id: "d1" })).toMatch(/Falta lo que cambia/);
+  for (const [t, i] of [["gmail_excubia__update_draft", { id: "d1", subject: "" }], ["outlook__reply", { id: "1", body: "Sí" }], ["gmail_excubia__send_message", mail], ["gmail_excubia__forward", { code: "…" }]] as const) expect(missingMail(`mcp__${t}`, i)).toBeUndefined();
 });
 
 describe("servidor oficial de Gmail", () => {

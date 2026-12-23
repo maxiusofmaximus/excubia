@@ -42,6 +42,17 @@ async function address(id: Account, list: Integration[], f: typeof fetch): Promi
   }
 }
 
+/** Una llamada sin lo imprescindible (qué correo, o qué cambiar) no llega a la persona como una tarjeta vacía: vuelve al motor. */
+export function missingMail(toolName: string, input: Args): string | undefined {
+  const p = parse(toolName);
+  if (!p || "code" in input || !/^(forward|reply|update_draft)$/.test(p.tool)) return undefined;
+  const falta = [
+    ...(text(input.id) ? [] : [p.tool === "update_draft" ? "id (el del borrador)" : "id (el del correo)"]),
+    ...(p.tool === "update_draft" && ![...FIELDS.update_draft, "attachments"].some((k) => k in input) ? ["lo que cambia (body, subject, to…)"] : []),
+  ];
+  return falta.length ? `No es un rechazo de la persona: la llamada llegó incompleta y no se le enseñó. Falta ${falta.join(" y ")}. Vuelve a llamar a ${p.tool} con todos los datos.` : undefined;
+}
+
 type GPart = { filename?: string; headers?: Array<{ name: string; value: string }>; parts?: GPart[] };
 const fileNames = (p: GPart | undefined): string[] => (p ? [...(p.filename ? [p.filename] : []), ...(p.parts ?? []).flatMap(fileNames)] : []);
 
