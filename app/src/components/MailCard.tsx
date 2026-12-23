@@ -7,7 +7,8 @@ import { changes, mailProblem, scheduleHint, startDraft, type MailField, type Ma
 import type { Approval } from "@/lib/session";
 
 const LABEL: Record<MailField, string> = { to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", body: "Texto", cuando: "Enviar" };
-const input = "w-full min-w-0 rounded-sm border border-input bg-background px-2 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50";
+const box = "min-w-0 rounded-sm border border-input bg-background px-2 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50";
+const input = `w-full ${box}`;
 
 // Permiso de un correo: se ve entero y se puede corregir (cuenta, destinatarios, asunto, texto y hora) antes de enviarlo.
 export function MailCard({ a, mail, more, onAnswer }: { a: Approval; mail: MailForm; more: number; onAnswer: (allow: boolean, always?: boolean, edit?: Record<string, string>) => void }) {
@@ -25,7 +26,7 @@ export function MailCard({ a, mail, more, onAnswer }: { a: Approval; mail: MailF
   );
   return (
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} role="alertdialog" aria-label="Alfred pide permiso para un correo"
-      className="mb-2 max-h-[60vh] overflow-y-auto border-2 border-foreground bg-card px-3 py-2 shadow-[var(--comic-shadow)]">
+      className="mb-2 max-h-[min(60vh,calc(100vh-22rem))] overflow-y-auto border-2 border-foreground bg-card px-3 py-2 shadow-[var(--comic-shadow)]">
       <div className="flex items-center gap-2 text-sm">
         <Mail className="size-4 shrink-0 text-state-blocked" />
         <span className="min-w-0 flex-1 font-semibold">{mail.cuentas.length > 1 ? (mail.borrador ? "Quiere guardar este borrador." : "Quiere enviar este correo.") : head}</span>
@@ -44,11 +45,11 @@ export function MailCard({ a, mail, more, onAnswer }: { a: Approval; mail: MailF
         {attachments && row("adjuntos", "Adjuntos", <span className="font-mono text-xs [overflow-wrap:anywhere]">{attachments}</span>)}
         {mail.campos.includes("cuando") && row("cuando", LABEL.cuando, (
           <span className="flex flex-wrap gap-2">
-            <select aria-label="Cuándo se envía" className={`${input} w-auto`} value={later ? "luego" : "ya"} onChange={(e) => { setLater(e.target.value === "luego"); if (e.target.value === "ya") set("cuando", ""); }}>
+            <select aria-label="Cuándo se envía" className={box} value={later ? "luego" : "ya"} onChange={(e) => { setLater(e.target.value === "luego"); if (e.target.value === "ya") set("cuando", ""); }}>
               <option value="ya" className="bg-card text-foreground">Ahora</option>
               <option value="luego" className="bg-card text-foreground">Programar</option>
             </select>
-            {later && <input type="datetime-local" aria-label="Fecha y hora de envío" className={`${input} w-auto`} value={d.cuando ?? ""} onChange={(e) => set("cuando", e.target.value)} />}
+            {later && <input type="datetime-local" aria-label="Fecha y hora de envío" className={box} value={d.cuando ?? ""} onChange={(e) => set("cuando", e.target.value)} />}
           </span>
         ))}
         {later && mail.campos.includes("cuando") && <p className="text-xs text-muted-foreground">{scheduleHint(d.cuenta)}</p>}
