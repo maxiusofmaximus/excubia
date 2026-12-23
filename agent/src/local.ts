@@ -9,7 +9,7 @@ import { callGmailPlus, GMAIL_PLUS_TOOLS } from "./gmailplus.ts";
 import { callOneDrive, ONEDRIVE_TOOLS } from "./onedrive.ts";
 import { callTool as callOutlook, OUTLOOK_TOOLS } from "./outlook.ts";
 import { freshHeaders, guard, guardedUrl, isPass, wakeHeaders } from "./keys.ts";
-import { applyChange } from "./mail.ts";
+import { applyChange, hideReplaced } from "./mail.ts";
 import type { Scheduled } from "./mailqueue.ts";
 import type { Integration } from "./protocol.ts";
 import { callReminderTool, REMINDER_TOOLS } from "./reminders.ts";
@@ -169,6 +169,8 @@ async function relay(id: string, conversationId: string, req: http.IncomingMessa
   const r = await fetch(target, { method: req.method, headers: { ...headers, ...auth }, body: chunks.length ? Buffer.concat(chunks) : undefined, redirect: "manual", signal: gone.signal });
   const back: Record<string, string> = {};
   r.headers.forEach((v, k) => { if (/^(content-type|cache-control|allow|retry-after|mcp-.+)$/.test(k)) back[k] = v; });
+  const listing = req.method === "POST" && /"method"\s*:\s*"tools\/list"/.test(Buffer.concat(chunks).toString("utf8"));
+  if (listing && r.ok) return void res.writeHead(r.status, back).end(hideReplaced(id, await r.text()));
   res.writeHead(r.status, back);
   if (!r.body) return void res.end();
   Readable.fromWeb(r.body as any).on("error", () => res.destroy()).pipe(res);

@@ -5,7 +5,7 @@ import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResu
 import { z } from "zod";
 import { commandRule, connectorTool, decide, integrationTool, planAllows, detectInstalls } from "./policy.ts";
 import { localIntegrations, onConfirm, onProblem, sendScheduled } from "./local.ts";
-import { approveMail, forgetMail, mailCard, mailForm, readChange, type MailForm } from "./mail.ts";
+import { approveMail, forgetMail, mailCard, mailForm, readChange, useOwnMail, type MailForm } from "./mail.ts";
 import { startMailQueue } from "./mailqueue.ts";
 import { recordInstalls } from "./installlog.ts";
 import { recipientNote } from "./recipients.ts";
@@ -316,6 +316,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     return { allow, always };
   };
   const decideTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
+    const own = useOwnMail(toolName);
+    if (own) return { behavior: "deny", message: own };
     // Consultar una integración o un conector de la cuenta (buscar un correo) no cambia nada: vale también sin carpeta.
     const reads = integrationTool(toolName, msg.integrations)?.reads === true || connectorTool(toolName)?.reads === true;
     const shell = toolName === "Bash" || toolName === "PowerShell";

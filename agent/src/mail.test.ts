@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { callGmailPlus } from "./gmailplus.ts";
 import { localIntegrations } from "./local.ts";
-import { applyChange, approveMail, forgetMail, mailCard, mailForm, readChange } from "./mail.ts";
+import { applyChange, approveMail, forgetMail, mailCard, mailForm, readChange, useOwnMail, hideReplaced } from "./mail.ts";
 import { fireMail, LATE_MS, schedule, scheduled } from "./mailqueue.ts";
 import { callTool } from "./outlook.ts";
 import type { Integration } from "./protocol.ts";
@@ -67,6 +67,25 @@ describe("corregir un correo en la tarjeta", () => {
     expect(JSON.stringify(await r.json())).toMatch(/Enviado.*cuenta: Outlook/);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ url: "https://graph.microsoft.com/v1.0/me/sendMail", auth: "Bearer outlook-t" });
+  });
+});
+
+describe("servidor oficial de Gmail", () => {
+  it("redactar, enviar y responder van al de Excubia; lo demás sigue igual", () => {
+    expect(useOwnMail("mcp__gmail__create_draft")).toMatch(/create_draft del servidor gmail_excubia/);
+    expect(useOwnMail("mcp__gmail__send_message")).toMatch(/gmail_excubia/);
+    expect(useOwnMail("mcp__gmail__reply")).toMatch(/reply_to/);
+    for (const t of ["mcp__gmail__search_threads", "mcp__gmail__update_draft", "mcp__gmail_excubia__create_draft", "mcp__outlook__create_draft"]) expect(useOwnMail(t)).toBeUndefined();
+  });
+
+  it("no las enseña a los motores, venga la lista en JSON o en SSE", () => {
+    const list = JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "create_draft" }, { name: "search_threads" }, { name: "reply" }] } });
+    const names = (s: string) => JSON.parse(s).result.tools.map((x: { name: string }) => x.name);
+    expect(names(hideReplaced("gmail", list))).toEqual(["search_threads"]);
+    const sse = hideReplaced("gmail", `event: message\r\ndata: ${list}\r\n\r\n`);
+    expect(sse).toMatch(/^event: message\r?\ndata: /);
+    expect(names(/data: (.+)/.exec(sse)![1])).toEqual(["search_threads"]);
+    expect(names(hideReplaced("google_drive", list))).toHaveLength(3);
   });
 });
 

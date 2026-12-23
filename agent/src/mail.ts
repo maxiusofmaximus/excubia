@@ -42,6 +42,29 @@ async function address(id: Account, list: Integration[], f: typeof fetch): Promi
   }
 }
 
+/** El servidor oficial de Gmail también redacta y envía, pero sin tarjeta que se pueda corregir ni hora: se usa el de Excubia. */
+export function useOwnMail(toolName: string): string | undefined {
+  const m = /^mcp__gmail__(create_draft|send_message|reply)$/.exec(toolName);
+  if (!m) return undefined;
+  const to = m[1] === "reply" ? "send_message con reply_to (el id del correo)" : m[1];
+  return `No es un rechazo de la persona: en Excubia esto se hace con ${to} del servidor gmail_excubia, que le deja corregir el correo antes de aprobarlo. Llama ahora a esa herramienta con los mismos datos.`;
+}
+
+/** La lista de herramientas del servidor oficial (JSON o SSE) sin las que Excubia hace mejor: así ningún motor las elige. */
+export function hideReplaced(id: string, body: string): string {
+  const clean = (json: string): string => {
+    try {
+      const d = JSON.parse(json) as { result?: { tools?: Array<{ name: string }> } };
+      if (!Array.isArray(d.result?.tools)) return json;
+      d.result.tools = d.result.tools.filter((t) => !useOwnMail(`mcp__${id}__${t.name}`));
+      return JSON.stringify(d);
+    } catch {
+      return json;
+    }
+  };
+  return /^\s*[[{]/.test(body) ? clean(body) : body.replace(/^data: ?(.+)$/gm, (_l, json: string) => `data: ${clean(json)}`);
+}
+
 /** Lo que la tarjeta deja cambiar de este correo, o nada si no es un correo (o es código que no se puede editar). */
 export async function mailForm(toolName: string, input: Args, list: Integration[] = [], f: typeof fetch = fetch): Promise<MailForm | undefined> {
   const p = parse(toolName);
