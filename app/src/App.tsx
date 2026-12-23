@@ -330,7 +330,7 @@ export default function App() {
             </section>
             <footer className="bg-background px-6 pt-2 pb-3">
               <div className="relative mx-auto max-w-3xl">
-                <ApprovalBubble approvals={session.approvals} onAnswer={(id, allow, always) => void answer(id, allow, always)} />
+                <ApprovalBubble approvals={session.approvals} onAnswer={(id, allow, always, edit) => void answer(id, allow, always, edit)} />
                 {!atBottom && session.approvals.length === 0 && (
                   <button onClick={toBottom} className="absolute right-0 bottom-full mb-2 flex items-center gap-1 border-2 border-foreground bg-card px-3 py-1 text-xs font-semibold shadow-[var(--comic-shadow)] hover:bg-muted">
                     <ArrowDown className="size-3.5" /> Ir al final

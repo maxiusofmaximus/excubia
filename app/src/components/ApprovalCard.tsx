@@ -1,15 +1,17 @@
 import { useState } from "react";
 import { motion } from "motion/react";
 import { ShieldAlert } from "lucide-react";
+import { MailCard } from "@/components/MailCard";
 import { Button } from "@/components/ui/button";
 import { toolLabel, type Approval } from "@/lib/session";
 
 // Globo de permiso: flota justo encima del cuadro de escribir, mínimo, para contestar sin buscarlo en el
 // hilo. Lo que pide va en una línea; el detalle (lo que dijo Alfred, el comando entero) se despliega.
-export function ApprovalBubble({ approvals, onAnswer }: { approvals: Approval[]; onAnswer: (id: string, allow: boolean, always?: boolean) => void }) {
+export function ApprovalBubble({ approvals, onAnswer }: { approvals: Approval[]; onAnswer: (id: string, allow: boolean, always?: boolean, edit?: Record<string, string>) => void }) {
   const [open, setOpen] = useState(false);
   const a = approvals[0];
   if (!a) return null;
+  if (a.mail) return <MailCard key={a.id} a={a} mail={a.mail} more={approvals.length - 1} onAnswer={(allow, always, edit) => onAnswer(a.id, allow, always, edit)} />;
   // La primera línea del motivo va en la cabecera; las demás (a quién va un correo, un aviso) se ven siempre debajo.
   const [head, ...notes] = a.reason.split("\n");
   return (

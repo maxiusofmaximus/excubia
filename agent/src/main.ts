@@ -4,7 +4,9 @@ import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResult, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { commandRule, connectorTool, decide, integrationTool, planAllows, detectInstalls } from "./policy.ts";
-import { localIntegrations, onConfirm, onProblem } from "./local.ts";
+import { localIntegrations, onConfirm, onProblem, sendScheduled } from "./local.ts";
+import { approveMail, forgetMail, mailCard, mailForm, readChange, type MailForm } from "./mail.ts";
+import { startMailQueue } from "./mailqueue.ts";
 import { recordInstalls } from "./installlog.ts";
 import { recipientNote } from "./recipients.ts";
 import { codeAddresses, simpleCall } from "./codecall.ts";
@@ -37,14 +39,14 @@ function sendText(text: string, emit: Emit): string {
 }
 import { contextPct, contextWindow, send, summarize, withClock, withProject, type Inbound, type Integration, type Outbound } from "./protocol.ts";
 
-const pending = new Map<string, (allow: boolean, always: boolean) => void>();
+const pending = new Map<string, (allow: boolean, always: boolean, edit?: unknown) => void>();
 const store = new GrantStore(process.env.EXCUBIA_DATA_DIR ?? path.join(homedir(), ".excubia"));
 
 /** Muestra una tarjeta y espera la respuesta de la persona. */
-async function ask(emit: Emit, tool: string, summary: string, reason: string, canAlways: boolean, context?: string): Promise<[boolean, boolean]> {
+async function ask(emit: Emit, tool: string, summary: string, reason: string, canAlways: boolean, context?: string, mail?: MailForm): Promise<[boolean, boolean, unknown]> {
   const id = randomUUID();
-  emit({ type: "approval_request", id, tool, summary, reason, canAlways, ...(context ? { context } : {}) });
-  return new Promise((resolve) => pending.set(id, (a, al) => resolve([a, al])));
+  emit({ type: "approval_request", id, tool, summary, reason, canAlways, ...(context ? { context } : {}), ...(mail ? { mail } : {}) });
+  return new Promise((resolve) => pending.set(id, (a, al, edit) => resolve([a, al, edit])));
 }
 
 /** Qué configuración de Claude Code se carga. Por defecto solo la del proyecto: medido 2026-12-12, un 20-25 % más barato que con la del usuario (evals/resultados). */
@@ -227,6 +229,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     send(Object.assign({}, o, { conversationId: cid }));
   };
   problemEmit.set(cid, emit);
+  forgetMail(cid);
 
   const release = () => {
     clearInterval(watch);
@@ -298,6 +301,20 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     else store.allowAlways(root, rule);
     sendGrants();
   };
+  /** La tarjeta de una herramienta. La de un correo se puede corregir; lo corregido lo aplica Excubia al ejecutarla. */
+  const askTool = async (toolName: string, input: Record<string, unknown>, reason: string, canAlways: boolean): Promise<{ allow: boolean; always: boolean }> => {
+    const [form, card] = await Promise.all([mailForm(toolName, input, msg.integrations), driveCard(toolName, mailCard(toolName, input), msg.integrations)]);
+    const [allow, always, edit] = await ask(emit, toolName, summarize(card, 20_000), reason, canAlways, lastText, form);
+    if (allow && form) {
+      try {
+        approveMail(cid, toolName, input, readChange(form, edit));
+      } catch (e) {
+        emit({ type: "problem", que: "El correo no se envió", porque: e instanceof Error ? e.message : String(e) });
+        return { allow: false, always: false };
+      }
+    }
+    return { allow, always };
+  };
   const decideTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
     // Consultar una integración o un conector de la cuenta (buscar un correo) no cambia nada: vale también sin carpeta.
     const reads = integrationTool(toolName, msg.integrations)?.reads === true || connectorTool(toolName)?.reads === true;
@@ -320,7 +337,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         const rule = d.kind === "ask" ? d.rule : shell ? commandRule(String(input.command ?? "")) : undefined;
         if (rule && allowedAlways(rule)) return { behavior: "allow", updatedInput: input };
         const why = d.kind === "ask" ? d.reason : "Conversación sin carpeta: este comando no está en la lista de los que solo leen. Si lo permites, Alfred lo ejecuta tal cual.";
-        const [allow, always] = await ask(emit, toolName, summarize(await driveCard(toolName, input, msg.integrations), 20_000), await withRecipients(why), rule !== undefined, lastText);
+        const { allow, always } = await askTool(toolName, input, await withRecipients(why), rule !== undefined);
         if (!allow) return reject(toolName, input);
         if (always && rule) rememberAlways(rule);
         return { behavior: "allow", updatedInput: input };
@@ -343,7 +360,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     }
     if (d.kind === "allow" || (d.rule && allowedAlways(d.rule))) return allowed();
     // Para pedir permiso, el comando entero: la persona tiene que poder ver qué va a ejecutar.
-    const [allow, always] = await ask(emit, toolName, summarize(await driveCard(toolName, input, msg.integrations), 20_000), await withRecipients(d.reason), d.rule !== undefined, lastText);
+    const { allow, always } = await askTool(toolName, input, await withRecipients(d.reason), d.rule !== undefined);
     if (!allow) return reject(toolName, input);
     approved = true;
     if (always && d.rule) rememberAlways(d.rule);
@@ -619,6 +636,7 @@ async function judgeWith(juez: string, cid: string, folder: string, prompt: stri
 
 // Los recordatorios que tocan avisan en su conversación (y Excubia los lleva al escritorio y al móvil).
 startReminders((e) => send(e as Outbound & { conversationId?: string }));
+startMailQueue(sendScheduled, (e) => send(e as Outbound & { conversationId?: string }));
 
 onKeyNeeded((id) => send({ type: "integration_key", id }));
 
@@ -644,7 +662,7 @@ rl.on("line", (line) => {
   if (msg.type === "prompt") void runPrompt(msg);
   else if (msg.type === "integration_key") keyArrived(msg.id, msg.headers);
   else if (msg.type === "approval") {
-    pending.get(msg.id)?.(msg.allow, msg.always ?? false);
+    pending.get(msg.id)?.(msg.allow, msg.always ?? false, msg.edit);
     pending.delete(msg.id);
   } else if (msg.type === "stop") {
     if (msg.conversationId) runs.get(msg.conversationId)?.abort();

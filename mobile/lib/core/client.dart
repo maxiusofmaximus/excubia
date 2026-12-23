@@ -330,8 +330,8 @@ class ExcubiaClient {
   }
 
   /// Devuelve false si otra persona (o el escritorio) ya la había respondido.
-  Future<bool> answer(String id, {required bool allow, bool always = false}) async {
-    final a = await _post('/v1/approvals/${Uri.encodeComponent(id)}', {'allow': allow, 'always': always});
+  Future<bool> answer(String id, {required bool allow, bool always = false, Map<String, String>? edit}) async {
+    final a = await _post('/v1/approvals/${Uri.encodeComponent(id)}', {'allow': allow, 'always': always, 'edit': ?edit});
     if (a.status == 409) return false;
     if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
     return true;

@@ -254,7 +254,7 @@ pub fn agent_send(state: State<'_, AgentState>, message: Value) -> Result<(), St
     match message.get("type").and_then(Value::as_str) {
         Some("approval") => {
             let id = message["id"].as_str().unwrap_or_default();
-            hub.answer(id, message["allow"].as_bool().unwrap_or(false), message["always"].as_bool().unwrap_or(false), "escritorio")
+            hub.answer_edited(id, message["allow"].as_bool().unwrap_or(false), message["always"].as_bool().unwrap_or(false), message.get("edit").cloned(), "escritorio")
                 .map_err(|e| e.to_string())
         }
         _ => hub.send_raw(message).map_err(|e| e.to_string()),

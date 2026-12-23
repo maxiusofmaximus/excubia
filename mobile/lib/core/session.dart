@@ -1,3 +1,5 @@
+import 'mail.dart';
+
 // Estado de la conversación, derivado solo de los eventos del hub. Es el mismo modelo que el del
 // escritorio (app/src/lib/session.ts), pasado a Dart.
 
@@ -59,7 +61,7 @@ class VerdictEntry extends Entry {
 }
 
 class Approval {
-  const Approval({required this.id, required this.tool, required this.summary, required this.reason, required this.canAlways, this.context});
+  const Approval({required this.id, required this.tool, required this.summary, required this.reason, required this.canAlways, this.context, this.mail});
   final String id;
   final String tool;
   final String summary;
@@ -67,6 +69,8 @@ class Approval {
   final bool canAlways;
   /// Lo último que dijo Alfred antes de pedirlo: el porqué, como en Duet.
   final String? context;
+  /// Si es un correo: lo que se puede corregir antes de permitirlo.
+  final MailForm? mail;
 }
 
 class Problem {
@@ -316,6 +320,7 @@ Session _reduce(Session s, Map<String, dynamic> e) {
           reason: _s(e, 'reason'),
           canAlways: e['canAlways'] == true,
           context: e['context'] is String && (e['context'] as String).isNotEmpty ? e['context'] as String : null,
+          mail: e['mail'] is Map ? MailForm.fromJson((e['mail'] as Map).cast<String, dynamic>()) : null,
         ),
       ]);
     case 'approval_answered':

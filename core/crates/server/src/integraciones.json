@@ -95,7 +95,7 @@
     "cabeceras": {},
     "clave": { "necesaria": true, "tipo": "microsoft", "cabecera": "Authorization", "formato": "Bearer {}", "pista": "ID de aplicación (cliente)", "donde": "https://entra.microsoft.com/#view=Microsoft_AAD_RegisteredApps.ApplicationsListBlade", "para": "El ID de aplicación (cliente) de un registro de Microsoft Entra con la plataforma «Aplicaciones móviles y de escritorio» y los permisos Mail.ReadWrite y Mail.Send. Luego entras con la cuenta de Outlook que quieras." },
     "lectura": false,
-    "libres": ["search_messages", "get_message", "list_folders", "list_drafts", "list_attachments", "download_attachment"],
+    "libres": ["search_messages", "get_message", "list_folders", "list_drafts", "list_attachments", "download_attachment", "list_scheduled"],
     "web": "https://learn.microsoft.com/graph/outlook-mail-concept-overview"
   },
   {

@@ -56,6 +56,13 @@ export async function freshHeaders(id: string, timeoutMs = 20_000): Promise<Head
   return w.promise;
 }
 
+/** Igual, pero también recién abierta Excubia, cuando ningún turno ha traído aún esa cuenta (un correo programado). */
+export async function wakeHeaders(id: string): Promise<Headers | undefined> {
+  if (!entries.has(id)) entries.set(id, { url: "", headers: {}, at: 0 });
+  const h = await freshHeaders(id);
+  return h?.Authorization ? h : undefined;
+}
+
 /** La cabecera Authorization de verdad para lo que Excubia consulta por su cuenta (destinatarios, nombres de archivo). */
 export async function authorization(id: string, list: Integration[] = []): Promise<string | undefined> {
   const h = list.find((i) => i.id === id)?.headers?.Authorization;

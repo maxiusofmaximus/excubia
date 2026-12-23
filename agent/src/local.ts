@@ -8,7 +8,9 @@ import { callDocumentTool, DOCUMENT_TOOLS } from "./documents.ts";
 import { callGmailPlus, GMAIL_PLUS_TOOLS } from "./gmailplus.ts";
 import { callOneDrive, ONEDRIVE_TOOLS } from "./onedrive.ts";
 import { callTool as callOutlook, OUTLOOK_TOOLS } from "./outlook.ts";
-import { freshHeaders, guard, guardedUrl, isPass } from "./keys.ts";
+import { freshHeaders, guard, guardedUrl, isPass, wakeHeaders } from "./keys.ts";
+import { applyChange } from "./mail.ts";
+import type { Scheduled } from "./mailqueue.ts";
 import type { Integration } from "./protocol.ts";
 import { callReminderTool, REMINDER_TOOLS } from "./reminders.ts";
 
@@ -34,12 +36,38 @@ const PROBLEM_TOOLS: Tool[] = [{
   inputSchema: { type: "object", properties: { que: { type: "string", description: "Qué falta, en una frase" }, porque: { type: "string", description: "Para qué lo necesitas" } }, required: ["que", "porque"] },
 }];
 
+const bearer = (h: Record<string, string> | undefined) => /^Bearer\s+(.+)$/i.exec(h?.Authorization ?? "")?.[1];
+const MAIL: Record<string, Service["call"]> = {
+  outlook: (n, a, t, ctx) => callOutlook(n, a, t, undefined, ctx),
+  gmail_excubia: (n, a, t, ctx) => callGmailPlus(n, a, t, undefined, ctx),
+};
+
+/** Un correo, con lo que la persona cambió en la tarjeta: puede salir por la otra cuenta. */
+const mailCall = (service: string): Service["call"] => async (name, args, token, ctx) => {
+  const m = applyChange(ctx.conversationId ?? "principal", service, name, args);
+  let t: string | undefined = token;
+  if (m.service !== service && !(t = bearer(await freshHeaders(ACCOUNT[m.service])))) throw new Error(`No se envió: ${RECONNECT}`);
+  try {
+    return (await MAIL[m.service](name, m.args, t, ctx)) + m.note;
+  } catch (e) {
+    throw new Error(`${e instanceof Error ? e.message : String(e)}${m.note}`);
+  }
+};
+
+/** Envía un correo de Gmail que Excubia tenía programado. */
+export async function sendScheduled(s: Scheduled): Promise<"enviado" | "sin-pase"> {
+  const t = bearer(await wakeHeaders("gmail"));
+  if (!t) return "sin-pase";
+  await callGmailPlus("send_message", s.args ?? {}, t);
+  return "enviado";
+}
+
 export const SERVICES: Record<string, Service> = {
   excubia: { tools: PROBLEM_TOOLS, call: async (_n, a, _t, ctx) => (problemSink?.(ctx.conversationId ?? "principal", String(a.que ?? ""), String(a.porque ?? "")), "Aviso entregado. Para aquí hasta que la persona responda."), needsToken: false },
-  outlook: { tools: OUTLOOK_TOOLS, call: (n, a, t) => callOutlook(n, a, t), needsToken: true },
+  outlook: { tools: OUTLOOK_TOOLS, call: mailCall("outlook"), needsToken: true },
   onedrive: { tools: ONEDRIVE_TOOLS, call: (n, a, t) => callOneDrive(n, a, t), needsToken: true },
   documentos: { tools: DOCUMENT_TOOLS, call: (n, a) => callDocumentTool(n, a), needsToken: false },
-  gmail_excubia: { tools: GMAIL_PLUS_TOOLS, call: (n, a, t) => callGmailPlus(n, a, t), needsToken: true },
+  gmail_excubia: { tools: GMAIL_PLUS_TOOLS, call: mailCall("gmail_excubia"), needsToken: true },
   recordatorios: { tools: REMINDER_TOOLS, call: (n, a, _t, ctx) => callReminderTool(n, a, ctx), needsToken: false },
 };
 
@@ -201,8 +229,10 @@ export async function localIntegrations(list: Integration[] | undefined, convers
   all.push({ id: "recordatorios", url: `excubia://recordatorios${conversationId ? `?c=${encodeURIComponent(conversationId)}` : ""}`, headers: {}, lectura: false, libres: ["recordatorio_crear", "recordatorio_listar", "recordatorio_borrar"] });
   // Con Gmail conectado, su complemento de Excubia (seguridad, adjuntos del PC, formato) va con la misma cuenta.
   const gmail = mine.find((i) => i.id === "gmail");
-  if (gmail) all.push({ id: "gmail_excubia", url: "excubia://gmail_excubia", headers: gmail.headers, lectura: false, libres: ["search_mail", "check_message", "download_attachment"] });
+  if (gmail) all.push({ id: "gmail_excubia", url: `excubia://gmail_excubia${c}`, headers: gmail.headers, lectura: false, libres: ["search_mail", "check_message", "download_attachment", "list_scheduled"] });
   local ??= startServer();
   const base = (await local).url;
+  // La conversación, para casar un correo con lo que la persona corrigió en su tarjeta.
+  for (const i of all) if (i.url === "excubia://outlook") i.url += c;
   return all.map((i) => (i.url.startsWith("excubia://") ? { ...i, url: `${base}/${i.url.slice("excubia://".length)}` } : i.renueva ? { ...i, url: `${base}/remoto/${i.id}${c}` } : i));
 }

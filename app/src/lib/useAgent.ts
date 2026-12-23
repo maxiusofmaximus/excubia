@@ -66,8 +66,8 @@ export function useAgent() {
     [open],
   );
 
-  const answer = useCallback(async (id: string, allow: boolean, always = false) => {
-    await send({ type: "approval", id, allow, always });
+  const answer = useCallback(async (id: string, allow: boolean, always = false, edit?: Record<string, string>) => {
+    await send({ type: "approval", id, allow, always, ...(edit ? { edit } : {}) });
   }, []);
 
   const stop = useCallback(() => (current.current ? invoke("conversation_stop", { id: current.current }) : Promise.resolve()), []);

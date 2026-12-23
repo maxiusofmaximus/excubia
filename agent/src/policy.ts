@@ -46,6 +46,7 @@ function connectorAsk(c: { service: string; tool: string }, toolName: string, ac
   const mail = /gmail/i.test(c.service) ? "Gmail" : /outlook/i.test(c.service) ? "Outlook" : undefined;
   let what = `usar «${t}» de ${c.service}, que puede crear o cambiar algo en tu cuenta`;
   if (mail && /^(send_message|reply|forward)/.test(t)) what = `enviar un correo desde tu ${mail}`;
+  else if (mail && t === "cancel_scheduled") what = `cancelar un correo programado de tu ${mail}`;
   else if (mail && /draft/.test(t)) what = t.startsWith("delete") ? `borrar un borrador de tu ${mail}` : `crear o cambiar un borrador en tu ${mail}`;
   else if (mail && /trash/.test(t)) what = t.startsWith("untrash") ? `sacar correos de la papelera de tu ${mail}` : `mover correos a la papelera de tu ${mail}`;
   else if (mail && /spam/.test(t)) what = `marcar o desmarcar correos como spam en tu ${mail}`;

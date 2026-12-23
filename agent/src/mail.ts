@@ -1,0 +1,121 @@
+// La tarjeta de un correo se puede corregir antes de permitirla: cuenta, destinatarios, asunto, texto y hora. Lo que
+// cambia la persona lo aplica Excubia al ejecutar la llamada (en su servidor local), no el motor: así vale igual para
+// los cuatro y el motor no puede enviar otra cosa.
+import { authorization } from "./keys.ts";
+import { findScheduled, type Account } from "./mailqueue.ts";
+import type { Integration } from "./protocol.ts";
+import { when } from "./reminders.ts";
+
+type Args = Record<string, unknown>;
+export const MAIL_FIELDS = ["to", "cc", "bcc", "subject", "body", "cuando"] as const;
+export type MailField = (typeof MAIL_FIELDS)[number];
+export type MailForm = { cuenta: Account; cuentas: Array<{ id: Account; nombre: string }>; campos: MailField[]; valores: Partial<Record<MailField, string>>; borrador: boolean };
+export type MailChange = { cuenta?: Account; campos: Partial<Record<MailField, string>> };
+
+const SERVICE: Record<string, Account> = { outlook: "outlook", gmail_excubia: "gmail" };
+const LABEL: Record<Account, string> = { gmail: "Gmail", outlook: "Outlook" };
+const FIELDS: Record<string, MailField[]> = {
+  send_message: ["to", "cc", "bcc", "subject", "body", "cuando"],
+  create_draft: ["to", "cc", "bcc", "subject", "body"],
+  reply: ["body", "cuando"],
+  forward: ["to", "body", "cuando"],
+  update_draft: ["to", "cc", "bcc", "subject", "body"],
+};
+const parse = (toolName: string) => {
+  const m = /^mcp__(outlook|gmail_excubia)__(.+)$/.exec(toolName);
+  return m ? { service: m[1], tool: m[2], cuenta: SERVICE[m[1]] } : undefined;
+};
+const text = (v: unknown): string => (Array.isArray(v) ? v.map(String).join(", ") : v == null ? "" : String(v)).replace(/\r\n/g, "\n").trim();
+
+/** La dirección de la cuenta conectada; si no contesta pronto, basta con el nombre del servicio. */
+async function address(id: Account, list: Integration[], f: typeof fetch): Promise<string> {
+  try {
+    const auth = await authorization(id, list);
+    if (!auth) return LABEL[id];
+    const url = id === "gmail" ? "https://gmail.googleapis.com/gmail/v1/users/me/profile" : "https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName";
+    const r = await f(url, { headers: { authorization: auth }, signal: AbortSignal.timeout(4000) });
+    const d = r.ok ? ((await r.json()) as { emailAddress?: string; mail?: string; userPrincipalName?: string }) : {};
+    const a = d.emailAddress ?? d.mail ?? d.userPrincipalName;
+    return a ? `${LABEL[id]} (${a})` : LABEL[id];
+  } catch {
+    return LABEL[id];
+  }
+}
+
+/** Lo que la tarjeta deja cambiar de este correo, o nada si no es un correo (o es código que no se puede editar). */
+export async function mailForm(toolName: string, input: Args, list: Integration[] = [], f: typeof fetch = fetch): Promise<MailForm | undefined> {
+  const p = parse(toolName);
+  if (!p || !FIELDS[p.tool] || "code" in input) return undefined;
+  const campos = p.tool === "update_draft" ? FIELDS[p.tool].filter((k) => k in input) : FIELDS[p.tool];
+  // Una respuesta vive en el hilo de su cuenta: no se puede mandar desde la otra.
+  const movable = (p.tool === "send_message" || p.tool === "create_draft") && !input.reply_to;
+  const ids = (["gmail", "outlook"] as const).filter((id) => id === p.cuenta || (movable && list.some((i) => i.id === id)));
+  const cuentas = await Promise.all(ids.map(async (id) => ({ id, nombre: await address(id, list, f) })));
+  return { cuenta: p.cuenta, cuentas, campos, valores: Object.fromEntries(campos.map((k) => [k, text(input[k])])), borrador: /draft/.test(p.tool) };
+}
+
+/** Lo que la persona cambió de verdad. Un cambio que la tarjeta no ofrecía es un error, no se ignora. */
+export function readChange(form: MailForm, edit: unknown): MailChange | undefined {
+  if (edit === undefined || edit === null) return undefined;
+  const bad = () => new Error("Los cambios del correo no llegaron bien.");
+  if (typeof edit !== "object" || Array.isArray(edit)) throw bad();
+  const campos: MailChange["campos"] = {};
+  let cuenta: Account | undefined;
+  for (const [k, v] of Object.entries(edit)) {
+    if (typeof v !== "string" || v.length > 500_000) throw bad();
+    if (k === "cuenta") {
+      const c = form.cuentas.find((x) => x.id === v);
+      if (!c) throw bad();
+      if (c.id !== form.cuenta) cuenta = c.id;
+    } else {
+      const f = form.campos.find((x) => x === k);
+      if (!f) throw bad();
+      if (text(v) !== (form.valores[f] ?? "")) campos[f] = text(v);
+    }
+  }
+  return cuenta || Object.keys(campos).length ? { cuenta, campos } : undefined;
+}
+
+type Approved = { service: string; tool: string; key: string; change?: MailChange; used: boolean };
+const approved = new Map<string, Approved[]>();
+const keyOf = (a: Args) => JSON.stringify(Object.keys(a).sort().map((k) => [k, k === "attachments" ? [a[k]].flat() : typeof a[k] === "boolean" ? a[k] : text(a[k])]).filter(([, v]) => v !== "" && !(Array.isArray(v) && !v.length)));
+
+/** La persona permitió este correo, con o sin cambios. */
+export function approveMail(conversationId: string, toolName: string, input: Args, change?: MailChange): void {
+  const p = parse(toolName);
+  if (p) approved.set(conversationId, [...(approved.get(conversationId) ?? []), { service: p.service, tool: p.tool, key: keyOf(input), change, used: false }]);
+}
+export function forgetMail(conversationId: string): void {
+  approved.delete(conversationId);
+}
+
+/** Los datos con los que se ejecuta la llamada: los del motor con los cambios de la persona encima. */
+export function applyChange(conversationId: string, service: string, tool: string, args: Args): { service: string; args: Args; note: string } {
+  const same = (approved.get(conversationId) ?? []).filter((x) => x.service === service && x.tool === tool);
+  const key = keyOf(args);
+  const hit = same.find((x) => !x.used && x.key === key);
+  if (!hit) {
+    if (same.some((x) => x.change && x.used && x.key === key)) throw new Error("Este correo ya se hizo con los cambios de la persona. No lo repitas.");
+    // Permitió un correo corregido y llega otro distinto: antes que mandar el que no aprobó, no se manda.
+    if (same.some((x) => x.change && !x.used)) throw new Error("No se envió: la persona corrigió el correo en la tarjeta y esta llamada no coincide con la que aprobó. Vuelve a proponerlo.");
+    return { service, args, note: "" };
+  }
+  hit.used = true;
+  if (!hit.change) return { service, args, note: "" };
+  const { cuenta, campos } = hit.change;
+  const out: Args = { ...args, ...campos };
+  const said = [...(cuenta ? [`cuenta: ${LABEL[cuenta]}`] : []), ...Object.entries(campos).map(([k, v]) => `${k}: ${v || "(vacío)"}`)];
+  return { service: cuenta ? (cuenta === "gmail" ? "gmail_excubia" : "outlook") : service, args: out, note: `\nLa persona lo corrigió en la tarjeta antes de permitirlo; se usó su versión:\n${said.join("\n")}` };
+}
+
+/** Para la tarjeta de cancelar: qué correo es, no solo su id. */
+export function mailCard(toolName: string, input: Args): Args {
+  const p = parse(toolName);
+  if (p?.tool !== "cancel_scheduled") return input;
+  try {
+    const s = findScheduled(p.cuenta, input.id);
+    return { to: s.para, subject: s.asunto, cuando: when(s.cuando) };
+  } catch {
+    return input;
+  }
+}

@@ -7,7 +7,9 @@ import path from "node:path";
 import { excubiaDocs } from "./documents.ts";
 import { htmlToText, textToHtml } from "./mailbody.ts";
 import { checkMail, RISKY_EXT } from "./mailcheck.ts";
+import { describeScheduled, findScheduled, schedule, sendAt, unschedule } from "./mailqueue.ts";
 import { privatePlace } from "./policy.ts";
+import { when } from "./reminders.ts";
 
 const GRAPH = "https://graph.microsoft.com/v1.0";
 const LIST_FIELDS = "id,subject,from,receivedDateTime,isRead,hasAttachments,bodyPreview";
@@ -27,6 +29,8 @@ const bodyText = { type: "string", description: "Texto del correo, sin HTML: pá
 const files = { type: "array", items: { type: "string" }, description: "Rutas completas de archivos a adjuntar (hasta 150 MB cada uno)." };
 const folder = { type: "string", description: "inbox, sentitems, drafts, deleteditems, junkemail, archive o el id de una carpeta de list_folders." };
 
+const whenField = { type: "string", description: "Solo si pide enviarlo más tarde: fecha y hora del PC, como 2026-12-24T06:00. Lo guarda y lo envía Outlook, aunque el PC esté apagado." };
+
 export const OUTLOOK_TOOLS: Tool[] = [
   { name: "search_messages", description: "Busca correos (los más recientes primero si no hay búsqueda). Devuelve id, asunto, remitente, fecha y un extracto.", inputSchema: { type: "object", properties: { query: { type: "string", description: "Palabras a buscar (remitente, asunto o texto). Vacío: los últimos." }, folder: { ...folder, description: `Carpeta (por defecto inbox). ${folder.description}` }, unread_only: { type: "boolean" }, top: { type: "number", description: "Cuántos (1-25, por defecto 10)." } } } },
   { name: "get_message", description: "Lee un correo entero (texto, remitente, destinatarios y fecha).", inputSchema: { type: "object", properties: { id }, required: ["id"] } },
@@ -36,9 +40,12 @@ export const OUTLOOK_TOOLS: Tool[] = [
   { name: "download_attachment", description: "Descarga un adjunto a Documentos\\Excubia\\Adjuntos y devuelve su ruta (para leerlo, por ejemplo con word_leer o Read).", inputSchema: { type: "object", properties: { id, attachment_id: { type: "string", description: "El id que da list_attachments." } }, required: ["id", "attachment_id"] } },
   { name: "create_draft", description: "Guarda un borrador (no lo envía), con adjuntos si hace falta.", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, subject: { type: "string" }, body: bodyText, attachments: files }, required: ["to", "subject", "body"] } },
   { name: "add_attachment", description: "Adjunta archivos a un borrador que ya existe (no lo envía).", inputSchema: { type: "object", properties: { id: { type: "string", description: "El id del borrador (sale en list_drafts)." }, attachments: files }, required: ["id", "attachments"] } },
-  { name: "send_message", description: "Envía un correo nuevo, con adjuntos si hace falta.", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, bcc: recipients, subject: { type: "string" }, body: bodyText, attachments: files }, required: ["to", "subject", "body"] } },
-  { name: "reply", description: "Responde a un correo (reply_all: a todos), con adjuntos si hace falta; el hilo va citado debajo.", inputSchema: { type: "object", properties: { id, body: bodyText, reply_all: { type: "boolean" }, attachments: files }, required: ["id", "body"] } },
-  { name: "forward", description: "Reenvía un correo (con sus adjuntos), con un texto propio encima y más adjuntos si hace falta.", inputSchema: { type: "object", properties: { id, to: recipients, body: bodyText, attachments: files }, required: ["id", "to"] } },
+  { name: "send_message", description: "Envía un correo nuevo, ahora o programado para una hora («cuando»), con adjuntos si hace falta.", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, bcc: recipients, subject: { type: "string" }, body: bodyText, attachments: files, cuando: whenField }, required: ["to", "subject", "body"] } },
+  { name: "reply", description: "Responde a un correo (reply_all: a todos), con adjuntos si hace falta; el hilo va citado debajo.", inputSchema: { type: "object", properties: { id, body: bodyText, reply_all: { type: "boolean" }, attachments: files, cuando: whenField }, required: ["id", "body"] } },
+  { name: "forward", description: "Reenvía un correo (con sus adjuntos), con un texto propio encima y más adjuntos si hace falta.", inputSchema: { type: "object", properties: { id, to: recipients, body: bodyText, attachments: files, cuando: whenField }, required: ["id", "to"] } },
+  { name: "update_draft", description: "Cambia un borrador que ya existe: solo los campos que des (el texto se reemplaza entero). No lo envía.", inputSchema: { type: "object", properties: { id: { type: "string", description: "El id del borrador (sale en list_drafts)." }, to: recipients, cc: recipients, bcc: recipients, subject: { type: "string" }, body: bodyText }, required: ["id"] } },
+  { name: "list_scheduled", description: "Los correos de Outlook programados con Excubia que aún no han salido, con su id.", inputSchema: { type: "object", properties: {} } },
+  { name: "cancel_scheduled", description: "Cancela un correo programado que aún no ha salido. Para cambiarlo: cancélalo y prográmalo de nuevo.", inputSchema: { type: "object", properties: { id: { type: "string", description: "El id que da list_scheduled." } }, required: ["id"] } },
   { name: "move_message", description: "Mueve un correo a otra carpeta.", inputSchema: { type: "object", properties: { id, folder }, required: ["id", "folder"] } },
   { name: "trash_message", description: "Mueve un correo a Elementos eliminados.", inputSchema: { type: "object", properties: { id }, required: ["id"] } },
   { name: "mark_read", description: "Marca un correo como leído o no leído.", inputSchema: { type: "object", properties: { id, read: { type: "boolean" } }, required: ["id", "read"] } },
@@ -99,6 +106,18 @@ function message(a: Args) {
   return { subject: str(a.subject), body: { contentType: "HTML", content: textToHtml(str(a.body)) }, toRecipients: to, ccRecipients: toRecipients(a.cc), bccRecipients: toRecipients(a.bcc) };
 }
 
+/** El id no cambia aunque Outlook mueva el correo de carpeta: hace falta para cancelar uno programado. */
+const IMMUTABLE = { prefer: 'IdType="ImmutableId"' };
+/** PidTagDeferredSendTime: Exchange guarda el correo y lo envía a esa hora (UTC). */
+const deferred = (at: number) => ({ singleValueExtendedProperties: [{ id: "SystemTime 0x3FEF", value: new Date(at).toISOString() }] });
+const addressesOf = (r: ReturnType<typeof toRecipients>) => r.map((x) => x.emailAddress.address).join(", ");
+
+async function sendLater(f: Fetch, token: string, graphId: string, at: number, asunto: string, para: string, conversationId?: string): Promise<string> {
+  await graph(f, token, "POST", `/me/messages/${enc(graphId)}/send`, undefined, IMMUTABLE);
+  const s = schedule({ cuenta: "outlook", cuando: at, para, asunto, graphId, conversationId });
+  return `Programado en Outlook para el ${when(at)} (id ${s.id}). Lo envía Microsoft aunque el PC esté apagado. Se puede cancelar con cancel_scheduled.`;
+}
+
 /** El texto nuevo encima del hilo citado que Outlook dejó en el borrador de respuesta. */
 export function withQuote(ours: string, quoted: string): string {
   const mine = /<body[^>]*>([\s\S]*)<\/body>/i.exec(ours)?.[1] ?? ours;
@@ -130,7 +149,7 @@ async function graph(f: Fetch, token: string, method: string, path: string, body
 }
 
 /** Ejecuta una herramienta y devuelve el texto para el modelo. */
-export async function callTool(name: string, a: Args, token: string, f: Fetch = fetch): Promise<string> {
+export async function callTool(name: string, a: Args, token: string, f: Fetch = fetch, ctx: { conversationId?: string } = {}): Promise<string> {
   const top = Math.min(25, Math.max(1, Number(a.top) || 10));
   switch (name) {
     case "search_messages": {
@@ -196,8 +215,33 @@ export async function callTool(name: string, a: Args, token: string, f: Fetch = 
       await attach(f, token, need(a, "id"), files);
       return `Adjuntado(s) al borrador: ${files.map((x) => x.name).join(", ")}. No se envió.`;
     }
+    case "update_draft": {
+      const patch = {
+        ...("to" in a ? { toRecipients: toRecipients(a.to) } : {}), ...("cc" in a ? { ccRecipients: toRecipients(a.cc) } : {}), ...("bcc" in a ? { bccRecipients: toRecipients(a.bcc) } : {}),
+        ...("subject" in a ? { subject: str(a.subject) } : {}), ...("body" in a ? { body: { contentType: "HTML", content: textToHtml(str(a.body)) } } : {}),
+      };
+      if (!Object.keys(patch).length) throw new Error("Falta qué cambiar del borrador.");
+      const did = enc(need(a, "id"));
+      if (!(await graph(f, token, "GET", `/me/messages/${did}?$select=isDraft`))?.isDraft) throw new Error("Ese correo no es un borrador: no se cambia.");
+      await graph(f, token, "PATCH", `/me/messages/${did}`, patch);
+      return "Borrador cambiado. No se envió.";
+    }
+    case "list_scheduled":
+      return describeScheduled("outlook");
+    case "cancel_scheduled": {
+      const s = findScheduled("outlook", a.id);
+      await graph(f, token, "POST", `/me/messages/${enc(s.graphId ?? "")}/move`, { destinationId: "deleteditems" }, IMMUTABLE);
+      unschedule(s.id);
+      return `Cancelado: «${s.asunto}» para ${s.para} ya no sale. Quedó en Elementos eliminados.`;
+    }
     case "send_message": {
       const files = attachmentFiles(a.attachments);
+      const at = sendAt(a.cuando);
+      if (at) {
+        const d = await graph(f, token, "POST", "/me/messages", { ...message(a), ...deferred(at) }, IMMUTABLE);
+        await attach(f, token, d.id, files);
+        return sendLater(f, token, d.id, at, str(a.subject), addressesOf(toRecipients(a.to)), ctx.conversationId);
+      }
       if (!files.length) {
         await graph(f, token, "POST", "/me/sendMail", { message: message(a), saveToSentItems: true });
         return "Enviado.";
@@ -214,12 +258,14 @@ export async function callTool(name: string, a: Args, token: string, f: Fetch = 
       const to = toRecipients(a.to);
       if (forward && !to.length) throw new Error("Falta a quién va («to»).");
       const files = attachmentFiles(a.attachments);
+      const at = sendAt(a.cuando);
       // Un borrador de respuesta (con el hilo citado que pone Outlook), el texto de Alfred delante en HTML, los
       // adjuntos y se envía: así la respuesta tiene el mismo formato que un correo nuevo.
       const kind = forward ? "createForward" : a.reply_all ? "createReplyAll" : "createReply";
-      const d = await graph(f, token, "POST", `/me/messages/${enc(need(a, "id"))}/${kind}`);
-      await graph(f, token, "PATCH", `/me/messages/${enc(d.id)}`, { body: { contentType: "HTML", content: withQuote(textToHtml(str(a.body)), str(d.body?.content)) }, ...(forward ? { toRecipients: to } : {}) });
+      const d = await graph(f, token, "POST", `/me/messages/${enc(need(a, "id"))}/${kind}`, undefined, at ? IMMUTABLE : {});
+      await graph(f, token, "PATCH", `/me/messages/${enc(d.id)}`, { body: { contentType: "HTML", content: withQuote(textToHtml(str(a.body)), str(d.body?.content)) }, ...(forward ? { toRecipients: to } : {}), ...(at ? deferred(at) : {}) }, at ? IMMUTABLE : {});
       await attach(f, token, d.id, files);
+      if (at) return sendLater(f, token, d.id, at, str(d.subject), addressesOf(forward ? to : (d.toRecipients ?? [])), ctx.conversationId);
       await graph(f, token, "POST", `/me/messages/${enc(d.id)}/send`);
       return forward ? "Reenviado." : "Respuesta enviada.";
     }

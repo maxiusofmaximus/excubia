@@ -6,7 +6,9 @@ import path from "node:path";
 import { excubiaDocs } from "./documents.ts";
 import { htmlToText, textToHtml } from "./mailbody.ts";
 import { checkMail, RISKY_EXT } from "./mailcheck.ts";
+import { describeScheduled, findScheduled, schedule, sendAt, unschedule } from "./mailqueue.ts";
 import { attachmentFiles, toRecipients } from "./outlook.ts";
+import { when } from "./reminders.ts";
 
 type Fetch = typeof fetch;
 type Args = Record<string, unknown>;
@@ -21,12 +23,16 @@ const recipients = { type: "string", description: "Direcciones separadas por com
 const bodyText = { type: "string", description: "Texto del correo, sin HTML: párrafos separados por una línea en blanco, cada línea donde va; listas con «- » (no numeres un solo punto); **negrita** si hace falta. Excubia lo pasa a HTML." };
 const files = { type: "array", items: { type: "string" }, description: "Rutas completas de archivos del PC a adjuntar (hasta 25 MB en total)." };
 
+const whenField = { type: "string", description: "Solo si pide enviarlo más tarde: fecha y hora del PC, como 2026-12-24T06:00. Gmail no deja programar desde otras aplicaciones: lo envía Excubia a esa hora, solo si el PC está encendido con Excubia abierta (díselo)." };
+
 export const GMAIL_PLUS_TOOLS = [
   { name: "search_mail", description: "Busca correos en Gmail incluidos Spam y Papelera (search_threads del servidor oficial no los ve). query con la sintaxis de Gmail: «in:spam», «in:trash», «in:spam newer_than:7d», «from:banco». Devuelve id, remitente, asunto, fecha, carpeta y un extracto; el detalle y la revisión de seguridad, con check_message.", inputSchema: { type: "object", properties: { query: { type: "string", description: "Búsqueda con la sintaxis de Gmail." }, max: { type: "number", description: "Cuántos correos (hasta 30; 15 si no se dice)." } }, required: ["query"] } },
   { name: "check_message", description: "Revisión de seguridad de un correo de Gmail (autenticación SPF/DKIM/DMARC, Responder a de otro dominio, enlaces engañosos, adjuntos peligrosos, píxeles de seguimiento), con su texto. Úsala antes de seguir un enlace, abrir un adjunto o responder a un remitente que no conoces.", inputSchema: { type: "object", properties: { id }, required: ["id"] } },
   { name: "download_attachment", description: "Descarga un adjunto de un correo de Gmail a Documentos\\Excubia\\Adjuntos y devuelve su ruta (para leerlo con word_leer, excel_leer o Read). No descarga archivos que pueden ejecutar algo.", inputSchema: { type: "object", properties: { id, filename: { type: "string", description: "El nombre del adjunto, como lo da get_message." } }, required: ["id", "filename"] } },
   { name: "create_draft", description: "Guarda un borrador en Gmail con el formato de Excubia y archivos del PC adjuntos (no lo envía). Para responder dentro de un hilo, da reply_to (el id del correo).", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, bcc: recipients, subject: { type: "string" }, body: bodyText, attachments: files, reply_to: id }, required: ["to", "body"] } },
-  { name: "send_message", description: "Envía un correo desde Gmail con el formato de Excubia y archivos del PC adjuntos. Para responder dentro de un hilo, da reply_to (el id del correo).", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, bcc: recipients, subject: { type: "string" }, body: bodyText, attachments: files, reply_to: id }, required: ["to", "body"] } },
+  { name: "send_message", description: "Envía un correo desde Gmail, ahora o programado para una hora («cuando»), con el formato de Excubia y archivos del PC adjuntos. Para responder dentro de un hilo, da reply_to (el id del correo).", inputSchema: { type: "object", properties: { to: recipients, cc: recipients, bcc: recipients, subject: { type: "string" }, body: bodyText, attachments: files, reply_to: id, cuando: whenField }, required: ["to", "body"] } },
+  { name: "list_scheduled", description: "Los correos de Gmail programados con Excubia que aún no han salido, con su id.", inputSchema: { type: "object", properties: {} } },
+  { name: "cancel_scheduled", description: "Cancela un correo programado que aún no ha salido. Para cambiarlo: cancélalo y prográmalo de nuevo.", inputSchema: { type: "object", properties: { id: { type: "string", description: "El id que da list_scheduled." } }, required: ["id"] } },
 ];
 
 async function api(f: Fetch, token: string, url: string, init: RequestInit = {}): Promise<any> {
@@ -79,8 +85,15 @@ async function message(f: Fetch, token: string, mid: string) {
   return api(f, token, `${API}/messages/${encodeURIComponent(mid)}?format=full`);
 }
 
-export async function callGmailPlus(name: string, a: Args, token: string, f: Fetch = fetch): Promise<string> {
+export async function callGmailPlus(name: string, a: Args, token: string, f: Fetch = fetch, ctx: { conversationId?: string } = {}): Promise<string> {
   switch (name) {
+    case "list_scheduled":
+      return describeScheduled("gmail");
+    case "cancel_scheduled": {
+      const s = findScheduled("gmail", a.id);
+      unschedule(s.id);
+      return `Cancelado: «${s.asunto}» para ${s.para} ya no sale.`;
+    }
     case "search_mail": {
       const max = Math.min(30, Math.max(1, Number(a.max) || 15));
       const list = await api(f, token, `${API}/messages?q=${encodeURIComponent(str(a.query))}&maxResults=${max}&includeSpamTrash=true`);
@@ -130,6 +143,12 @@ export async function callGmailPlus(name: string, a: Args, token: string, f: Fet
       if (!to.length) throw new Error("Falta a quién va («to»).");
       const fl = attachmentFiles(a.attachments);
       if (fl.reduce((n, x) => n + x.size, 0) > MAX_TOTAL) throw new Error("Los adjuntos pasan de 25 MB: Gmail no los acepta en un correo.");
+      const at = name === "send_message" ? sendAt(a.cuando) : undefined;
+      if (at) {
+        const { cuando: _c, ...args } = a;
+        const s = schedule({ cuenta: "gmail", cuando: at, para: to.join(", "), asunto: str(a.subject), args, conversationId: ctx.conversationId });
+        return `Programado para el ${when(at)} (id ${s.id}). Lo envía Excubia desde Gmail: el PC tiene que estar encendido con Excubia abierta a esa hora; si no, no sale y avisa. Se puede cancelar con cancel_scheduled.`;
+      }
       let subject = str(a.subject), inReplyTo: string | undefined, references: string | undefined, threadId: string | undefined;
       if (a.reply_to) {
         const o = await api(f, token, `${API}/messages/${encodeURIComponent(str(a.reply_to))}?format=metadata&metadataHeaders=Message-ID&metadataHeaders=References&metadataHeaders=Subject`);

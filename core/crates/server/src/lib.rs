@@ -593,11 +593,13 @@ struct ApprovalBody {
     allow: bool,
     #[serde(default)]
     always: bool,
+    #[serde(default)]
+    edit: Option<serde_json::Value>,
 }
 
 async fn approval(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>, body: Bytes) -> Response {
     let Ok(a) = serde_json::from_slice::<ApprovalBody>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
-    match state.hub.answer(&id, a.allow, a.always, "movil") {
+    match state.hub.answer_edited(&id, a.allow, a.always, a.edit, "movil") {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => hub_error(&e),
     }

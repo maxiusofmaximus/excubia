@@ -329,9 +329,9 @@ class Conversation extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<String?> answer(String id, {required bool allow, bool always = false}) async {
+  Future<String?> answer(String id, {required bool allow, bool always = false, Map<String, String>? edit}) async {
     try {
-      final ok = await client.answer(id, allow: allow, always: always);
+      final ok = await client.answer(id, allow: allow, always: always, edit: edit);
       return ok ? null : 'Ya se había respondido desde otro sitio.';
     } on Object catch (e) {
       return e.toString();

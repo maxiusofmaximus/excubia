@@ -1,7 +1,7 @@
 // Estado de una conversación con el agente, derivado solo de sus eventos.
 export type EngineErrorKind = "sin_cuota" | "sin_sesion" | "ocupado" | "tope" | "motor";
 export interface EngineError { kind: EngineErrorKind; titulo: string; queHacer: string; detalle?: string }
-export interface Approval { id: string; tool: string; summary: string; reason: string; canAlways: boolean; context?: string }
+export interface Approval { id: string; tool: string; summary: string; reason: string; canAlways: boolean; context?: string; mail?: import("./mail").MailForm }
 export interface EngineModels { engine: string; current?: string; options: Array<{ value: string; name: string }> }
 export interface Grant { folder: string; grantedAt: string; rules: string[]; never?: string[] }
 /** `stall`: el aviso del vigía (el motor no da señales); se va solo cuando el motor contesta o el turno acaba. */

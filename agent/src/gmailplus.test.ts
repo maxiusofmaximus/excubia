@@ -78,7 +78,7 @@ describe("Gmail: el complemento de Excubia", () => {
   it("va solo si Gmail está conectado; enviar pide tarjeta sin «siempre» y leer la seguridad no", async () => {
     const gmail = { id: "gmail", url: "https://gmailmcp.googleapis.com/mcp/v1", headers: { Authorization: "Bearer G" }, lectura: false, libres: [] };
     const out = await localIntegrations([gmail]);
-    expect(out.find((i) => i.id === "gmail_excubia")).toMatchObject({ headers: { Authorization: "Bearer G" }, libres: ["search_mail", "check_message", "download_attachment"] });
+    expect(out.find((i) => i.id === "gmail_excubia")).toMatchObject({ headers: { Authorization: "Bearer G" }, libres: ["search_mail", "check_message", "download_attachment", "list_scheduled"] });
     expect((await localIntegrations([])).some((i) => i.id === "gmail_excubia")).toBe(false);
     const integrations = out.map((i) => ({ id: i.id, lectura: i.lectura, libres: i.libres }));
     expect(decide("mcp__gmail_excubia__check_message", {}, "C:/x", { integrations })).toEqual({ kind: "allow" });

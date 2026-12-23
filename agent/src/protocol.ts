@@ -1,4 +1,5 @@
 import type { Area, Hallazgo, Veredicto } from "./judge.ts";
+import type { MailForm } from "./mail.ts";
 // Mensajes entre el núcleo (Tauri) y este proceso: una línea JSON por mensaje, por stdin/stdout.
 import type { EngineError } from "./errors.ts";
 import { personalFolders, windowsRegion } from "./folders.ts";
@@ -96,7 +97,8 @@ export function withProject(text: string, p?: ProjectContext, decided: DecidedCo
 
 export type Inbound =
   | { type: "prompt"; text: string; folder: string; integrations?: Integration[]; sessionId?: string; model?: string; mode?: "importante" | "libre"; engine?: "claude" | "opencode" | "antigravity" | "chatgpt"; conversationId?: string; project?: ProjectContext; decisions?: DecidedContext[]; profile?: Record<string, string>; judge?: "auto" | "avisar" | "no"; /** Ronda de corrección tras el juez (1, 2…); sin ella, es un encargo de la persona. */ round?: number; general?: boolean; known?: KnownFolder[]; title?: string; titleAuto?: boolean; copy?: { root: string; branch: string }; recap?: string }
-  | { type: "approval"; id: string; allow: boolean; always?: boolean }
+  /** `edit`: lo que la persona corrigió en la tarjeta de un correo (cuenta y campos). */
+  | { type: "approval"; id: string; allow: boolean; always?: boolean; edit?: unknown }
   | { type: "stop"; conversationId?: string }
   | { type: "list_grants" }
   | { type: "grant"; folder: string }
@@ -117,7 +119,7 @@ export type Outbound =
   | { type: "session"; sessionId: string }
   | { type: "text"; text: string }
   | { type: "tool"; name: string; summary: string }
-  | { type: "approval_request"; id: string; tool: string; summary: string; reason: string; canAlways: boolean; context?: string }
+  | { type: "approval_request"; id: string; tool: string; summary: string; reason: string; canAlways: boolean; context?: string; mail?: MailForm }
   | { type: "denied"; tool: string; summary: string; reason: string }
   | { type: "decision"; id: string; pregunta: string; opciones: string[]; recomendada?: string; porque?: string }
   | { type: "task"; titulo: string; estado: "pendiente" | "en curso" | "para revisar" | "hecho" | "quitar"; antes?: string }
@@ -177,4 +179,4 @@ export function summarize(input: Record<string, unknown>, max = 200): string {
     .slice(0, max);
 }
 
-const FIELD_LABEL: Record<string, string> = { fileId: "Archivo", to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", summary: "Título", title: "Título", start: "Empieza", end: "Termina", attendees: "Invitados", body: "Texto", text: "Texto", content: "Texto", contenido: "Contenido", attachments: "Adjuntos", reply_to: "En respuesta al correo", hojas: "Hojas", plantilla: "A partir de", origen: "De", destino: "Archivo nuevo", cambios: "Cambios", celdas: "Celdas", reemplazar: "Sobrescribir si existe", textContent: "Texto", base64Content: "Contenido", contentMimeType: "Tipo", parentId: "Carpeta", emailAddress: "Con", permissionId: "Con", chatSpaceId: "Con el espacio de Chat", role: "Permiso", expirationTime: "Caduca", emailMessage: "Mensaje", replyContent: "Respuesta", disableConversionToGoogleType: "Sin convertir a formato de Google" };
+const FIELD_LABEL: Record<string, string> = { fileId: "Archivo", to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", summary: "Título", title: "Título", start: "Empieza", end: "Termina", attendees: "Invitados", body: "Texto", text: "Texto", content: "Texto", contenido: "Contenido", attachments: "Adjuntos", cuando: "Enviar el", reply_to: "En respuesta al correo", hojas: "Hojas", plantilla: "A partir de", origen: "De", destino: "Archivo nuevo", cambios: "Cambios", celdas: "Celdas", reemplazar: "Sobrescribir si existe", textContent: "Texto", base64Content: "Contenido", contentMimeType: "Tipo", parentId: "Carpeta", emailAddress: "Con", permissionId: "Con", chatSpaceId: "Con el espacio de Chat", role: "Permiso", expirationTime: "Caduca", emailMessage: "Mensaje", replyContent: "Respuesta", disableConversionToGoogleType: "Sin convertir a formato de Google" };

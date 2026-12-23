@@ -1104,14 +1104,27 @@ impl Hub {
 
     /// Responder una tarjeta. Solo vale la primera respuesta.
     pub fn answer(&self, id: &str, allow: bool, always: bool, origin: &str) -> Result<(), HubError> {
+        self.answer_edited(id, allow, always, None, origin)
+    }
+
+    /// Igual, con lo que la persona corrigió en la tarjeta (un correo: cuenta, destinatarios, texto, hora).
+    pub fn answer_edited(&self, id: &str, allow: bool, always: bool, edit: Option<Value>, origin: &str) -> Result<(), HubError> {
+        let edit = edit.filter(|e| allow && e.is_object());
         if self.lock().pending.remove(id).is_none() {
             return Err(HubError::NotPending);
         }
+        let mut msg = json!({ "type": "approval", "id": id, "allow": allow, "always": always });
+        if let Some(e) = &edit {
+            msg["edit"] = e.clone();
+        }
         self.inbound
-            .send(json!({ "type": "approval", "id": id, "allow": allow, "always": always }))
+            .send(msg)
             .map_err(|_| HubError::AgentGone)?;
         // Se anota en la conversación de la tarjeta (los móviles y el PC la quitan de la vista).
         let mut e = json!({ "type": "approval_answered", "id": id, "allow": allow, "origin": origin });
+        if let Some(edit) = edit {
+            e["edit"] = edit;
+        }
         if let Some(c) = self.conversation_of_card(id) {
             e["conversationId"] = json!(c);
         }
@@ -2028,8 +2041,24 @@ mod tests {
         while rx.try_recv().is_ok() {}
         assert_eq!(hub.answer("a1", true, false, "movil"), Ok(()));
         assert_eq!(hub.answer("a1", false, false, "escritorio"), Err(HubError::NotPending));
+        assert!(hub.history(&id).unwrap().last().unwrap().get("edit").is_none());
         assert_eq!(rx.try_recv().unwrap()["allow"], json!(true));
         assert_eq!(hub.history(&id).unwrap().last().unwrap()["type"], json!("approval_answered"));
+    }
+
+    #[test]
+    fn what_the_person_corrected_reaches_the_agent_and_stays_in_the_conversation() {
+        let (hub, mut rx) = Hub::with_store(temp_store("edit"));
+        let id = hub.prompt("manda el correo", None, Some("D:\\a"), "pc").unwrap();
+        reply(&hub, &id, &[json!({ "type": "approval_request", "id": "a1" }), json!({ "type": "approval_request", "id": "a2" })]);
+        while rx.try_recv().is_ok() {}
+        let edit = json!({ "cuenta": "outlook", "cuando": "2026-12-24T06:00" });
+        hub.answer_edited("a1", true, false, Some(edit.clone()), "movil").unwrap();
+        assert_eq!(rx.try_recv().unwrap()["edit"], edit);
+        assert_eq!(hub.history(&id).unwrap().last().unwrap()["edit"], edit);
+        // Un «No» no lleva cambios.
+        hub.answer_edited("a2", false, false, Some(edit), "movil").unwrap();
+        assert!(rx.try_recv().unwrap().get("edit").is_none());
     }
 
     #[test]

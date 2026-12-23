@@ -14,6 +14,7 @@ import 'decision_card.dart';
 import 'verdict_card.dart';
 import 'theme.dart';
 import 'waiting.dart';
+import 'mail_card.dart';
 
 const _face = {
   Status.idle: 'neutral',
@@ -176,7 +177,8 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                       if (s.copyBranch != null) _copyBanner(s),
                       ..._nextDecision(s),
-                      for (final a in s.approvals) _approval(a),
+                      for (final a in s.approvals)
+                        if (a.mail case final mail?) MailCard(key: Key('tarjeta-${a.id}'), approval: a, mail: mail, onAnswer: ({required allow, always = false, edit}) async => _toast(await c.answer(a.id, allow: allow, always: always, edit: edit))) else _approval(a),
                       for (final p in s.problems) _note(p.stall ? p.que : 'A Alfred le falta algo: ${p.que}', p.porque, p.stall ? Noche.line : Noche.blocked),
                       if (s.check?.missing != null)
                         _note('No pude ejecutar las pruebas: «${s.check!.missing}» no está instalado en este PC',

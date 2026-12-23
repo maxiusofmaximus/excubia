@@ -36,7 +36,7 @@ export function when(ms: number): string {
 /** «2026-12-22T09:00» (hora del PC; sin zona) o con zona; nada más ambiguo. */
 export function parseWhen(s: string): number {
   const t = s.trim();
-  if (!/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?(Z|[+-]\d{2}:?\d{2})?$/.test(t)) throw new Error("«cuando» tiene que ser una fecha y hora como 2026-12-22T09:00 (hora del PC).");
+  if (!/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?(Z|[+-]\d{2}:?\d{2})?$/.test(t)) throw new Error("«cuando» tiene que ser una fecha y hora como 2026-12-22T09:00 (hora del PC).");
   const ms = new Date(/T|\s/.test(t) ? t.replace(" ", "T") : `${t}T09:00`).getTime();
   if (Number.isNaN(ms)) throw new Error("Esa fecha no existe.");
   return ms;
