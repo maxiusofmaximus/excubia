@@ -65,7 +65,7 @@ pub static GOOGLE_DRIVE: Provider = Provider {
     ..GOOGLE_BASE
 };
 
-pub static MICROSOFT: Provider = Provider {
+const MICROSOFT_BASE: Provider = Provider {
     name: "Microsoft",
     // «common»: cuentas personales (Outlook.com, Hotmail) y de trabajo o estudios, si el registro de la app las admite.
     auth: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
@@ -81,12 +81,18 @@ pub static MICROSOFT: Provider = Provider {
     denied: "No diste el permiso en Microsoft.",
 };
 
+pub static MICROSOFT: Provider = MICROSOFT_BASE;
+
+/// OneDrive con el mismo registro de Microsoft, pero con su propia entrada: quien solo quiere el correo no da permiso sobre sus archivos.
+pub static MICROSOFT_ONEDRIVE: Provider = Provider { scopes: "offline_access User.Read Files.ReadWrite", ..MICROSOFT_BASE };
+
 /// El proveedor de un tipo de clave del catálogo («google», «microsoft»).
 pub fn provider(tipo: &str) -> Option<&'static Provider> {
     match tipo {
         "google" => Some(&GOOGLE),
         "google-drive" => Some(&GOOGLE_DRIVE),
         "microsoft" => Some(&MICROSOFT),
+        "microsoft-onedrive" => Some(&MICROSOFT_ONEDRIVE),
         _ => None,
     }
 }
@@ -327,6 +333,14 @@ mod tests {
     fn rechaza_un_cliente_que_no_es_de_google() {
         assert!(connect(&GOOGLE, "gmail", "cualquier-cosa", "x", |_| panic!("no abre el navegador")).is_err());
         assert!(connect(&GOOGLE, "gmail", "1-a.apps.googleusercontent.com", " ", |_| panic!("no abre el navegador")).is_err());
+    }
+
+    #[test]
+    fn onedrive_y_outlook_piden_cada_uno_lo_suyo() {
+        let (o, d) = (provider("microsoft").unwrap(), provider("microsoft-onedrive").unwrap());
+        assert!(o.scopes.contains("Mail.") && !o.scopes.contains("Files."));
+        assert!(d.scopes.contains("Files.ReadWrite") && !d.scopes.contains("Mail."));
+        assert_eq!((d.name, d.token, d.needs_secret), (o.name, o.token, false));
     }
 
     #[test]

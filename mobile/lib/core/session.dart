@@ -360,7 +360,7 @@ Session _reduce(Session s, Map<String, dynamic> e) {
   }
 }
 
-const _serviceNames = {'github': 'GitHub', 'gmail': 'Gmail', 'google_drive': 'Google Drive', 'outlook': 'Outlook', 'supabase': 'Supabase', 'hugging_face': 'Hugging Face'};
+const _serviceNames = {'github': 'GitHub', 'gmail': 'Gmail', 'google_drive': 'Google Drive', 'outlook': 'Outlook', 'onedrive': 'OneDrive', 'supabase': 'Supabase', 'hugging_face': 'Hugging Face'};
 
 /// El nombre de una herramienta de integración para la persona: «mcp__gmail_excubia__create_draft» → «Gmail · create draft».
 String toolLabel(String tool) {

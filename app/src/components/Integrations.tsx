@@ -46,7 +46,7 @@ function SignIn({ i, run }: { i: Integration; run: (cmd: string, args: Record<st
   const [waiting, setWaiting] = useState(false);
   const [own, setOwn] = useState(false);
   const simple = !!i.clienteIncluido && !own;
-  const microsoft = i.clave?.tipo === "microsoft";
+  const microsoft = !!i.clave?.tipo?.startsWith("microsoft");
   const who = microsoft ? "Microsoft" : "Google";
   const connected = !!i.cuenta && !i.faltaClave;
   const connect = async () => {
@@ -139,7 +139,7 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
         )}
       </div>
 
-      {i.clave?.tipo?.startsWith("google") || i.clave?.tipo === "microsoft" ? (
+      {i.clave?.tipo?.startsWith("google") || i.clave?.tipo?.startsWith("microsoft") ? (
         <div className="space-y-2 border-t pt-3"><SignIn i={i} run={run} /></div>
       ) : i.clave && (
         <div className="space-y-2 border-t pt-3">

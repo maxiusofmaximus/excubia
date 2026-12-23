@@ -53,6 +53,14 @@ function connectorAsk(c: { service: string; tool: string }, toolName: string, ac
   else if (mail && /attach/.test(t) && !/^(list|download)/.test(t)) what = `adjuntar archivos a un borrador de tu ${mail}`;
   else if (mail && /^(move|mark)/.test(t)) what = `ordenar tus correos en ${mail} (mover o marcar como leído)`;
   else if (/calendar/i.test(c.service) && /event/.test(t)) what = "crear, cambiar o responder un evento de tu calendario";
+  else if (c.service === "onedrive") {
+    const one: Record<string, string> = {
+      create_file: "crear un archivo en tu OneDrive", create_folder: "crear una carpeta en tu OneDrive", upload_file: "subir un archivo de tu PC a tu OneDrive",
+      update_file: "cambiar el nombre o la carpeta de un archivo de tu OneDrive", share_file: "compartir un archivo de tu OneDrive",
+      unshare_file: "dejar de compartir un archivo de tu OneDrive", trash_file: "mandar un archivo de tu OneDrive a la papelera",
+    };
+    what = one[t] ?? what;
+  }
   else if (/drive/i.test(c.service)) {
     const drive: Record<string, string> = {
       share_file: "compartir un archivo de tu Drive", request_access: "pedir a otra persona acceso a un archivo de Drive (le llega un correo)",
@@ -63,7 +71,7 @@ function connectorAsk(c: { service: string; tool: string }, toolName: string, ac
     what = drive[t] ?? what;
   }
   if (c.service === "documentos") return { kind: "ask", reason: t === "word_crear" ? "Quiere crear un documento Word en tu PC a partir de otro." : t === "word_nuevo" ? "Quiere crear un documento Word nuevo en tu PC." : t === "excel_crear" ? "Quiere crear un libro de Excel en tu PC a partir de otro." : t === "excel_nuevo" ? "Quiere crear un libro de Excel nuevo en tu PC." : t === "pdf_crear" ? "Quiere crear un PDF en tu PC a partir de un documento." : `Quiere usar «${t}» con tus documentos.` };
-  const always = !/^(send|reply|forward|delete|trash|share|deploy|buy|create_project|pause|merge|request_access|update_file)/.test(t);
+  const always = !/^(send|reply|forward|delete|trash|share|deploy|buy|create_project|pause|merge|request_access|update_file|upload_file$|unshare)/.test(t);
   return { kind: "ask", reason: `Quiere ${what} (${account}).`, ...(always ? { rule: `tool:${toolName}` } : {}) };
 }
 

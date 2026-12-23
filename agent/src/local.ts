@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { callHeaders, callWithConfirm, toolCall, type Question } from "./confirm.ts";
 import { callDocumentTool, DOCUMENT_TOOLS } from "./documents.ts";
 import { callGmailPlus, GMAIL_PLUS_TOOLS } from "./gmailplus.ts";
+import { callOneDrive, ONEDRIVE_TOOLS } from "./onedrive.ts";
 import { callTool as callOutlook, OUTLOOK_TOOLS } from "./outlook.ts";
 import { freshHeaders, guard, guardedUrl, isPass } from "./keys.ts";
 import type { Integration } from "./protocol.ts";
@@ -36,6 +37,7 @@ const PROBLEM_TOOLS: Tool[] = [{
 export const SERVICES: Record<string, Service> = {
   excubia: { tools: PROBLEM_TOOLS, call: async (_n, a, _t, ctx) => (problemSink?.(ctx.conversationId ?? "principal", String(a.que ?? ""), String(a.porque ?? "")), "Aviso entregado. Para aquí hasta que la persona responda."), needsToken: false },
   outlook: { tools: OUTLOOK_TOOLS, call: (n, a, t) => callOutlook(n, a, t), needsToken: true },
+  onedrive: { tools: ONEDRIVE_TOOLS, call: (n, a, t) => callOneDrive(n, a, t), needsToken: true },
   documentos: { tools: DOCUMENT_TOOLS, call: (n, a) => callDocumentTool(n, a), needsToken: false },
   gmail_excubia: { tools: GMAIL_PLUS_TOOLS, call: (n, a, t) => callGmailPlus(n, a, t), needsToken: true },
   recordatorios: { tools: REMINDER_TOOLS, call: (n, a, _t, ctx) => callReminderTool(n, a, ctx), needsToken: false },

@@ -97,5 +97,25 @@
     "lectura": false,
     "libres": ["search_messages", "get_message", "list_folders", "list_drafts", "list_attachments", "download_attachment"],
     "web": "https://learn.microsoft.com/graph/outlook-mail-concept-overview"
+  },
+  {
+    "id": "onedrive",
+    "nombre": "OneDrive",
+    "que": "Buscar y leer tus archivos de OneDrive, y crear o subir nuevos",
+    "detalle": "Alfred busca, lee y descarga los archivos de tu OneDrive. Crear, subir, cambiar, compartir o mandar a la papelera siempre te pide permiso con una tarjeta. Va por Microsoft Graph desde tu PC, sin servidores de terceros.",
+    "url": "excubia://onedrive",
+    "cabeceras": {},
+    "clave": {
+      "necesaria": true,
+      "tipo": "microsoft-onedrive",
+      "cabecera": "Authorization",
+      "formato": "Bearer {}",
+      "pista": "ID de aplicación (cliente)",
+      "donde": "https://entra.microsoft.com/#view=Microsoft_AAD_RegisteredApps.ApplicationsListBlade",
+      "para": "El ID de aplicación (cliente) de un registro de Microsoft Entra con la plataforma «Aplicaciones móviles y de escritorio» y el permiso Files.ReadWrite. Luego entras con la cuenta de Microsoft que quieras."
+    },
+    "lectura": false,
+    "libres": ["search_files", "list_folder", "get_file", "read_file", "download_file"],
+    "web": "https://learn.microsoft.com/graph/onedrive-concept-overview"
   }
 ]
