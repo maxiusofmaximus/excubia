@@ -42,6 +42,42 @@ async function address(id: Account, list: Integration[], f: typeof fetch): Promi
   }
 }
 
+type GPart = { filename?: string; headers?: Array<{ name: string; value: string }>; parts?: GPart[] };
+const fileNames = (p: GPart | undefined): string[] => (p ? [...(p.filename ? [p.filename] : []), ...(p.parts ?? []).flatMap(fileNames)] : []);
+
+/** Qué correo se reenvía, se responde o se cambia: la llamada solo trae su id, y la persona tiene que saber cuál es. */
+export async function mailNote(toolName: string, input: Args, list: Integration[] = [], f: typeof fetch = fetch): Promise<string | undefined> {
+  const p = parse(toolName);
+  if (!p || "code" in input) return undefined;
+  const kind = p.tool === "forward" ? "Reenvía" : p.tool === "update_draft" ? "Cambia el borrador" : p.tool === "reply" || input.reply_to ? "Responde a" : undefined;
+  const id = text(input.reply_to || input.id);
+  if (!kind || !id) return undefined;
+  try {
+    const auth = await authorization(p.cuenta, list);
+    if (!auth) throw new Error("sin clave");
+    const get = async (url: string) => {
+      const r = await f(url, { headers: { authorization: auth }, signal: AbortSignal.timeout(5000) });
+      if (!r.ok) throw new Error(String(r.status));
+      return (await r.json()) as any;
+    };
+    let subject: string, from: string, files: string[];
+    if (p.cuenta === "gmail") {
+      const d = await get(`https://gmail.googleapis.com/gmail/v1/users/me/${p.tool === "update_draft" ? "drafts" : "messages"}/${encodeURIComponent(id)}?format=full`);
+      const m = (d.message ?? d).payload as GPart | undefined;
+      const h = (n: string) => m?.headers?.find((x) => x.name.toLowerCase() === n)?.value ?? "";
+      [subject, from, files] = [h("subject"), h("from"), fileNames(m)];
+    } else {
+      const m = await get(`https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(id)}?$select=subject,from,hasAttachments&$expand=attachments($select=name,isInline)`);
+      [subject, from, files] = [text(m.subject), text(m.from?.emailAddress?.address), (m.attachments ?? []).filter((x: any) => !x.isInline).map((x: any) => text(x.name))];
+    }
+    const by = from && p.tool !== "update_draft" ? `, de ${from}` : "";
+    const withFiles = p.tool === "forward" ? (files.length ? `, con sus adjuntos: ${files.join(", ")}` : ", sin adjuntos") : "";
+    return `${kind} «${subject || "(sin asunto)"}»${by}${withFiles}.`.replace(/[\r\n]+/g, " ");
+  } catch {
+    return `${kind} un correo que no pude abrir para decirte cuál es.`;
+  }
+}
+
 /** El servidor oficial de Gmail también redacta y envía, pero sin tarjeta que se pueda corregir ni hora: se usa el de Excubia. */
 export function useOwnMail(toolName: string): string | undefined {
   const m = /^mcp__gmail__(create_draft|update_draft|send_message|reply|forward)$/.exec(toolName);

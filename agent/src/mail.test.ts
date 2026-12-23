@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { callGmailPlus } from "./gmailplus.ts";
 import { localIntegrations } from "./local.ts";
-import { applyChange, approveMail, forgetMail, mailCard, mailForm, readChange, useOwnMail, hideReplaced } from "./mail.ts";
+import { applyChange, approveMail, forgetMail, mailCard, mailForm, mailNote, readChange, useOwnMail, hideReplaced } from "./mail.ts";
 import { fireMail, LATE_MS, schedule, scheduled } from "./mailqueue.ts";
 import { callTool } from "./outlook.ts";
 import type { Integration } from "./protocol.ts";
@@ -67,6 +67,29 @@ describe("corregir un correo en la tarjeta", () => {
     expect(JSON.stringify(await r.json())).toMatch(/Enviado.*cuenta: Outlook/);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ url: "https://graph.microsoft.com/v1.0/me/sendMail", auth: "Bearer outlook-t" });
+  });
+});
+
+describe("la tarjeta dice de qué correo se trata", () => {
+  const urls: string[] = [];
+  const f = (async (u: string) => {
+    urls.push(String(u));
+    const payload = { headers: [{ name: "Subject", value: "Factura" }, { name: "From", value: "Ana <ana@x.com>" }], parts: [{ filename: "" }, { filename: "f.pdf" }] };
+    if (String(u).includes("graph")) return Response.json({ subject: "Acta", from: { emailAddress: { address: "leo@x.com" } }, attachments: [{ name: "a.docx" }, { name: "logo.png", isInline: true }] });
+    return Response.json(String(u).includes("/drafts/") ? { id: "d1", message: { payload } } : { payload });
+  }) as typeof fetch;
+
+  it("reenviar, responder y cambiar un borrador", async () => {
+    expect(await mailNote("mcp__gmail_excubia__forward", { id: "m1", to: "c@x.com" }, both, f)).toBe("Reenvía «Factura», de Ana <ana@x.com>, con sus adjuntos: f.pdf.");
+    expect(await mailNote("mcp__outlook__forward", { id: "o1", to: "c@x.com" }, both, f)).toBe("Reenvía «Acta», de leo@x.com, con sus adjuntos: a.docx.");
+    expect(await mailNote("mcp__gmail_excubia__update_draft", { id: "d1", body: "x" }, both, f)).toBe("Cambia el borrador «Factura».");
+    expect(urls.at(-1)).toContain("/drafts/d1?");
+    expect(await mailNote(GMAIL, { ...mail, reply_to: "m1" }, both, f)).toBe("Responde a «Factura», de Ana <ana@x.com>.");
+  });
+
+  it("uno nuevo no lleva nota; si no se puede ver, se dice", async () => {
+    expect(await mailNote(GMAIL, mail, both, f)).toBeUndefined();
+    expect(await mailNote("mcp__outlook__forward", { id: "o1" }, both, (async () => new Response("", { status: 404 })) as typeof fetch)).toMatch(/no pude abrir/);
   });
 });
 

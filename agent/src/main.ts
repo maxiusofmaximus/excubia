@@ -5,7 +5,7 @@ import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResu
 import { z } from "zod";
 import { commandRule, connectorTool, decide, integrationTool, planAllows, detectInstalls } from "./policy.ts";
 import { localIntegrations, onConfirm, onProblem, sendScheduled } from "./local.ts";
-import { approveMail, forgetMail, mailCard, mailForm, readChange, useOwnMail, type MailForm } from "./mail.ts";
+import { approveMail, forgetMail, mailCard, mailForm, mailNote, readChange, useOwnMail, type MailForm } from "./mail.ts";
 import { startMailQueue } from "./mailqueue.ts";
 import { recordInstalls } from "./installlog.ts";
 import { recipientNote } from "./recipients.ts";
@@ -303,8 +303,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   };
   /** La tarjeta de una herramienta. La de un correo se puede corregir; lo corregido lo aplica Excubia al ejecutarla. */
   const askTool = async (toolName: string, input: Record<string, unknown>, reason: string, canAlways: boolean): Promise<{ allow: boolean; always: boolean }> => {
-    const [form, card] = await Promise.all([mailForm(toolName, input, msg.integrations), driveCard(toolName, mailCard(toolName, input), msg.integrations)]);
-    const [allow, always, edit] = await ask(emit, toolName, summarize(card, 20_000), reason, canAlways, lastText, form);
+    const [form, which, card] = await Promise.all([mailForm(toolName, input, msg.integrations), mailNote(toolName, input, msg.integrations), driveCard(toolName, mailCard(toolName, input), msg.integrations)]);
+    const [allow, always, edit] = await ask(emit, toolName, summarize(card, 20_000), which ? `${reason}\n${which}` : reason, canAlways, lastText, form);
     if (allow && form) {
       try {
         approveMail(cid, toolName, input, readChange(form, edit));
