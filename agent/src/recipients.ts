@@ -8,7 +8,7 @@ import { toRecipients } from "./outlook.ts";
 type Fetch = typeof fetch;
 
 /** Las herramientas que mandan o preparan un correo, por servicio. */
-const SENDS: Record<string, RegExp> = { outlook: /^(send_message|create_draft|forward)$/, gmail: /^(send_message|create_draft|update_draft|forward)$/, gmail_excubia: /^(send_message|create_draft)$/ };
+const SENDS: Record<string, RegExp> = { outlook: /^(send_message|create_draft|update_draft|forward)$/, gmail: /^(send_message|create_draft|update_draft|forward)$/, gmail_excubia: /^(send_message|create_draft|update_draft|forward)$/ };
 
 /** Las direcciones del correo (para, CC, CCO), sin repetir; como lista o separadas por comas. */
 export function addresses(input: Record<string, unknown>): string[] {

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { buildMime, callGmailPlus } from "./gmailplus.ts";
 import { textToHtml } from "./mailbody.ts";
 import { localIntegrations } from "./local.ts";
+import { scheduled } from "./mailqueue.ts";
 import { decide } from "./policy.ts";
 
 const b64u = (s: string | Buffer) => Buffer.from(s).toString("base64").replace(/\+/g, "-").replace(/\//g, "_");
@@ -83,6 +84,62 @@ describe("Gmail: el complemento de Excubia", () => {
     const integrations = out.map((i) => ({ id: i.id, lectura: i.lectura, libres: i.libres }));
     expect(decide("mcp__gmail_excubia__check_message", {}, "C:/x", { integrations })).toEqual({ kind: "allow" });
     expect(decide("mcp__gmail_excubia__send_message", {}, "C:/x", { mode: "libre", integrations })).toEqual({ kind: "ask", reason: "Quiere enviar un correo desde tu Gmail (con la cuenta que conectaste en Integraciones)." });
+  });
+});
+
+describe("cambiar un borrador y reenviar", () => {
+  const RAW = "Subject: Viejo\r\nTo: a@x.com,\r\n b@x.com\r\nIn-Reply-To: <abc@x>\r\nContent-Type: text/plain; charset=iso-8859-1\r\n\r\nA\xf1o\r\n";
+  const server = () => google((c) => (c.url.includes("/attachments/att1") ? { data: b64u("PDF!") } : c.url.includes("format=raw") ? { id: "d1", message: { threadId: "t1", raw: b64u(Buffer.from(RAW, "latin1")) } } : c.url.includes("/drafts/") && c.method === "GET" ? { message: msg } : msg));
+  const sent = (calls: Call[]) => Buffer.from(calls.at(-1)!.body as unknown as Uint8Array).toString("latin1");
+  const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64").slice(0, 40);
+
+  it("cambia solo el destinatario: el resto queda igual, byte a byte", async () => {
+    const { f, calls } = server();
+    expect(await callGmailPlus("update_draft", { id: "d1", to: "c@x.com" }, "G", f)).toMatch(/cambiado.*No se envió/);
+    expect(calls.map((c) => c.method)).toEqual(["GET", "PUT"]);
+    expect(calls[1].url).toBe("https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts/d1?uploadType=multipart");
+    const raw = sent(calls);
+    expect(raw).toContain('{"message":{"threadId":"t1"}}');
+    expect(raw).toContain("Subject: Viejo\r\nIn-Reply-To: <abc@x>\r\nContent-Type: text/plain; charset=iso-8859-1\r\nTo: c@x.com\r\n\r\nA\xf1o\r\n");
+    expect(raw).not.toContain("b@x.com");
+  });
+
+  it("al cambiar el texto conserva asunto, hilo y adjuntos", async () => {
+    const { f, calls } = server();
+    expect(await callGmailPlus("update_draft", { id: "d1", body: "Nuevo texto" }, "G", f)).toContain("lleva 1 adjunto(s)");
+    const raw = sent(calls);
+    for (const x of ["Subject: Viejo", "In-Reply-To: <abc@x>", "b@x.com", 'filename="B # 8.pdf"', Buffer.from("PDF!").toString("base64"), b64("Nuevo texto")]) expect(raw).toContain(x);
+    expect(raw).not.toContain("iso-8859-1");
+    expect(raw.match(/^Subject:/gm)).toHaveLength(1);
+  });
+
+  it("sin cambios no toca nada", async () => {
+    const { f, calls } = server();
+    await expect(callGmailPlus("update_draft", { id: "d1" }, "G", f)).rejects.toThrow(/Falta qué cambiar/);
+    expect(calls).toEqual([]);
+  });
+
+  it("reenvía con el original debajo y sus adjuntos", async () => {
+    const { f, calls } = server();
+    expect(await callGmailPlus("forward", { id: "m1", to: "c@x.com", body: "Mira" }, "G", f)).toBe("Reenviado con 1 adjunto(s).");
+    expect(calls.at(-1)!.url).toContain("/messages/send?");
+    const raw = String(calls.at(-1)!.body);
+    for (const x of ["To: c@x.com", "Subject: Fwd: Solicitud", 'filename="B # 8.pdf"', Buffer.from("PDF!").toString("base64")]) expect(raw).toContain(x);
+    const html = Buffer.from(/text\/html[^\n]*\n[^\n]*\n\r\n([\s\S]*?)--/.exec(raw)![1], "base64").toString("utf8");
+    expect(html.indexOf("Mira")).toBeLessThan(html.indexOf("Mensaje reenviado"));
+    expect(html.indexOf("De: SENA &lt;jalarcon")).toBeLessThan(html.indexOf("Por favor enviar"));
+  });
+
+  it("un reenvío programado se guarda como reenvío y no sale ya", async () => {
+    process.env.EXCUBIA_DATA_DIR = mkdtempSync(path.join(os.tmpdir(), "reenvio-"));
+    try {
+      const { f, calls } = server();
+      expect(await callGmailPlus("forward", { id: "m1", to: "c@x.com", cuando: new Date(Date.now() + 3600_000).toISOString() }, "G", f)).toMatch(/Programado/);
+      expect(calls.every((c) => c.method === "GET")).toBe(true);
+      expect(scheduled("gmail")[0]).toMatchObject({ tool: "forward", asunto: "Fwd: Solicitud", args: { id: "m1", to: "c@x.com" } });
+    } finally {
+      delete process.env.EXCUBIA_DATA_DIR;
+    }
   });
 });
 

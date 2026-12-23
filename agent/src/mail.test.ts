@@ -75,7 +75,9 @@ describe("servidor oficial de Gmail", () => {
     expect(useOwnMail("mcp__gmail__create_draft")).toMatch(/create_draft del servidor gmail_excubia/);
     expect(useOwnMail("mcp__gmail__send_message")).toMatch(/gmail_excubia/);
     expect(useOwnMail("mcp__gmail__reply")).toMatch(/reply_to/);
-    for (const t of ["mcp__gmail__search_threads", "mcp__gmail__update_draft", "mcp__gmail_excubia__create_draft", "mcp__outlook__create_draft"]) expect(useOwnMail(t)).toBeUndefined();
+    expect(useOwnMail("mcp__gmail__update_draft")).toMatch(/update_draft del servidor gmail_excubia/);
+    expect(useOwnMail("mcp__gmail__forward")).toMatch(/forward del servidor gmail_excubia/);
+    for (const t of ["mcp__gmail__search_threads", "mcp__gmail__list_drafts", "mcp__gmail_excubia__create_draft", "mcp__outlook__create_draft"]) expect(useOwnMail(t)).toBeUndefined();
   });
 
   it("no las enseña a los motores, venga la lista en JSON o en SSE", () => {

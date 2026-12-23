@@ -58,7 +58,7 @@ const mailCall = (service: string): Service["call"] => async (name, args, token,
 export async function sendScheduled(s: Scheduled): Promise<"enviado" | "sin-pase"> {
   const t = bearer(await wakeHeaders("gmail"));
   if (!t) return "sin-pase";
-  await callGmailPlus("send_message", s.args ?? {}, t);
+  await callGmailPlus(s.tool ?? "send_message", s.args ?? {}, t);
   return "enviado";
 }
 

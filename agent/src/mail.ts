@@ -44,7 +44,7 @@ async function address(id: Account, list: Integration[], f: typeof fetch): Promi
 
 /** El servidor oficial de Gmail también redacta y envía, pero sin tarjeta que se pueda corregir ni hora: se usa el de Excubia. */
 export function useOwnMail(toolName: string): string | undefined {
-  const m = /^mcp__gmail__(create_draft|send_message|reply)$/.exec(toolName);
+  const m = /^mcp__gmail__(create_draft|update_draft|send_message|reply|forward)$/.exec(toolName);
   if (!m) return undefined;
   const to = m[1] === "reply" ? "send_message con reply_to (el id del correo)" : m[1];
   return `No es un rechazo de la persona: en Excubia esto se hace con ${to} del servidor gmail_excubia, que le deja corregir el correo antes de aprobarlo. Llama ahora a esa herramienta con los mismos datos.`;

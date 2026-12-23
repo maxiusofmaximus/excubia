@@ -9,7 +9,7 @@ import { splitDue } from "./due.ts";
 import { parseWhen, when } from "./reminders.ts";
 
 export type Account = "gmail" | "outlook";
-export type Scheduled = { id: string; cuenta: Account; cuando: number; para: string; asunto: string; conversationId?: string; graphId?: string; args?: Record<string, unknown> };
+export type Scheduled = { id: string; cuenta: Account; cuando: number; para: string; asunto: string; conversationId?: string; graphId?: string; args?: Record<string, unknown>; /** La herramienta que lo envía; si falta, send_message. */ tool?: "forward" };
 type Emit = (e: { type: "reminder"; texto: string; mensaje: string; cuando: number; atrasado: boolean; conversationId?: string }) => void;
 /** Envía uno de Gmail. «sin-pase»: no hubo cómo entrar en la cuenta y seguro que no salió; se puede reintentar. */
 export type SendNow = (s: Scheduled) => Promise<"enviado" | "sin-pase">;
