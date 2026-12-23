@@ -25,6 +25,8 @@ export class CodexEngine {
   /** Quién escucha cada hilo: varias conversaciones pueden trabajar a la vez. */
   private listeners = new Map<string, { note: (method: string, params: any) => void; request: (method: string, params: any) => Promise<unknown> }>();
   private ready?: Promise<void>;
+  /** Cómo quedó cada servidor MCP de cada hilo: Codex lo avisa una vez, a menudo antes de que empiece el turno. */
+  private mcpStates = new Map<string, Map<string, string>>();
 
   private start(): Promise<void> {
     if (this.ready) return this.ready;
@@ -53,6 +55,7 @@ export class CodexEngine {
       for (const p of this.pending.values()) p.reject(new Error(why));
       this.pending.clear();
       this.threads.clear();
+      this.mcpStates.clear();
       this.ready = undefined;
       this.child = undefined;
     };
@@ -100,6 +103,11 @@ export class CodexEngine {
     }
     if (m.method) {
       const id = m.params?.threadId;
+      const mcp = m.method === MCP_STATUS ? mcpState(m.params) : undefined;
+      if (mcp) {
+        const key = String(id ?? "");
+        this.mcpStates.set(key, (this.mcpStates.get(key) ?? new Map()).set(mcp.name, mcp.status));
+      }
       if (id) this.listeners.get(String(id))?.note(m.method, m.params);
       // Avisos sin hilo (p. ej. un error general): a todas las conversaciones en marcha.
       else for (const l of this.listeners.values()) l.note(m.method, m.params);
@@ -151,7 +159,7 @@ export class CodexEngine {
     this.threads.delete(key);
   }
 
-  async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; resume?: string; recap?: string; mcp?: { key: string; config: Record<string, unknown> }; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
+  async prompt(opts: { key: string; text: string; folder: string; model?: string; preamble?: string; resume?: string; recap?: string; mcp?: { key: string; config: Record<string, unknown> }; onMcp?: (servers: Array<{ name: string; status: string }>) => void; send: (m: Outbound) => void; gate: Gate; signal: AbortSignal }): Promise<void> {
     const { send, gate } = opts;
     // Las integraciones (servidores MCP de solo lectura) van en la configuración del hilo.
     const mcpKey = opts.mcp?.key ?? "";
@@ -187,6 +195,10 @@ export class CodexEngine {
       this.threads.set(opts.key, thread);
     }
     send({ type: "session", sessionId: thread.id });
+    for (const key of ["", thread.id]) {
+      const known = this.mcpStates.get(key);
+      if (known) opts.onMcp?.([...known].map(([name, status]) => ({ name, status })));
+    }
 
     const fileChanges = new Map<string, string[]>();
     let turnId: string | undefined;
@@ -203,6 +215,9 @@ export class CodexEngine {
       if (method === "thread/tokenUsage/updated") {
         ctxUsed = p.tokenUsage?.last?.totalTokens ?? ctxUsed;
         ctxSize = p.tokenUsage?.modelContextWindow ?? ctxSize;
+      } else if (method === MCP_STATUS) {
+        const mcp = mcpState(p);
+        if (mcp) opts.onMcp?.([mcp]);
       } else if (method === "thread/compacted") send({ type: "compacted" });
       else if (method === "item/started") {
         const it = p.item;
@@ -303,6 +318,16 @@ export function mcpApprovalCall(p: any): { tool: string; input: Record<string, u
   const tool = meta.tool_name.startsWith("mcp__") ? meta.tool_name : `mcp__${p.serverName}__${meta.tool_name}`;
   const input = meta.tool_params && typeof meta.tool_params === "object" && !Array.isArray(meta.tool_params) ? (meta.tool_params as Record<string, unknown>) : {};
   return { tool, input };
+}
+
+const MCP_STATUS = "mcpServer/startupStatus/updated";
+
+/** Un aviso de arranque de un servidor MCP, con los nombres de estado que usa Excubia; «arrancando» aún no dice nada. */
+export function mcpState(p: { name?: unknown; status?: unknown; failureReason?: unknown } | undefined): { name: string; status: string } | undefined {
+  if (typeof p?.name !== "string") return undefined;
+  if (p.status === "ready") return { name: p.name, status: "connected" };
+  if (p.status === "failed") return { name: p.name, status: p.failureReason === "reauthenticationRequired" ? "needs-auth" : "failed" };
+  return undefined;
 }
 
 /** Un aviso «error» de Codex acaba el turno solo si no va a reintentar (willRetry). */

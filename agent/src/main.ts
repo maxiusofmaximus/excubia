@@ -389,7 +389,10 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     };
     let done: Extract<Outbound, { type: "done" }> | undefined;
     try {
+      // Lo que se supo con otro motor no vale para este: hasta que él lo diga, no se afirma nada.
+      reportIntegrations(msg.integrations?.map((i) => ({ name: i.id, status: "unknown" })), msg.integrations, emit);
       await engine.prompt({
+        onMcp: (servers: Array<{ name: string; status: string }>) => reportIntegrations(servers, msg.integrations, emit),
         // La sesión del motor es de una carpeta: la copia tiene la suya.
         key: msg.copy ? `${cid}:copia` : cid,
         resume: msg.sessionId,

@@ -131,6 +131,7 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/v1/conversations/{id}/costs", get(costs))
         .route("/v1/conversations/{id}/copy/bring", post(bring_copy))
         .route("/v1/profile", get(profile).post(set_profile))
+        .route("/v1/rules/remove", post(remove_rule))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate));
     Router::new()
         .route("/v1/health", get(|| async { Json(json!({ "ok": true, "app": "excubia" })) }))
@@ -546,6 +547,21 @@ async fn costs(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>)
 /// Lo que Alfred sabe de la persona (país, ciudad, moneda, idioma, notas).
 async fn profile(State(state): State<Arc<AppState>>) -> Json<Value> {
     Json(state.hub.profile(None))
+}
+
+/// Retirar un «permitir siempre» desde el móvil. Solo quita permisos; concederlos es cosa del PC o de la tarjeta.
+async fn remove_rule(State(state): State<Arc<AppState>>, body: Bytes) -> Response {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        /// Vacía: las conversaciones sin carpeta.
+        folder: String,
+        rule: String,
+    }
+    let Ok(b) = serde_json::from_slice::<Body>(&body) else { return refuse(StatusCode::BAD_REQUEST, "invalid_body") };
+    match state.hub.send_raw(json!({ "type": "remove_rule", "folder": b.folder, "rule": b.rule })) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => hub_error(&e),
+    }
 }
 
 async fn set_profile(State(state): State<Arc<AppState>>, body: Bytes) -> Response {

@@ -4,6 +4,7 @@ import '../core/client.dart';
 import '../core/controller.dart';
 import 'alerts_ui.dart';
 import 'decision_card.dart';
+import 'permissions_screen.dart';
 import 'profile_screen.dart';
 import 'theme.dart';
 
@@ -138,11 +139,13 @@ class HomeScreen extends StatelessWidget {
                       onSelected: (v) => switch (v) {
                         'olvidar' => onUnpair(),
                         'avisos' => showAlertsSheet(context),
+                        'permisos' => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PermissionsScreen(conversation: c))),
                         'perfil' => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ProfileScreen(conversation: c))),
                         _ => c.reconnectNow(),
                       },
                       itemBuilder: (_) => const [
                         PopupMenuItem(value: 'perfil', child: Text('Sobre ti')),
+                        PopupMenuItem(value: 'permisos', child: Text('Permisos')),
                         PopupMenuItem(value: 'avisos', child: Text('Avisos en este celular')),
                         PopupMenuItem(value: 'reconectar', child: Text('Reconectar')),
                         PopupMenuItem(value: 'olvidar', child: Text('Olvidar este PC')),

@@ -310,6 +310,12 @@ class ExcubiaClient {
   }
 
   /// Retirar lo que espera en cola (escrito mientras Alfred trabajaba).
+  Future<void> removeRule(String folder, String rule) async {
+    final a = await _post('/v1/rules/remove', <String, Object>{'folder': folder, 'rule': rule});
+    if (a.status == 404) throw ClientException('actualiza Excubia en el PC.');
+    if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
+  }
+
   Future<void> clearQueue(String conversationId) async {
     final a = await _post('/v1/conversations/${Uri.encodeComponent(conversationId)}/queue/clear', const <String, Object>{});
     if (a.status >= 300 && a.status != 409) throw ClientException('El PC respondió ${a.status}.');

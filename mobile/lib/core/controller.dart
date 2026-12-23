@@ -129,12 +129,12 @@ class Conversation extends ChangeNotifier {
     openId = id;
     newFolder = null;
     costs = null;
-    session = Session(grants: session.grants);
+    session = Session(grants: session.grants, permits: session.permits);
     notifyListeners();
     try {
       final past = await client.history(id);
       if (openId != id) return;
-      var s = Session(grants: session.grants);
+      var s = Session(grants: session.grants, permits: session.permits);
       for (final e in past) {
         s = reduce(s, e);
       }
@@ -198,7 +198,7 @@ class Conversation extends ChangeNotifier {
   void startNew(String folder) {
     openId = null;
     newFolder = folder;
-    session = Session(grants: session.grants, folder: folder);
+    session = Session(grants: session.grants, permits: session.permits, folder: folder);
     notifyListeners();
   }
 
@@ -206,7 +206,7 @@ class Conversation extends ChangeNotifier {
   void close() {
     openId = null;
     newFolder = null;
-    session = Session(grants: session.grants);
+    session = Session(grants: session.grants, permits: session.permits);
     notifyListeners();
     unawaited(refreshList());
   }
@@ -294,6 +294,16 @@ class Conversation extends ChangeNotifier {
     try {
       await client.sendAnswers(conversationId);
       unawaited(refreshList());
+      return null;
+    } on Object catch (e) {
+      return e.toString();
+    }
+  }
+
+  /// Retirar un «permitir siempre»; la lista se actualiza cuando el PC lo confirma.
+  Future<String?> removeRule(String folder, String rule) async {
+    try {
+      await client.removeRule(folder, rule);
       return null;
     } on Object catch (e) {
       return e.toString();

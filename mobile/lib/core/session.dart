@@ -124,6 +124,14 @@ class QuotaWait {
   final int intento;
 }
 
+/// Los permisos permanentes de una carpeta y sus reglas «Nunca».
+class Permit {
+  const Permit(this.folder, this.rules, this.never);
+  final String folder;
+  final List<String> rules;
+  final List<String> never;
+}
+
 class Session {
   const Session({
     this.status = Status.idle,
@@ -134,6 +142,7 @@ class Session {
     this.check,
     this.folder,
     this.grants = const [],
+    this.permits = const [],
     this.decisions = const [],
     this.ready = 0,
     this.queued = const [],
@@ -154,6 +163,9 @@ class Session {
   /// Carpeta de la conversación actual y carpetas concedidas en el PC.
   final String? folder;
   final List<String> grants;
+
+  /// Lo permitido siempre en cada carpeta; con carpeta vacía, lo de las conversaciones sin carpeta.
+  final List<Permit> permits;
 
   /// Decisiones del proyecto que esperan a la persona.
   final List<Decision> decisions;
@@ -190,6 +202,7 @@ class Session {
     bool clearCheck = false,
     String? folder,
     List<String>? grants,
+    List<Permit>? permits,
     List<Decision>? decisions,
     int? ready,
     List<String>? queued,
@@ -212,6 +225,7 @@ class Session {
         check: clearCheck ? null : (check ?? this.check),
         folder: folder ?? this.folder,
         grants: grants ?? this.grants,
+        permits: permits ?? this.permits,
         decisions: decisions ?? this.decisions,
         ready: ready ?? this.ready,
         queued: queued ?? this.queued,
@@ -314,7 +328,15 @@ Session _reduce(Session s, Map<String, dynamic> e) {
       return e['folder'] is String ? s.copy(folder: e['folder'] as String) : s;
     case 'grants':
       final list = (e['grants'] as List?) ?? const [];
-      return s.copy(grants: [for (final g in list) if (g is Map && g['folder'] is String) g['folder'] as String]);
+      List<String> texts(Object? l) => [for (final x in (l as List?) ?? const []) if (x is String) x];
+      final general = texts(e['general']);
+      return s.copy(
+        grants: [for (final g in list) if (g is Map && g['folder'] is String) g['folder'] as String],
+        permits: [
+          for (final g in list) if (g is Map && g['folder'] is String) Permit(g['folder'] as String, texts(g['rules']), texts(g['never'])),
+          if (general.isNotEmpty) Permit('', general, const []),
+        ],
+      );
     case 'check':
       return s.copy(check: Check(_s(e, 'command'), e['ok'] == true, _s(e, 'output'), missing: e['missing'] as String?));
     case 'engine_error':

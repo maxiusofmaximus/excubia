@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mcpApprovalCall, isFinalError } from "./codex.ts";
+import { mcpApprovalCall, isFinalError, mcpState } from "./codex.ts";
 import { decide } from "./policy.ts";
 
 describe("permiso de Codex para una herramienta de integración", () => {
@@ -32,5 +32,14 @@ describe("los avisos de error de Codex", () => {
     expect(isFinalError({ willRetry: true })).toBe(false);
     expect(isFinalError({ willRetry: false })).toBe(true);
     expect(isFinalError({})).toBe(true);
+  });
+});
+
+describe("estado de las integraciones con Codex", () => {
+  it("traduce el arranque de cada servidor", () => {
+    expect(mcpState({ name: "github", status: "ready" })).toEqual({ name: "github", status: "connected" });
+    expect(mcpState({ name: "github", status: "failed", failureReason: null })).toEqual({ name: "github", status: "failed" });
+    expect(mcpState({ name: "github", status: "failed", failureReason: "reauthenticationRequired" })).toEqual({ name: "github", status: "needs-auth" });
+    expect(mcpState({ name: "github", status: "starting" })).toBeUndefined();
   });
 });
