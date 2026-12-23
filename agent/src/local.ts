@@ -3,6 +3,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
+import { callWithConfirm, CONFIRM_HEADERS, toolCall, type Question } from "./confirm.ts";
 import { callDocumentTool, DOCUMENT_TOOLS } from "./documents.ts";
 import { callGmailPlus, GMAIL_PLUS_TOOLS } from "./gmailplus.ts";
 import { callTool as callOutlook, OUTLOOK_TOOLS } from "./outlook.ts";
@@ -17,6 +18,13 @@ export type Service = { tools: Tool[]; call: (name: string, args: Record<string,
 let problemSink: ((conversationId: string, que: string, porque: string) => void) | undefined;
 export function onProblem(f: (conversationId: string, que: string, porque: string) => void): void {
   problemSink = f;
+}
+
+/** Enseña a la persona la confirmación que pide un servicio. Sin nadie a quien preguntar, es que no. */
+type Confirm = (conversationId: string, q: Question, signal: AbortSignal) => Promise<boolean>;
+let confirmSink: Confirm | undefined;
+export function onConfirm(f: Confirm | undefined): void {
+  confirmSink = f;
 }
 
 const PROBLEM_TOOLS: Tool[] = [{
@@ -79,8 +87,38 @@ function unauthorized(res: http.ServerResponse, error: string): void {
   res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error }));
 }
 
+/** Una herramienta: si el servicio pide confirmar, se pregunta a la persona. Mientras, la conexión sigue viva. */
+async function confirmed(id: string, conversationId: string, target: string, call: NonNullable<ReturnType<typeof toolCall>>, res: http.ServerResponse): Promise<void> {
+  const gone = new AbortController();
+  res.on("close", () => gone.abort());
+  let beat: NodeJS.Timeout | undefined;
+  try {
+    const out = await callWithConfirm(
+      call,
+      async (body) => {
+        // El pase, en cada vuelta: la tarjeta pudo esperar más de una hora.
+        const auth = await freshHeaders(id);
+        if (!auth) return { status: 401, text: JSON.stringify({ jsonrpc: "2.0", id: call.id, error: { code: -32001, message: RECONNECT } }), contentType: "application/json" };
+        gone.signal.throwIfAborted();
+        const r = await fetch(target, { method: "POST", headers: { ...CONFIRM_HEADERS, "content-type": "application/json", ...auth }, body, redirect: "manual", signal: gone.signal });
+        return { status: r.status, text: await r.text(), contentType: r.headers.get("content-type") ?? "" };
+      },
+      async (q) => {
+        if (!res.headersSent) res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+        res.write(": esperando a la persona\n\n");
+        beat ??= setInterval(() => res.write(": esperando a la persona\n\n"), 15_000);
+        return (await confirmSink?.(conversationId, { ...q, tool: `mcp__${id}__${q.tool}` }, gone.signal)) ?? false;
+      },
+    );
+    if (res.headersSent) res.end(`event: message\ndata: ${JSON.stringify(out.body)}\n\n`);
+    else res.writeHead(out.status, { "content-type": "application/json" }).end(JSON.stringify(out.body));
+  } finally {
+    clearInterval(beat);
+  }
+}
+
 /** Pasa una llamada al servidor oficial con el pase vigente. Solo a la dirección del catálogo y solo con el pase de Excubia. */
-async function relay(id: string, req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+async function relay(id: string, conversationId: string, req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const target = guardedUrl(id);
   if (!target || !isPass(req.headers.authorization)) return unauthorized(res, "Falta la clave de acceso.");
   const chunks: Buffer[] = [];
@@ -92,6 +130,8 @@ async function relay(id: string, req: http.IncomingMessage, res: http.ServerResp
   }
   const auth = await freshHeaders(id);
   if (!auth) return unauthorized(res, RECONNECT);
+  const call = req.method === "POST" ? toolCall(Buffer.concat(chunks).toString("utf8")) : undefined;
+  if (call) return confirmed(id, conversationId, target, call, res);
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(req.headers)) if (/^(accept|content-type|last-event-id|mcp-.+)$/.test(k) && typeof v === "string") headers[k] = v;
   const gone = new AbortController();
@@ -110,7 +150,7 @@ export function startServer(services: Record<string, Service> = SERVICES): Promi
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const [, name = "", id = ""] = url.pathname.split("/");
     if (name === "remoto") {
-      await relay(id, req, res).catch(() => { if (res.headersSent) res.destroy(); else res.writeHead(502, { "content-type": "application/json" }).end(JSON.stringify({ error: "No se pudo llegar al servicio." })); });
+      await relay(id, url.searchParams.get("c") ?? "principal", req, res).catch(() => { if (res.headersSent) res.destroy(); else res.writeHead(502, { "content-type": "application/json" }).end(JSON.stringify({ error: "No se pudo llegar al servicio." })); });
       return;
     }
     const service = services[name];
@@ -162,5 +202,5 @@ export async function localIntegrations(list: Integration[] | undefined, convers
   if (gmail) all.push({ id: "gmail_excubia", url: "excubia://gmail_excubia", headers: gmail.headers, lectura: false, libres: ["search_mail", "check_message", "download_attachment"] });
   local ??= startServer();
   const base = (await local).url;
-  return all.map((i) => (i.url.startsWith("excubia://") ? { ...i, url: `${base}/${i.url.slice("excubia://".length)}` } : i.renueva ? { ...i, url: `${base}/remoto/${i.id}` } : i));
+  return all.map((i) => (i.url.startsWith("excubia://") ? { ...i, url: `${base}/${i.url.slice("excubia://".length)}` } : i.renueva ? { ...i, url: `${base}/remoto/${i.id}${c}` } : i));
 }

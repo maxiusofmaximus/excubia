@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResult, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { commandRule, connectorTool, decide, integrationTool, planAllows, detectInstalls } from "./policy.ts";
-import { localIntegrations, onProblem } from "./local.ts";
+import { localIntegrations, onConfirm, onProblem } from "./local.ts";
 import { recordInstalls } from "./installlog.ts";
 import { recipientNote } from "./recipients.ts";
 import { codeAddresses, simpleCall } from "./codecall.ts";
@@ -64,6 +64,14 @@ const pendingVerdicts = new Map<string, string>();
 const judgedWork = new Map<string, { request: string; base?: string; decisions: string[] }>();
 onProblem((c, que, porque) => {
   if (runs.has(c)) problemEmit.get(c)?.({ type: "problem", que, porque });
+});
+// La confirmación que pide el propio servicio (Google) va a la persona como otra tarjeta; si el turno se para, es que no.
+onConfirm(async (c, q, signal) => {
+  const emit = problemEmit.get(c);
+  if (!emit || !runs.has(c) || signal.aborted) return false;
+  const stopped = new Promise<false>((r) => signal.addEventListener("abort", () => r(false), { once: true }));
+  const asked = ask(emit, q.tool, q.detalle || q.pregunta, `El servicio pide tu confirmación antes de hacerlo.${q.pregunta ? `\n${q.pregunta}` : ""}`, false).then(([allow]) => allow);
+  return Promise.race([asked, stopped]);
 });
 const acpEngines = new Map<string, AcpEngine>();
 const ACP_SPECS: Record<string, () => AcpSpec> = { opencode: opencodeSpec, antigravity: antigravitySpec };

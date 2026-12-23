@@ -1,9 +1,12 @@
 // Las integraciones activas (servidores MCP oficiales) para cada motor, y cómo quedó cada una.
 import type { Integration } from "./protocol.ts";
 
+/** Una herramienta puede esperar a que la persona confirme (lo pide Google): un día, no el minuto de costumbre. */
+const WAIT_S = 86_400;
+
 /** Los servidores MCP remotos, con sus cabeceras (la clave va aquí y en ningún otro sitio). */
-export function mcpServersFor(list: Integration[] = []): Record<string, { type: "http"; url: string; headers: Record<string, string> }> {
-  return Object.fromEntries(list.map((i) => [i.id, { type: "http" as const, url: i.url, headers: i.headers }]));
+export function mcpServersFor(list: Integration[] = []): Record<string, { type: "http"; url: string; headers: Record<string, string>; timeout?: number }> {
+  return Object.fromEntries(list.map((i) => [i.id, { type: "http" as const, url: i.url, headers: i.headers, ...(i.renueva ? { timeout: WAIT_S * 1000 } : {}) }]));
 }
 
 /** El estado de cada integración activa según el motor; sin integraciones, nada. */
@@ -29,7 +32,7 @@ export function acpServersFor(list: Integration[] = []): Array<{ type: "http"; n
  */
 export function codexConfigFor(list: Integration[] = []): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const i of list) out[`mcp_servers.${i.id}`] = { url: i.url, ...(Object.keys(i.headers).length ? { http_headers: i.headers } : {}), default_tools_approval_mode: "prompt" };
+  for (const i of list) out[`mcp_servers.${i.id}`] = { url: i.url, ...(Object.keys(i.headers).length ? { http_headers: i.headers } : {}), default_tools_approval_mode: "prompt", ...(i.renueva ? { tool_timeout_sec: WAIT_S } : {}) };
   return out;
 }
 
