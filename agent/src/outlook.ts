@@ -230,9 +230,18 @@ export async function callTool(name: string, a: Args, token: string, f: Fetch = 
       return describeScheduled("outlook");
     case "cancel_scheduled": {
       const s = findScheduled("outlook", a.id);
-      await graph(f, token, "POST", `/me/messages/${enc(s.graphId ?? "")}/move`, { destinationId: "deleteditems" }, IMMUTABLE);
+      const url = `/me/messages/${enc(s.graphId ?? "")}`;
+      // Uno ya programado no se puede mover (ErrorMoveCopyFailed): se borra. Y se mira que de verdad ya no esté pendiente.
+      // Outlook lo saca de su carpeta (a Eliminados o a los recuperables): si sigue en la misma, no se canceló.
+      const folder = async () => (await graph(f, token, "GET", `${url}?$select=parentFolderId`, undefined, IMMUTABLE).catch((e: Error) => { if (/respondió 404/.test(e.message)) return undefined; throw e; }))?.parentFolderId;
+      const before = await folder();
+      if (!before) throw new Error("Ese correo ya no está pendiente en Outlook: puede que ya haya salido. Míralo en Enviados.");
+      await graph(f, token, "DELETE", url, undefined, IMMUTABLE);
+      let after = await folder();
+      for (let i = 0; i < 3 && after === before; i++) { await new Promise((r) => setTimeout(r, 700)); after = await folder(); }
+      if (after === before) throw new Error("Outlook aceptó borrar el correo, pero sigue pendiente de salir. Hay que cancelarlo en Outlook web (Borradores).");
       unschedule(s.id);
-      return `Cancelado: «${s.asunto}» para ${s.para} ya no sale. Quedó en Elementos eliminados.`;
+      return `Cancelado: «${s.asunto}» para ${s.para} ya no sale.`;
     }
     case "send_message": {
       const files = attachmentFiles(a.attachments);

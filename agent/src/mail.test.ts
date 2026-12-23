@@ -73,15 +73,19 @@ describe("corregir un correo en la tarjeta", () => {
 describe("correos programados", () => {
   it("Outlook: borrador con la hora en UTC, enviar, y se puede cancelar", async () => {
     const calls: Array<{ m: string; u: string; b: any }> = [];
-    const f = (async (u: string, i: any) => { calls.push({ m: i.method, u, b: i.body && JSON.parse(i.body) }); return Response.json({ id: "G1" }); }) as typeof fetch;
+    const f = (async (u: string, i: any) => { calls.push({ m: i.method, u, b: i.body && JSON.parse(i.body) }); if (i.method === "DELETE" && works) folder = "recuperables"; return Response.json(i.method === "GET" ? { parentFolderId: folder } : { id: "G1" }); }) as typeof fetch;
+    let folder = "salida", works = false;
     const cuando = later();
     expect(await callTool("send_message", { ...mail, cuando }, "t", f, { conversationId: "c" })).toMatch(/aunque el PC esté apagado/);
     expect(calls.map((c) => `${c.m} ${c.u.split("/v1.0")[1]}`)).toEqual(["POST /me/messages", "POST /me/messages/G1/send"]);
     expect(calls[0].b.singleValueExtendedProperties).toEqual([{ id: "SystemTime 0x3FEF", value: cuando }]);
     const [s] = scheduled("outlook");
     expect(mailCard("mcp__outlook__cancel_scheduled", { id: s.id })).toMatchObject({ to: "ana@x.com", subject: "Hola" });
+    await expect(callTool("cancel_scheduled", { id: s.id }, "t", f)).rejects.toThrow(/sigue pendiente/);
+    expect(scheduled("outlook")).toHaveLength(1);
+    works = true;
     expect(await callTool("cancel_scheduled", { id: s.id }, "t", f)).toMatch(/Cancelado/);
-    expect(calls.at(-1)!.u).toMatch(/G1\/move$/);
+    expect(calls.filter((c) => c.m === "DELETE").at(-1)!.u).toMatch(/messages\/G1$/);
     expect(scheduled("outlook")).toEqual([]);
   });
 
