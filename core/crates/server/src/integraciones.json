@@ -57,6 +57,36 @@
     "web": "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server"
   },
   {
+    "id": "google_drive",
+    "nombre": "Google Drive",
+    "que": "Buscar y leer tus archivos de Drive, y crear nuevos",
+    "detalle": "Alfred busca y lee los archivos de tu Drive. Crear, copiar, cambiar, compartir o mandar a la papelera siempre te pide permiso con una tarjeta, y Google solo le deja cambiar los archivos que creó él. Es el servidor oficial de Google para Drive.",
+    "url": "https://drivemcp.googleapis.com/mcp/v1",
+    "cabeceras": {},
+    "clave": {
+      "necesaria": true,
+      "tipo": "google-drive",
+      "cabecera": "Authorization",
+      "formato": "Bearer {}",
+      "pista": "…apps.googleusercontent.com",
+      "donde": "https://console.cloud.google.com/auth/clients",
+      "para": "El ID de cliente y el secreto de un cliente OAuth «Desktop app» de tu proyecto de Google Cloud (con la Google Drive API y la Drive MCP API activadas). Luego entras con la cuenta de Google que quieras."
+    },
+    "lectura": false,
+    "libres": [
+      "search_files",
+      "list_recent_files",
+      "get_file_metadata",
+      "get_file_permissions",
+      "read_file_content",
+      "download_file_content",
+      "list_file_revisions",
+      "list_shared_drives",
+      "get_shared_drive_metadata"
+    ],
+    "web": "https://developers.google.com/workspace/drive/api/guides/configure-mcp-server"
+  },
+  {
     "id": "outlook",
     "nombre": "Outlook",
     "que": "Leer, buscar y redactar correos de Outlook o Hotmail",

@@ -67,3 +67,18 @@ describe("integrationToolName (Opencode: «servidor_herramienta»)", () => {
     expect(integrationToolName("context7_query", ids)).toBe("context7_query");
   });
 });
+
+describe("Google Drive", () => {
+  const drive = { id: "google_drive", lectura: false, libres: ["search_files", "read_file_content"] };
+  const ask = (tool: string) => decide(`mcp__google_drive__${tool}`, {}, "D:/p", { mode: "libre", integrations: [drive] });
+  it("leer pasa; compartir, pedir acceso, cambiar y borrar preguntan siempre", () => {
+    expect(ask("read_file_content")).toEqual({ kind: "allow" });
+    for (const t of ["share_file", "request_access", "trash_file", "update_file"]) {
+      const d = ask(t);
+      expect(d.kind).toBe("ask");
+      expect(d).not.toHaveProperty("rule");
+    }
+    expect(ask("share_file")).toMatchObject({ reason: expect.stringContaining("compartir un archivo de tu Drive con otra persona") });
+    expect(ask("create_file")).toHaveProperty("rule");
+  });
+});

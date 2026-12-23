@@ -139,7 +139,7 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
         )}
       </div>
 
-      {i.clave?.tipo === "google" || i.clave?.tipo === "microsoft" ? (
+      {i.clave?.tipo?.startsWith("google") || i.clave?.tipo === "microsoft" ? (
         <div className="space-y-2 border-t pt-3"><SignIn i={i} run={run} /></div>
       ) : i.clave && (
         <div className="space-y-2 border-t pt-3">

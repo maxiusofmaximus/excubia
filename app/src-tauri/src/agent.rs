@@ -602,7 +602,11 @@ pub async fn integration_signin(app: tauri::AppHandle, state: State<'_, AgentSta
             let _ = app.opener().open_url(url, None::<&str>);
         })
         .map(|_| ()),
-        None => crate::oauth::disconnect(p, &job_id),
+        None => {
+            // ¿Queda otra integración conectada con el mismo proveedor (Gmail y Drive)?
+            let shared = excubia_server::integrations::catalog().iter().filter_map(|i| i["id"].as_str()).any(|o| o != job_id && signin(o).is_some_and(|q| q.name == p.name) && crate::oauth::account(o).is_some());
+            crate::oauth::disconnect(p, &job_id, shared)
+        }
     })
     .await
     .map_err(|e| e.to_string())??;

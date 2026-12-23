@@ -33,7 +33,7 @@ pub struct Provider {
     denied: &'static str,
 }
 
-pub static GOOGLE: Provider = Provider {
+const GOOGLE_BASE: Provider = Provider {
     name: "Google",
     auth: "https://accounts.google.com/o/oauth2/v2/auth",
     token: "https://oauth2.googleapis.com/token",
@@ -52,6 +52,17 @@ pub static GOOGLE: Provider = Provider {
         _ => None,
     },
     denied: "No diste el permiso en Google (o la cuenta no está entre los usuarios de prueba del proyecto).",
+};
+
+pub static GOOGLE: Provider = GOOGLE_BASE;
+
+/// Drive con el mismo cliente de Google, pero con su propia entrada: quien solo quiere el correo no da permiso sobre sus archivos.
+pub static GOOGLE_DRIVE: Provider = Provider {
+    profile: "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)",
+    profile_fields: &["user/emailAddress"],
+    // Leer todo; cambiar, solo los archivos que creó Excubia.
+    scopes: "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
+    ..GOOGLE_BASE
 };
 
 pub static MICROSOFT: Provider = Provider {
@@ -74,6 +85,7 @@ pub static MICROSOFT: Provider = Provider {
 pub fn provider(tipo: &str) -> Option<&'static Provider> {
     match tipo {
         "google" => Some(&GOOGLE),
+        "google-drive" => Some(&GOOGLE_DRIVE),
         "microsoft" => Some(&MICROSOFT),
         _ => None,
     }
@@ -153,8 +165,8 @@ fn email(p: &'static Provider, access: String) -> Result<String, String> {
         let v: Value = serde_json::from_str(&r.text().map_err(|e| e.to_string())?).unwrap_or(Value::Null);
         p.profile_fields
             .iter()
-            .find_map(|f| v[*f].as_str().filter(|s| !s.is_empty()).map(str::to_owned))
-            .ok_or_else(|| format!("{} no dio la cuenta: revisa que la API de correo esté activada para el cliente.", p.name))
+            .find_map(|f| v.pointer(&format!("/{f}")).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned))
+            .ok_or_else(|| format!("{} no dio la cuenta: revisa que la API de ese servicio esté activada para el cliente.", p.name))
     })
     .join()
     .map_err(|_| "falló la conexión".to_string())?
@@ -277,9 +289,10 @@ pub fn access_token(p: &'static Provider, id: &str) -> Option<String> {
     Some(access)
 }
 
-/// Desconectar: retira el permiso en el proveedor (si se puede) y lo borra de este PC.
-pub fn disconnect(p: &'static Provider, id: &str) -> Result<(), String> {
-    if let (Some(revoke), Some(r)) = (p.revoke, stored(id).and_then(|s| s["refresh"].as_str().map(str::to_owned))) {
+/// Desconectar: retira el permiso en el proveedor (si se puede) y lo borra de este PC. `shared`: otra integración sigue
+/// conectada con el mismo proveedor; Google retira el permiso de toda la app a la vez, así que entonces solo se borra aquí.
+pub fn disconnect(p: &'static Provider, id: &str, shared: bool) -> Result<(), String> {
+    if let (Some(revoke), Some(r)) = (p.revoke.filter(|_| !shared), stored(id).and_then(|s| s["refresh"].as_str().map(str::to_owned))) {
         let _ = post(revoke, form(&[("token", &r)]));
     }
     cache(id, None);
@@ -292,6 +305,16 @@ pub fn disconnect(p: &'static Provider, id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drive_y_gmail_piden_cada_uno_lo_suyo() {
+        let (g, d) = (provider("google").unwrap(), provider("google-drive").unwrap());
+        assert!(g.scopes.contains("gmail") && !g.scopes.contains("drive"));
+        assert!(d.scopes.contains("drive.readonly") && !d.scopes.contains("gmail"));
+        assert_eq!((d.name, d.token), (g.name, g.token));
+        let v = serde_json::json!({ "user": { "emailAddress": "a@b.c" } });
+        assert_eq!(v.pointer(&format!("/{}", d.profile_fields[0])).and_then(Value::as_str), Some("a@b.c"));
+    }
 
     #[test]
     fn lee_la_respuesta_del_navegador() {

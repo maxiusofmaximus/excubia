@@ -244,7 +244,7 @@ export function checkMissingText(c: { command: string; missing?: string }): stri
   return `No pude ejecutar las pruebas: «${c.missing}» no está instalado en este PC. Instálalo para que Excubia las compruebe (${c.command}).`;
 }
 
-const SERVICE_NAMES: Record<string, string> = { github: "GitHub", gmail: "Gmail", outlook: "Outlook", supabase: "Supabase", hugging_face: "Hugging Face" };
+const SERVICE_NAMES: Record<string, string> = { github: "GitHub", gmail: "Gmail", google_drive: "Google Drive", outlook: "Outlook", supabase: "Supabase", hugging_face: "Hugging Face" };
 
 /** El nombre de una herramienta de integración para la persona: «mcp__gmail_excubia__create_draft» → «Gmail · create draft». */
 export function toolLabel(tool: string): string {
