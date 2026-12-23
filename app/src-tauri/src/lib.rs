@@ -54,6 +54,8 @@ pub fn run() {
     // Antes de cualquier hilo y de crear la ventana: WebView2 con el registro desfasado.
     webview_fix::apply();
     tauri::Builder::default()
+        // El primero de todos: una segunda copia debe cerrarse antes de arrancar nada.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
