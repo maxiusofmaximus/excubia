@@ -57,6 +57,8 @@ struct State {
     /// Tarjetas pendientes (sus ids son únicos en todo Excubia).
     /// Tarjetas de permiso sin responder, con la conversación de cada una.
     pending: HashMap<String, Option<String>>,
+    /// Revisiones del juez en marcha, por conversación (el aviso tal cual): no se guardan, pero quien la abre debe verlas.
+    judging: HashMap<String, Value>,
     /// Sesión del motor por conversación, para continuarla.
     sessions: HashMap<String, String>,
     grants: Option<Value>,
@@ -708,6 +710,13 @@ impl Hub {
         Ok(events)
     }
 
+    /// La conversación para quien la abre en pantalla: la guardada y, si el juez la está revisando ahora, ese aviso al final.
+    pub fn history_view(&self, id: &str) -> Result<Vec<Value>, HubError> {
+        let mut events = self.history(id)?;
+        events.extend(self.lock().judging.get(id).cloned());
+        Ok(events)
+    }
+
     /// Un evento salido del agente (o del propio hub) para todos. Si es de una conversación, se guarda en ella.
     pub fn publish(&self, mut event: Value) {
         let k = kind(&event).map(str::to_owned);
@@ -779,6 +788,16 @@ impl Hub {
                     }
                 }
                 Some("grants") => s.grants = Some(event.clone()),
+                Some("verdict_pending") => {
+                    if let Some(c) = &cid {
+                        s.judging.insert(c.clone(), event.clone());
+                    }
+                }
+                Some("verdict") => {
+                    if let Some(c) = &cid {
+                        s.judging.remove(c);
+                    }
+                }
                 Some("task") => {
                     let folder = cid.as_ref().and_then(|c| s.conversations.get(c)).map(|m| key(&m.folder));
                     let titulo = event.get("titulo").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
@@ -819,6 +838,7 @@ impl Hub {
                     // El agente se cerró: ningún turno sigue abierto ni ninguna tarjeta vale.
                     s.running.clear();
                     s.pending.clear();
+                    s.judging.clear();
                 }
             }
         }
@@ -1588,6 +1608,17 @@ mod tests {
         rx.try_recv().unwrap();
         reply(&hub, &id, &[json!({ "type": "done" }), mal]);
         assert_eq!(rx.try_recv().unwrap()["round"], 1, "un encargo nuevo empieza de cero");
+    }
+
+    #[test]
+    fn quien_abre_una_conversacion_ve_que_el_juez_la_esta_revisando() {
+        let (hub, _rx) = Hub::with_store(temp_store("juez-en-marcha"));
+        let id = hub.prompt("haz la tienda", None, Some("D:\\a"), "pc").unwrap();
+        reply(&hub, &id, &[json!({ "type": "done" }), json!({ "type": "verdict_pending", "juez": "ChatGPT" })]);
+        assert_eq!(hub.history_view(&id).unwrap().last().unwrap()["type"], "verdict_pending");
+        assert_eq!(hub.history(&id).unwrap().last().unwrap()["type"], "done", "no se guarda");
+        reply(&hub, &id, &[json!({ "type": "verdict", "juez": "ChatGPT", "veredicto": "bien", "resumen": "x" })]);
+        assert_eq!(hub.history_view(&id).unwrap().last().unwrap()["type"], "verdict");
     }
 
     #[test]

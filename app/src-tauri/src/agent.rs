@@ -503,7 +503,7 @@ pub fn conversations_list(state: State<'_, AgentState>) -> Result<Vec<Value>, St
 /// Lo ocurrido en una conversación, para abrirla.
 #[tauri::command]
 pub fn conversation_history(state: State<'_, AgentState>, id: String) -> Result<Vec<Value>, String> {
-    hub(&state)?.history(&id).map_err(|e| e.to_string())
+    hub(&state)?.history_view(&id).map_err(|e| e.to_string())
 }
 
 /// Parar una conversación.

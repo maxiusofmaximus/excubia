@@ -453,7 +453,7 @@ async fn conversations(State(state): State<Arc<AppState>>) -> Json<Value> {
 
 /// Lo ocurrido en una conversación, para abrirla en el móvil.
 async fn conversation(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> Response {
-    match state.hub.history(&id) {
+    match state.hub.history_view(&id) {
         Ok(events) => Json(json!({ "id": id, "folder": state.hub.conversation_folder(&id), "events": events })).into_response(),
         Err(e) => hub_error(&e),
     }
