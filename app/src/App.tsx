@@ -95,9 +95,9 @@ export default function App() {
   const submit = async () => {
     if ((!text.trim() && att.items.length === 0) || (!folder && !(general && !conversationId))) return;
     if (needsEngine) return;
-    // Dos conversaciones cambiando la misma carpeta a la vez pueden pisarse los archivos.
+    // Dos conversaciones cambiando la misma carpeta a la vez pueden pisarse los archivos. Sin carpeta no hay qué pisar.
     const same = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
-    const other = general && !conversationId ? undefined : conversations.find((c) => c.running && c.id !== conversationId && same(c.folder, folder));
+    const other = isGeneral ? undefined : conversations.find((c) => c.running && c.id !== conversationId && same(c.folder, folder));
     // En un repositorio git no hace falta avisar: la segunda conversación trabaja en su propia copia.
     const git = other ? await invoke<boolean>("folder_is_git", { folder }).catch(() => false) : false;
     if (other && !git && !(await askYesNo(`Alfred ya está trabajando en esta carpeta en «${other.title}». Si las dos conversaciones cambian los mismos archivos, una puede pisar el trabajo de la otra.\n\n¿Enviar igualmente?`))) return;
