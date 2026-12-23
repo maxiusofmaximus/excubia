@@ -7,6 +7,7 @@ import { commandRule, connectorTool, decide, integrationTool, planAllows, detect
 import { localIntegrations, onProblem } from "./local.ts";
 import { recordInstalls } from "./installlog.ts";
 import { recipientNote } from "./recipients.ts";
+import { codeAddresses, simpleCall } from "./codecall.ts";
 import { driveCard, driveNote } from "./drivecard.ts";
 import { keyArrived, onKeyNeeded } from "./keys.ts";
 import { startReminders } from "./reminders.ts";
@@ -294,7 +295,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     const shell = toolName === "Bash" || toolName === "PowerShell";
     // Un correo que sale: la tarjeta avisa de los destinatarios con los que la persona nunca cruzó correos.
     const withRecipients = async (reason: string) => {
-      const note = driveNote(toolName, input) ?? (await recipientNote(toolName, input, msg.integrations).catch(() => undefined));
+      const note = driveNote(toolName, input) ?? (await recipientNote(toolName, typeof input.code === "string" ? { to: codeAddresses(input.code) } : input, msg.integrations).catch(() => undefined));
       return note ? `${reason}\n${note}` : reason;
     };
     const external = /^mcp__/.test(toolName) && !toolName.startsWith("mcp__excubia__");
@@ -382,7 +383,9 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         const before = decidedCode.get(code);
         if (before) return before;
         let verdict: "allow" | "deny" = "allow";
-        for (const c of calls) if ((await canUseTool(c, { code })).behavior !== "allow") { verdict = "deny"; break; }
+        // Una sola llamada con datos fijos: la misma tarjeta que con los demás motores. Si no, el código entero.
+        const one = calls.length === 1 ? simpleCall(code) : undefined;
+        for (const c of calls) if ((await canUseTool(c, one?.tool === c ? one.input : { code })).behavior !== "allow") { verdict = "deny"; break; }
         decidedCode.set(code, verdict);
         return verdict;
       }

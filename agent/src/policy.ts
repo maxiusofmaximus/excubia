@@ -55,7 +55,7 @@ function connectorAsk(c: { service: string; tool: string }, toolName: string, ac
   else if (/calendar/i.test(c.service) && /event/.test(t)) what = "crear, cambiar o responder un evento de tu calendario";
   else if (/drive/i.test(c.service)) {
     const drive: Record<string, string> = {
-      share_file: "compartir un archivo de tu Drive con otra persona", request_access: "pedir a otra persona acceso a un archivo de Drive (le llega un correo)",
+      share_file: "compartir un archivo de tu Drive", request_access: "pedir a otra persona acceso a un archivo de Drive (le llega un correo)",
       trash_file: "mandar un archivo de tu Drive a la papelera", create_file: "crear un archivo en tu Drive", copy_file: "copiar un archivo en tu Drive",
       update_file: "cambiar un archivo de tu Drive (nombre, carpeta o quién puede verlo)", upload_file_revision: "guardar una versión nueva de un archivo de tu Drive",
       add_comment_reply: "responder un comentario en un archivo de Drive", resolve_comment_thread: "cerrar un comentario en un archivo de Drive",

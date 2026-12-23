@@ -78,7 +78,7 @@ describe("Google Drive", () => {
       expect(d.kind).toBe("ask");
       expect(d).not.toHaveProperty("rule");
     }
-    expect(ask("share_file")).toMatchObject({ reason: expect.stringContaining("compartir un archivo de tu Drive con otra persona") });
+    expect(ask("share_file")).toMatchObject({ reason: expect.stringContaining("compartir un archivo de tu Drive") });
     expect(ask("create_file")).toHaveProperty("rule");
   });
 });

@@ -42,5 +42,5 @@ export async function driveCard(tool: string, input: Record<string, unknown>, li
 
 /** El aviso de la tarjeta al dar acceso a cualquiera. */
 export function driveNote(tool: string, input: Record<string, unknown>): string | undefined {
-  return tool === `${PREFIX}share_file` && input.permissionId === "anyoneWithLink" ? "Ojo: cualquiera que tenga el enlace podrá abrir este archivo." : undefined;
+  return tool === `${PREFIX}share_file` && (input.permissionId === "anyoneWithLink" || (typeof input.code === "string" && input.code.includes("anyoneWithLink"))) ? "Ojo: cualquiera que tenga el enlace podrá abrir este archivo." : undefined;
 }
