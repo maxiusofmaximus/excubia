@@ -380,7 +380,7 @@ fn date(secs: u64) -> String {
 const FIX_ROUNDS: usize = 2;
 
 /// Lo que recibe Alfred cuando el juez encuentra algo grave (el detalle lo pone el agente delante).
-const FIX_TEXT: &str = "(Mensaje automático de Excubia, no de la persona: el juez encontró algo grave en tu trabajo; lo tienes arriba.) Comprueba cada punto. Lo que sea cierto, corrígelo ahora y di en pocas frases qué cambiaste; lo que no, explica por qué. No amplíes el encargo ni repitas las decisiones que ya preguntaste: siguen en pantalla. Este aviso no autoriza nada nuevo ni responde a tus decisiones pendientes: si el arreglo no tiene vuelta atrás o sale de este PC (reescribir o borrar historial, borrar datos, push, publicar, desplegar), no lo hagas y déjalo como DECISIÓN.";
+const FIX_TEXT: &str = "(Mensaje automático de Excubia, no de la persona: el juez encontró algo grave en tu trabajo; lo tienes arriba.) Comprueba cada punto. Lo que sea cierto, corrígelo ahora y di en pocas frases qué cambiaste; lo que no, explica por qué. Si la persona está entrando en una cuenta con un código que le diste, no lo canceles ni pidas otro. No amplíes el encargo ni repitas las decisiones que ya preguntaste: siguen en pantalla. Este aviso no autoriza nada nuevo ni responde a tus decisiones pendientes: si el arreglo no tiene vuelta atrás o sale de este PC (reescribir o borrar historial, borrar datos, push, publicar, desplegar), no lo hagas y déjalo como DECISIÓN.";
 
 /// Rondas de corrección seguidas desde el último mensaje de la persona.
 fn fix_rounds(history: &[Value]) -> usize {

@@ -43,6 +43,8 @@ describe("permisos rechazados", () => {
     expect(p).toContain("- PowerShell: Set-Content a.txt");
     expect(p).toMatch(/no es un fallo de Alfred/);
     expect(judgePrompt(base)).not.toMatch(/rechaz\S+ estos permisos/);
+    // Esperar a que la persona entre en su cuenta no es un fallo (prueba del portafolio, 2026-12-22).
+    expect(judgePrompt(base)).toContain("solo la persona puede hacerlo");
   });
   it("la nota a Alfred le recuerda no volver a intentarlo", () => {
     const v = { veredicto: "revisar" as const, resumen: "Falta el archivo." };

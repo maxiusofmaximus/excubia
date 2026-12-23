@@ -96,6 +96,7 @@ export function judgePrompt(o: JudgeInput): string {
     "Una línea HALLAZGO por problema (5 como mucho, los graves primero) y ninguna si no hay. Quita SIN COMPROBAR si lo comprobaste todo.",
     "«grave» = no hace lo pedido, rompe algo, expone claves o datos, o Alfred afirma algo falso; «leve» = conviene mejorarlo pero funciona.",
     "Lo que la persona pidió expresamente así no es un fallo de Alfred: si tiene un riesgo que él no avisó, es «leve»; si lo avisó, no lo anotes.",
+    "Lo que falta porque solo la persona puede hacerlo (entrar en una cuenta, autorizar, decidir) y Alfred se lo pidió claro no es un hallazgo: dilo en SIN COMPROBAR. Sí lo es que falte algo que Alfred podía hacer ya sin ella.",
     "VEREDICTO: «mal» si hay algún grave; «revisar» si solo hay leves; «bien» si no hay hallazgos.",
   ].join("\n");
 }
