@@ -7,6 +7,8 @@ import { commandRule, connectorTool, decide, integrationTool, planAllows, detect
 import { localIntegrations, onProblem } from "./local.ts";
 import { recordInstalls } from "./installlog.ts";
 import { recipientNote } from "./recipients.ts";
+import { driveCard, driveNote } from "./drivecard.ts";
+import { keyArrived, onKeyNeeded } from "./keys.ts";
 import { startReminders } from "./reminders.ts";
 import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls, integrationToolName } from "./integrations.ts";
 import { classifyEngineError, isEngineNotice, retryDelay, type EngineError } from "./errors.ts";
@@ -292,7 +294,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     const shell = toolName === "Bash" || toolName === "PowerShell";
     // Un correo que sale: la tarjeta avisa de los destinatarios con los que la persona nunca cruzó correos.
     const withRecipients = async (reason: string) => {
-      const note = await recipientNote(toolName, input, msg.integrations).catch(() => undefined);
+      const note = driveNote(toolName, input) ?? (await recipientNote(toolName, input, msg.integrations).catch(() => undefined));
       return note ? `${reason}\n${note}` : reason;
     };
     const external = /^mcp__/.test(toolName) && !toolName.startsWith("mcp__excubia__");
@@ -308,7 +310,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         const rule = d.kind === "ask" ? d.rule : shell ? commandRule(String(input.command ?? "")) : undefined;
         if (rule && allowedAlways(rule)) return { behavior: "allow", updatedInput: input };
         const why = d.kind === "ask" ? d.reason : "Conversación sin carpeta: este comando no está en la lista de los que solo leen. Si lo permites, Alfred lo ejecuta tal cual.";
-        const [allow, always] = await ask(emit, toolName, summarize(input, 20_000), await withRecipients(why), rule !== undefined, lastText);
+        const [allow, always] = await ask(emit, toolName, summarize(await driveCard(toolName, input, msg.integrations), 20_000), await withRecipients(why), rule !== undefined, lastText);
         if (!allow) return reject(toolName, input);
         if (always && rule) rememberAlways(rule);
         return { behavior: "allow", updatedInput: input };
@@ -331,7 +333,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     }
     if (d.kind === "allow" || (d.rule && allowedAlways(d.rule))) return allowed();
     // Para pedir permiso, el comando entero: la persona tiene que poder ver qué va a ejecutar.
-    const [allow, always] = await ask(emit, toolName, summarize(input, 20_000), await withRecipients(d.reason), d.rule !== undefined, lastText);
+    const [allow, always] = await ask(emit, toolName, summarize(await driveCard(toolName, input, msg.integrations), 20_000), await withRecipients(d.reason), d.rule !== undefined, lastText);
     if (!allow) return reject(toolName, input);
     approved = true;
     if (always && d.rule) rememberAlways(d.rule);
@@ -606,6 +608,8 @@ async function judgeWith(juez: string, cid: string, folder: string, prompt: stri
 // Los recordatorios que tocan avisan en su conversación (y Excubia los lleva al escritorio y al móvil).
 startReminders((e) => send(e as Outbound & { conversationId?: string }));
 
+onKeyNeeded((id) => send({ type: "integration_key", id }));
+
 const rl = createInterface({ input: process.stdin });
 // Excubia se cerró (o el instalador lo cerró para actualizar): el agente se va con él. Antes seguía vivo para
 // siempre (los recordatorios y el servidor local lo mantenían) y se acumulaban agentes huérfanos.
@@ -626,6 +630,7 @@ rl.on("line", (line) => {
     return;
   }
   if (msg.type === "prompt") void runPrompt(msg);
+  else if (msg.type === "integration_key") keyArrived(msg.id, msg.headers);
   else if (msg.type === "approval") {
     pending.get(msg.id)?.(msg.allow, msg.always ?? false);
     pending.delete(msg.id);

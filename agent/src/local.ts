@@ -2,9 +2,11 @@
 // cualquier motor (Claude, Opencode, Codex) los usa igual que un servidor remoto, y la tarjeta de Excubia decide.
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { Readable } from "node:stream";
 import { callDocumentTool, DOCUMENT_TOOLS } from "./documents.ts";
 import { callGmailPlus, GMAIL_PLUS_TOOLS } from "./gmailplus.ts";
 import { callTool as callOutlook, OUTLOOK_TOOLS } from "./outlook.ts";
+import { freshHeaders, guard, guardedUrl, isPass } from "./keys.ts";
 import type { Integration } from "./protocol.ts";
 import { callReminderTool, REMINDER_TOOLS } from "./reminders.ts";
 
@@ -68,21 +70,59 @@ function readBody(req: http.IncomingMessage): Promise<string> {
   });
 }
 
+/** Con qué cuenta trabaja cada servicio local. */
+const ACCOUNT: Record<string, string> = { outlook: "outlook", gmail_excubia: "gmail" };
+const RECONNECT = "Excubia no tiene permiso vigente para esta cuenta. La persona tiene que volver a conectarla en Integraciones (o no hay internet).";
+const MAX_BODY = 50_000_000;
+
+function unauthorized(res: http.ServerResponse, error: string): void {
+  res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error }));
+}
+
+/** Pasa una llamada al servidor oficial con el pase vigente. Solo a la dirección del catálogo y solo con el pase de Excubia. */
+async function relay(id: string, req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const target = guardedUrl(id);
+  if (!target || !isPass(req.headers.authorization)) return unauthorized(res, "Falta la clave de acceso.");
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > MAX_BODY) return void res.writeHead(413).end();
+    chunks.push(c as Buffer);
+  }
+  const auth = await freshHeaders(id);
+  if (!auth) return unauthorized(res, RECONNECT);
+  const headers: Record<string, string> = {};
+  for (const [k, v] of Object.entries(req.headers)) if (/^(accept|content-type|last-event-id|mcp-.+)$/.test(k) && typeof v === "string") headers[k] = v;
+  const gone = new AbortController();
+  res.on("close", () => gone.abort());
+  const r = await fetch(target, { method: req.method, headers: { ...headers, ...auth }, body: chunks.length ? Buffer.concat(chunks) : undefined, redirect: "manual", signal: gone.signal });
+  const back: Record<string, string> = {};
+  r.headers.forEach((v, k) => { if (/^(content-type|cache-control|allow|retry-after|mcp-.+)$/.test(k)) back[k] = v; });
+  res.writeHead(r.status, back);
+  if (!r.body) return void res.end();
+  Readable.fromWeb(r.body as any).on("error", () => res.destroy()).pipe(res);
+}
+
 /** El servidor (Streamable HTTP sin sesión: cada POST se contesta con JSON). Devuelve su dirección base. */
 export function startServer(services: Record<string, Service> = SERVICES): Promise<{ url: string; close: () => void }> {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
-    const service = services[url.pathname.split("/")[1] ?? ""];
+    const [, name = "", id = ""] = url.pathname.split("/");
+    if (name === "remoto") {
+      await relay(id, req, res).catch(() => { if (res.headersSent) res.destroy(); else res.writeHead(502, { "content-type": "application/json" }).end(JSON.stringify({ error: "No se pudo llegar al servicio." })); });
+      return;
+    }
+    const service = services[name];
     const ctx = { conversationId: url.searchParams.get("c") ?? undefined };
     if (req.method !== "POST" || !service) {
       res.writeHead(405, { allow: "POST" }).end();
       return;
     }
-    const token = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? "";
-    if (service.needsToken && !token) {
-      res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: "Falta la clave de acceso." }));
-      return;
-    }
+    const passed = service.needsToken && isPass(req.headers.authorization);
+    const auth = passed ? (await freshHeaders(ACCOUNT[name] ?? name))?.Authorization : req.headers.authorization;
+    const token = /^Bearer\s+(.+)$/i.exec(auth ?? "")?.[1] ?? "";
+    if (service.needsToken && !token) return unauthorized(res, passed ? RECONNECT : "Falta la clave de acceso.");
     let body: Rpc | Rpc[];
     try {
       body = JSON.parse(await readBody(req));
@@ -110,16 +150,17 @@ let local: Promise<{ url: string }> | undefined;
 
 /** Añade Documentos y pasa las direcciones «excubia://…» a las del servidor local (que arranca la primera vez). */
 export async function localIntegrations(list: Integration[] | undefined, conversationId?: string, engine?: string): Promise<Integration[]> {
-  const all = [...(list ?? []).filter((i) => !["documentos", "gmail_excubia", "recordatorios", "excubia"].includes(i.id)), DOCUMENTS];
+  const mine = (list ?? []).map((i) => guard(i));
+  const all = [...mine.filter((i) => !["documentos", "gmail_excubia", "recordatorios", "excubia"].includes(i.id)), DOCUMENTS];
   // problema_avisar: Claude lo tiene dentro del agente; los demás motores, aquí, con el mismo nombre.
   const c = conversationId ? `?c=${encodeURIComponent(conversationId)}` : "";
   if (engine && engine !== "claude") all.push({ id: "excubia", url: `excubia://excubia${c}`, headers: {}, lectura: false, libres: ["problema_avisar"] });
   // Recordatorios: la dirección lleva la conversación, para avisar en ella cuando toque.
   all.push({ id: "recordatorios", url: `excubia://recordatorios${conversationId ? `?c=${encodeURIComponent(conversationId)}` : ""}`, headers: {}, lectura: false, libres: ["recordatorio_crear", "recordatorio_listar", "recordatorio_borrar"] });
   // Con Gmail conectado, su complemento de Excubia (seguridad, adjuntos del PC, formato) va con la misma cuenta.
-  const gmail = list?.find((i) => i.id === "gmail");
+  const gmail = mine.find((i) => i.id === "gmail");
   if (gmail) all.push({ id: "gmail_excubia", url: "excubia://gmail_excubia", headers: gmail.headers, lectura: false, libres: ["search_mail", "check_message", "download_attachment"] });
   local ??= startServer();
   const base = (await local).url;
-  return all.map((i) => (i.url.startsWith("excubia://") ? { ...i, url: `${base}/${i.url.slice("excubia://".length)}` } : i));
+  return all.map((i) => (i.url.startsWith("excubia://") ? { ...i, url: `${base}/${i.url.slice("excubia://".length)}` } : i.renueva ? { ...i, url: `${base}/remoto/${i.id}` } : i));
 }

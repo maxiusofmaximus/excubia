@@ -55,7 +55,7 @@ pub fn for_agent(on: &BTreeSet<String>, key: impl Fn(&str) -> Option<String>) ->
                 None if needs_key(&i) => return None,
                 None => {}
             }
-            Some(json!({ "id": id, "url": i["url"], "headers": headers, "lectura": i["lectura"] == true, "libres": i.get("libres").cloned().unwrap_or(json!([])) }))
+            Some(json!({ "id": id, "url": i["url"], "headers": headers, "lectura": i["lectura"] == true, "renueva": i["clave"]["tipo"].is_string(), "libres": i.get("libres").cloned().unwrap_or(json!([])) }))
         })
         .collect()
 }

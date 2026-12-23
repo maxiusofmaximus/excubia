@@ -103,6 +103,12 @@ fn spawn_agent(data_dir: &Path, how: &Launch, hub: Arc<Hub>) -> Result<(Child, C
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Some(v) = parse_line(&line) {
+                // El pase vigente de una integración: aparte, porque renovarlo va por internet y no puede parar lo demás.
+                if v["type"] == "integration_key" {
+                    let (hub, id) = (hub.clone(), v["id"].as_str().unwrap_or_default().to_owned());
+                    std::thread::spawn(move || hub.answer_integration_key(&id));
+                    continue;
+                }
                 hub.publish(v);
             }
         }

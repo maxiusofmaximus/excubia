@@ -590,6 +590,15 @@ impl Hub {
         f.and_then(|f| f(id))
     }
 
+    /// El agente pide el pase vigente de una integración (el de Google dura una hora y una tarjeta puede esperar más).
+    /// Solo de las activas, y la respuesta solo va al agente. Puede tardar: renueva el pase por internet.
+    pub fn answer_integration_key(&self, id: &str) {
+        let on: std::collections::BTreeSet<String> = self.lock().integrations.iter().filter(|i| *i == id).cloned().collect();
+        let sent = integrations::for_agent(&on, |id| self.secret(id));
+        let headers = sent.first().map_or(Value::Null, |i| i["headers"].clone());
+        let _ = self.inbound.send(json!({ "type": "integration_key", "id": id, "headers": headers }));
+    }
+
     /// El catálogo de integraciones con su estado (activa, con clave, última conexión). Nunca las claves.
     pub fn integrations(&self) -> Vec<Value> {
         let (on, status) = {
@@ -1955,6 +1964,21 @@ mod tests {
         let (again, _rx) = Hub::with_store(path);
         let on: Vec<_> = again.integrations().into_iter().filter(|i| i["activa"] == true).map(|i| i["id"].clone()).collect();
         assert_eq!(on, [json!("github"), json!("supabase")]);
+    }
+
+    #[test]
+    fn el_agente_pide_el_pase_vigente_y_solo_de_las_activas() {
+        let (hub, mut rx) = Hub::with_store(temp_store("pase"));
+        let n = std::sync::atomic::AtomicU64::new(0);
+        hub.set_secrets(std::sync::Arc::new(move |_: &str| Some(format!("pase{}", n.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))));
+        assert!(hub.set_integration("google_drive", true));
+        hub.answer_integration_key("google_drive");
+        hub.answer_integration_key("google_drive");
+        hub.answer_integration_key("gmail");
+        let mut next = || rx.try_recv().unwrap();
+        assert_eq!(next()["headers"]["Authorization"], "Bearer pase0");
+        assert_eq!(next()["headers"]["Authorization"], "Bearer pase1");
+        assert_eq!(next(), json!({ "type": "integration_key", "id": "gmail", "headers": null }), "Gmail no está activa");
     }
 
     #[test]

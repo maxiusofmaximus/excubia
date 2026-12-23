@@ -1,6 +1,7 @@
 // ¿A quién va el correo? Antes de la tarjeta de un envío (o un borrador, un reenvío), Excubia mira en el buzón si la
 // persona ya cruzó correos con cada destinatario. Una dirección con la que nunca habló sale en la tarjeta: una letra
 // cambiada (sena.edu.co / sena.edu.com) o una dirección que puso un correo sospechoso se ven antes de enviar.
+import { authorization } from "./keys.ts";
 import type { Integration } from "./protocol.ts";
 import { toRecipients } from "./outlook.ts";
 
@@ -39,9 +40,9 @@ async function known(service: string, token: string, address: string, f: Fetch):
  */
 export async function recipientNote(toolName: string, input: Record<string, unknown>, integrations: Integration[] = [], f: Fetch = fetch): Promise<string | undefined> {
   const m = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(toolName);
-  if (m?.[1] === "outlook" && m[2] === "reply") return replyNote(input, integrations.find((i) => i.id === "outlook")?.headers?.Authorization, f);
+  if (m?.[1] === "outlook" && m[2] === "reply") return replyNote(input, await authorization("outlook", integrations), f);
   if (!m || !SENDS[m[1]]?.test(m[2])) return undefined;
-  const token = integrations.find((i) => i.id === m[1])?.headers?.Authorization;
+  const token = await authorization(m[1] === "gmail_excubia" ? "gmail" : m[1], integrations);
   if (!token) return undefined;
   const list = addresses(input).slice(0, 8);
   const res = await Promise.all(list.map(async (a) => [a, await known(m[1], token, a, f)] as const));

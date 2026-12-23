@@ -12,6 +12,8 @@ export interface Integration {
   lectura: boolean;
   /** Si no es de solo lectura, las herramientas que solo leen (el resto pide permiso). */
   libres: string[];
+  /** El pase caduca (Google, Microsoft): el servidor local pone el vigente en cada llamada. */
+  renueva?: boolean;
 }
 
 /** El proyecto de la carpeta: objetivo con las palabras de la persona y su tablero. */
@@ -103,10 +105,14 @@ export type Inbound =
   | { type: "engine_refresh"; engine: "opencode" | "antigravity" | "chatgpt" }
   | { type: "add_never"; folder: string; pattern: string }
   | { type: "remove_never"; folder: string; pattern: string }
-  | { type: "remove_rule"; folder?: string; rule: string };
+  | { type: "remove_rule"; folder?: string; rule: string }
+  /** Respuesta a `integration_key`: el pase vigente, o null si ya no está conectada. */
+  | { type: "integration_key"; id: string; headers: Record<string, string> | null };
 
 export type Outbound =
   | { type: "ready" }
+  /** Pide el pase vigente de una integración; lo contesta la app y no llega a ninguna pantalla. */
+  | { type: "integration_key"; id: string }
   | { type: "integrations"; estados: Record<string, string> }
   | { type: "session"; sessionId: string }
   | { type: "text"; text: string }
@@ -171,4 +177,4 @@ export function summarize(input: Record<string, unknown>, max = 200): string {
     .slice(0, max);
 }
 
-const FIELD_LABEL: Record<string, string> = { to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", summary: "Título", title: "Título", start: "Empieza", end: "Termina", attendees: "Invitados", body: "Texto", text: "Texto", content: "Texto", contenido: "Contenido", attachments: "Adjuntos", reply_to: "En respuesta al correo", hojas: "Hojas", plantilla: "A partir de", origen: "De", destino: "Archivo nuevo", cambios: "Cambios", celdas: "Celdas", reemplazar: "Sobrescribir si existe" };
+const FIELD_LABEL: Record<string, string> = { fileId: "Archivo", to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", summary: "Título", title: "Título", start: "Empieza", end: "Termina", attendees: "Invitados", body: "Texto", text: "Texto", content: "Texto", contenido: "Contenido", attachments: "Adjuntos", reply_to: "En respuesta al correo", hojas: "Hojas", plantilla: "A partir de", origen: "De", destino: "Archivo nuevo", cambios: "Cambios", celdas: "Celdas", reemplazar: "Sobrescribir si existe", textContent: "Texto", base64Content: "Contenido", contentMimeType: "Tipo", parentId: "Carpeta", emailAddress: "Con", permissionId: "Con", chatSpaceId: "Con el espacio de Chat", role: "Permiso", expirationTime: "Caduca", emailMessage: "Mensaje", replyContent: "Respuesta", disableConversionToGoogleType: "Sin convertir a formato de Google" };
