@@ -13,6 +13,7 @@ import { applyChange, hideReplaced } from "./mail.ts";
 import type { Scheduled } from "./mailqueue.ts";
 import type { Integration } from "./protocol.ts";
 import { callReminderTool, REMINDER_TOOLS } from "./reminders.ts";
+import { callWhatsapp, WHATSAPP_TOOLS } from "./whatsapp.ts";
 
 type Tool = { name: string; description: string; inputSchema: object };
 export type Service = { tools: Tool[]; call: (name: string, args: Record<string, unknown>, token: string, ctx: { conversationId?: string }) => Promise<string>; needsToken: boolean };
@@ -69,6 +70,7 @@ export const SERVICES: Record<string, Service> = {
   documentos: { tools: DOCUMENT_TOOLS, call: (n, a) => callDocumentTool(n, a), needsToken: false },
   gmail_excubia: { tools: GMAIL_PLUS_TOOLS, call: mailCall("gmail_excubia"), needsToken: true },
   recordatorios: { tools: REMINDER_TOOLS, call: (n, a, _t, ctx) => callReminderTool(n, a, ctx), needsToken: false },
+  whatsapp: { tools: WHATSAPP_TOOLS, call: callWhatsapp, needsToken: false },
 };
 
 /** Documentos va siempre: no necesita cuenta. Leer pasa sin tarjeta; crear o reemplazar un archivo, con ella. */
@@ -223,12 +225,14 @@ let local: Promise<{ url: string }> | undefined;
 /** Añade Documentos y pasa las direcciones «excubia://…» a las del servidor local (que arranca la primera vez). */
 export async function localIntegrations(list: Integration[] | undefined, conversationId?: string, engine?: string): Promise<Integration[]> {
   const mine = (list ?? []).map((i) => guard(i));
-  const all = [...mine.filter((i) => !["documentos", "gmail_excubia", "recordatorios", "excubia"].includes(i.id)), DOCUMENTS];
+  const all = [...mine.filter((i) => !["documentos", "gmail_excubia", "recordatorios", "whatsapp", "excubia"].includes(i.id)), DOCUMENTS];
   // problema_avisar: Claude lo tiene dentro del agente; los demás motores, aquí, con el mismo nombre.
   const c = conversationId ? `?c=${encodeURIComponent(conversationId)}` : "";
   if (engine && engine !== "claude") all.push({ id: "excubia", url: `excubia://excubia${c}`, headers: {}, lectura: false, libres: ["problema_avisar"] });
   // Recordatorios: la dirección lleva la conversación, para avisar en ella cuando toque.
   all.push({ id: "recordatorios", url: `excubia://recordatorios${conversationId ? `?c=${encodeURIComponent(conversationId)}` : ""}`, headers: {}, lectura: false, libres: ["recordatorio_crear", "recordatorio_listar", "recordatorio_borrar"] });
+  // WhatsApp solo prepara un enlace: no envía nada, así que no lleva tarjeta.
+  all.push({ id: "whatsapp", url: "excubia://whatsapp", headers: {}, lectura: false, libres: ["whatsapp_preparar"] });
   // Con Gmail conectado, su complemento de Excubia (seguridad, adjuntos del PC, formato) va con la misma cuenta.
   const gmail = mine.find((i) => i.id === "gmail");
   if (gmail) all.push({ id: "gmail_excubia", url: `excubia://gmail_excubia${c}`, headers: gmail.headers, lectura: false, libres: ["search_mail", "check_message", "download_attachment", "list_scheduled"] });

@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:record/record.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/attachments.dart';
 import '../core/controller.dart';
@@ -660,6 +662,23 @@ class _ChatScreenState extends State<ChatScreen> {
       );
 }
 
+@visibleForTesting
+Future<bool> Function(Uri) linkLauncher = (uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
+
+/// Abre un enlace del chat fuera de Excubia (navegador, WhatsApp…). Solo web: nada de otros esquemas.
+Future<void> openLink(BuildContext context, String? href) async {
+  final uri = Uri.tryParse(href ?? '');
+  if (uri == null || !const {'https', 'http'}.contains(uri.scheme)) return;
+  final bar = ScaffoldMessenger.maybeOf(context);
+  var ok = false;
+  try {
+    ok = await linkLauncher(uri);
+  } on PlatformException {
+    ok = false;
+  }
+  if (!ok) bar?.showSnackBar(const SnackBar(content: Text('No se pudo abrir el enlace')));
+}
+
 /// Texto con formato (negritas, listas, tablas, código), como en el PC. Se puede seleccionar para copiar.
 class Md extends StatelessWidget {
   const Md(this.text, {super.key, this.color = Noche.text, this.bold = false});
@@ -676,9 +695,11 @@ class Md extends StatelessWidget {
     return MarkdownBody(
       data: text,
       selectable: true,
+      onTapLink: (_, href, _) => openLink(context, href),
       styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
         p: base,
         listBullet: base,
+        a: base.copyWith(fontWeight: FontWeight.w800, decoration: TextDecoration.underline, decorationColor: color),
         strong: base.copyWith(fontWeight: FontWeight.w800),
         h1: base.copyWith(fontSize: 20, fontWeight: FontWeight.w900),
         h2: base.copyWith(fontSize: 18, fontWeight: FontWeight.w900),

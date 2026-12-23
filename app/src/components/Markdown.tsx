@@ -8,6 +8,9 @@ export function looksLikePath(text: string): boolean {
   return /[\\/]/.test(t) ? /\.[a-z0-9]{1,8}$/i.test(t) || /^[a-z]:[\\/]/i.test(t) : /^[\w.-]+\.(md|txt|json|ya?ml|toml|ts|tsx|js|mjs|rs|dart|py|sql|html|css)$/i.test(t);
 }
 
+/** Enlace oficial que abre WhatsApp con un mensaje escrito. */
+export const isWhatsApp = (href?: string): boolean => /^https:\/\/wa\.me\/\d*\?text=/.test(href ?? "");
+
 const LIST_LINE = /^\s*([-*+]|\d+[.)])\s/;
 
 /** Lo que escribe el usuario: una línea suelta justo después de una lista no se pega al último punto. */
@@ -44,6 +47,15 @@ export function Md({ text, onOpenFile, inline = false }: { text: string; onOpenF
             return <code className={className}>{children}</code>;
           },
           a({ href, children }) {
+            // Un mensaje de WhatsApp ya escrito: se ve como un botón, porque es lo que la persona tiene que pulsar.
+            if (isWhatsApp(href)) {
+              return (
+                <a href={href} target="_blank" rel="noreferrer" title="Se abre WhatsApp con el mensaje escrito; lo envías tú"
+                  className="my-1 inline-block border-2 border-foreground bg-primary px-3 py-1 text-sm font-semibold text-primary-foreground hover:opacity-90" style={{ textDecoration: "none" }}>
+                  {children}
+                </a>
+              );
+            }
             return <a href={href} target="_blank" rel="noreferrer" className="underline">{children}</a>;
           },
         }}
