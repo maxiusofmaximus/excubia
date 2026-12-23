@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { plain, question, rpcAnswer, toolCall } from "./confirm.ts";
+import { callHeaders, plain, question, rpcAnswer, toolCall } from "./confirm.ts";
 import { localIntegrations, onConfirm } from "./local.ts";
 import type { Question } from "./confirm.ts";
 
@@ -18,7 +18,8 @@ async function google(sse = false) {
       seen.push({ ...m, version: q.headers["mcp-protocol-version"], lang: q.headers["accept-language"] });
       const choice = m.params?.inputResponses?.approval_choice?.content?.approval_choice;
       const knows = m.params?._meta?.["io.modelcontextprotocol/clientCapabilities"]?.elicitation?.form;
-      const out = m.method !== "tools/call" ? { result: { tools: [] } } : !knows ? { error: { code: -32021, message: "no" } } : !choice || m.params.requestState !== "estado-1" ? { result: ASK } : choice === "ALLOW_ONCE" ? (shared++, { result: { resultType: "complete", content: [{ type: "text", text: "hecho" }] } }) : { result: { resultType: "complete", isError: true, content: [{ type: "text", text: "cancelado" }] } };
+      const named = q.headers["mcp-method"] === m.method && q.headers["mcp-name"] === m.params?.name;
+      const out = m.method === "tools/call" && !named ? { error: { code: -32020, message: "Header mismatch" } } : m.method !== "tools/call" ? { result: { tools: [] } } : !knows ? { error: { code: -32021, message: "no" } } : !choice || m.params.requestState !== "estado-1" ? { result: ASK } : choice === "ALLOW_ONCE" ? (shared++, { result: { resultType: "complete", content: [{ type: "text", text: "hecho" }] } }) : { result: { resultType: "complete", isError: true, content: [{ type: "text", text: "cancelado" }] } };
       const j = JSON.stringify({ jsonrpc: "2.0", id: m.id, ...out });
       r.writeHead(200, { "content-type": sse ? "text/event-stream" : "application/json" }).end(sse ? `event: message\ndata: ${j}\n\n` : j);
     });
@@ -88,6 +89,7 @@ describe("confirmación del servicio", () => {
     expect(question("x", { inputRequests: { a: { method: "elicitation/create", params: { mode: "form", requestedSchema: { properties: { clave: { type: "string" } } } } } } })).toBeUndefined();
     expect(question("x", { inputRequests: { a: { method: "elicitation/create", params: { mode: "url", url: "https://x" } } } })).toBeUndefined();
     expect(toolCall('{"jsonrpc":"2.0","id":1,"method":"tools/list"}')).toBeUndefined();
+    expect(callHeaders("año")["mcp-name"]).toBe("=?base64?YcOxbw==?=");
     expect(plain("**a**\u202e `b`")).toBe("a b");
   });
 });

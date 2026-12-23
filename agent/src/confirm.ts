@@ -5,10 +5,22 @@ import { randomUUID } from "node:crypto";
 
 const VERSION = "2026-07-28";
 const ROUNDS = 3;
-export const CONFIRM_HEADERS = { "mcp-protocol-version": VERSION, "accept-language": "es-419, es;q=0.9", accept: "application/json, text/event-stream" };
 
 type Call = { jsonrpc: "2.0"; id: string | number; method: "tools/call"; params: { name: string; arguments?: Record<string, unknown>; [k: string]: unknown } };
 export type Question = { tool: string; pregunta: string; detalle: string };
+
+/** Las cabeceras de esta versión: repiten el método y la herramienta, y si faltan Google contesta «Header mismatch». */
+export function callHeaders(tool: string): Record<string, string> {
+  const ascii = /^[\x21-\x7e]+$/.test(tool) && !tool.startsWith("=?base64?");
+  return {
+    "mcp-protocol-version": VERSION,
+    "mcp-method": "tools/call",
+    "mcp-name": ascii ? tool : `=?base64?${Buffer.from(tool).toString("base64")}?=`,
+    "accept-language": "es-419, es;q=0.9",
+    accept: "application/json, text/event-stream",
+    "content-type": "application/json",
+  };
+}
 
 /** Una llamada a una herramienta (lo único que puede pedir confirmación); otra cosa, nada. */
 export function toolCall(body: string): Call | undefined {

@@ -3,7 +3,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
-import { callWithConfirm, CONFIRM_HEADERS, toolCall, type Question } from "./confirm.ts";
+import { callHeaders, callWithConfirm, toolCall, type Question } from "./confirm.ts";
 import { callDocumentTool, DOCUMENT_TOOLS } from "./documents.ts";
 import { callGmailPlus, GMAIL_PLUS_TOOLS } from "./gmailplus.ts";
 import { callTool as callOutlook, OUTLOOK_TOOLS } from "./outlook.ts";
@@ -100,7 +100,7 @@ async function confirmed(id: string, conversationId: string, target: string, cal
         const auth = await freshHeaders(id);
         if (!auth) return { status: 401, text: JSON.stringify({ jsonrpc: "2.0", id: call.id, error: { code: -32001, message: RECONNECT } }), contentType: "application/json" };
         gone.signal.throwIfAborted();
-        const r = await fetch(target, { method: "POST", headers: { ...CONFIRM_HEADERS, "content-type": "application/json", ...auth }, body, redirect: "manual", signal: gone.signal });
+        const r = await fetch(target, { method: "POST", headers: { ...callHeaders(call.params.name), ...auth }, body, redirect: "manual", signal: gone.signal });
         return { status: r.status, text: await r.text(), contentType: r.headers.get("content-type") ?? "" };
       },
       async (q) => {
