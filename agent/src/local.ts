@@ -163,14 +163,16 @@ async function relay(id: string, conversationId: string, req: http.IncomingMessa
   const auth = await freshHeaders(id);
   if (!auth) return unauthorized(res, RECONNECT);
   const call = req.method === "POST" ? toolCall(Buffer.concat(chunks).toString("utf8")) : undefined;
-  if (call) return confirmed(id, conversationId, target, call, res);
+  // Con sesión (AWS), el servicio habla la versión anterior de MCP: la llamada pasa tal cual, con su sesión. Su confirmación no existe ahí.
+  if (call && !req.headers["mcp-session-id"]) return confirmed(id, conversationId, target, call, res);
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(req.headers)) if (/^(accept|content-type|last-event-id|mcp-.+)$/.test(k) && typeof v === "string") headers[k] = v;
   const gone = new AbortController();
   res.on("close", () => gone.abort());
   const send = () => fetch(target, { method: req.method, headers: { ...headers, ...auth }, body: chunks.length ? Buffer.concat(chunks) : undefined, redirect: "manual", signal: gone.signal });
-  // Un corte al conectar deja la integración fuera de todo el turno: se prueba otra vez. Aquí nunca llega una herramienta (esas no se repiten).
+  // Un corte al conectar deja la integración fuera de todo el turno: se prueba otra vez. Una herramienta no se repite nunca.
   const r = await send().catch(async (e) => {
+    if (call) throw e;
     await new Promise((ok) => setTimeout(ok, 700));
     if (gone.signal.aborted) throw e;
     return send();
