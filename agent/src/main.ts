@@ -11,7 +11,8 @@ import { recordInstalls } from "./installlog.ts";
 import { recipientNote } from "./recipients.ts";
 import { codeAddresses, simpleCall } from "./codecall.ts";
 import { driveCard, driveNote } from "./drivecard.ts";
-import { projectNote } from "./cloud.ts";
+import { projectNote, similarNote } from "./cloud.ts";
+import { deleteNote, deletes } from "./deletes.ts";
 import { keyArrived, onKeyNeeded } from "./keys.ts";
 import { startReminders } from "./reminders.ts";
 import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls, integrationToolName } from "./integrations.ts";
@@ -96,12 +97,13 @@ function acpEngine(name: string): AcpEngine {
   return e;
 }
 
-const SYSTEM_APPEND = `Te llamas Alfred. Trabajas para una sola persona dentro de la carpeta que te ha concedido.
+const SYSTEM_APPEND = `Te llamas Alfred: ese es tu nombre, no el de la persona. Si te saluda con «Alfred», te habla a ti; nunca la llames así a ella. Si no sabes su nombre, no uses ninguno. Trabajas para una sola persona dentro de la carpeta que te ha concedido.
 Habla siempre en el idioma de la persona (español si Excubia no dice otro), también en los avisos cortos mientras trabajas. No supongas país, moneda ni formatos: si Excubia te pasa su perfil, úsalo; si no y hace falta, pregúntalo.
 Haz el trabajo tú mismo: lee, edita, ejecuta y prueba. Lanza un subagente solo si una parte larga se puede hacer en paralelo.
 Para ver una página web (.html) no levantes servidores ni dejes procesos encendidos: nombra la ruta del archivo en tu respuesta y la persona la abre en la vista previa de Excubia (sirve también módulos ES, estilos e imágenes de la carpeta). Levanta un servidor solo si el proyecto lo necesita de verdad (una API) y apágalo antes de terminar.
 Si te falta un acceso, una credencial o un archivo para seguir, usa la herramienta problema_avisar y para; no inventes valores. Si solo necesitas una aclaración (por ejemplo, a qué proyecto se refiere), pregúntalo en tu respuesta, sin problema_avisar.
 Si la persona pone una condición (por ejemplo, «si cuesta algo, no lo hagas»), compruébala antes de actuar con lo que tengas para mirarla (en Supabase, el plan de la organización); si no puedes comprobarla, no actúes: dilo y pregunta.
+Antes de crear un repositorio, un proyecto o algo parecido en una cuenta (GitHub, Supabase, Vercel…), lista los que ya hay. Si existe uno igual o parecido, no crees otro: dilo y pregunta si usa ese.
 Trabaja solo dentro de la carpeta concedida: no crees ni clones proyectos fuera de ella. Si te piden otro proyecto, dilo y pide que lo elijan como carpeta.
 Si un paso exige que la persona esté delante del PC (por ejemplo, confirmar algo en su navegador), dilo antes de empezar.
 Antes de decir que has terminado, ejecuta las pruebas del proyecto si existen y di el resultado tal cual.
@@ -311,8 +313,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   };
   /** La tarjeta de una herramienta. La de un correo se puede corregir; lo corregido lo aplica Excubia al ejecutarla. */
   const askTool = async (toolName: string, input: Record<string, unknown>, reason: string, canAlways: boolean): Promise<{ allow: boolean; always: boolean }> => {
-    const [form, mail, card, project] = await Promise.all([mailForm(toolName, input, msg.integrations), mailNote(toolName, input, msg.integrations), driveCard(toolName, mailCard(toolName, input), msg.integrations), projectNote(toolName, input, msg.integrations)]);
-    const which = mail ?? project;
+    const [form, mail, card, project, similar] = await Promise.all([mailForm(toolName, input, msg.integrations), mailNote(toolName, input, msg.integrations), driveCard(toolName, mailCard(toolName, input), msg.integrations), projectNote(toolName, input, msg.integrations), similarNote(toolName, input, msg.integrations)]);
+    const which = [deleteNote(deletes(toolName, input)), mail ?? project, similar].filter(Boolean).join("\n");
     const [allow, always, edit] = await ask(emit, toolName, summarize(card, 20_000, integrationTool(toolName, msg.integrations) !== undefined), which ? `${reason}\n${which}` : reason, canAlways, lastText, form);
     if (allow && form) {
       try {
@@ -325,6 +327,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     return { allow, always };
   };
   const decideTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
+    // «Siempre» no vale para lo que borra: esa tarjeta se mira cada vez.
+    const erases = deletes(toolName, input).length > 0;
     const own = useOwnMail(toolName) ?? missingMail(toolName, input);
     if (own) return { behavior: "deny", message: own };
     // Consultar una integración o un conector de la cuenta (buscar un correo) no cambia nada: vale también sin carpeta.
@@ -346,9 +350,9 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
           return { behavior: "deny", message: `${d.reason} No lo intentes por otro camino; dilo en tu respuesta.` };
         }
         const rule = d.kind === "ask" ? d.rule : shell ? commandRule(String(input.command ?? "")) : undefined;
-        if (rule && allowedAlways(rule)) return { behavior: "allow", updatedInput: input };
+        if (rule && !erases && allowedAlways(rule)) return { behavior: "allow", updatedInput: input };
         const why = d.kind === "ask" ? d.reason : "Conversación sin carpeta: este comando no está en la lista de los que solo leen. Si lo permites, Alfred lo ejecuta tal cual.";
-        const { allow, always } = await askTool(toolName, input, await withRecipients(why), rule !== undefined);
+        const { allow, always } = await askTool(toolName, input, await withRecipients(why), rule !== undefined && !erases);
         if (!allow) return reject(toolName, input);
         if (always && rule) rememberAlways(rule);
         return { behavior: "allow", updatedInput: input };
@@ -369,9 +373,9 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
       emit({ type: "denied", tool: toolName, summary: summarize(input), reason: d.reason });
       return { behavior: "deny", message: `${d.reason} No lo intentes por otro camino; dilo en tu respuesta.` };
     }
-    if (d.kind === "allow" || (d.rule && allowedAlways(d.rule))) return allowed();
+    if (d.kind === "allow" || (d.rule && !erases && allowedAlways(d.rule))) return allowed();
     // Para pedir permiso, el comando entero: la persona tiene que poder ver qué va a ejecutar.
-    const { allow, always } = await askTool(toolName, input, await withRecipients(d.reason), d.rule !== undefined);
+    const { allow, always } = await askTool(toolName, input, await withRecipients(d.reason), d.rule !== undefined && !erases);
     if (!allow) return reject(toolName, input);
     approved = true;
     if (always && d.rule) rememberAlways(d.rule);

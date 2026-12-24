@@ -100,6 +100,34 @@ pub fn connected(engine: &str, exe: &Path) -> bool {
     }
 }
 
+/// Las cuentas y claves guardadas en Opencode (sin sus secretos). La primera de cada servicio es la activa.
+pub fn opencode_accounts(exe: &Path) -> Vec<serde_json::Value> {
+    let out = command(exe).args(["auth", "list", "--standalone", "--format", "json"]).stdin(Stdio::null()).output();
+    out.ok().filter(|o| o.status.success()).map(|o| parse_accounts(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default()
+}
+
+fn parse_accounts(text: &str) -> Vec<serde_json::Value> {
+    let Ok(list) = serde_json::from_str::<Vec<serde_json::Value>>(text) else { return Vec::new() };
+    let mut out = Vec::new();
+    for it in &list {
+        let saved = it["connections"].as_array().into_iter().flatten().filter(|c| c["type"] == "credential");
+        for (i, c) in saved.enumerate() {
+            out.push(serde_json::json!({ "id": c["id"], "service": it["id"], "name": it["name"], "label": c["label"], "active": i == 0 }));
+        }
+    }
+    out
+}
+
+/// Pasar a otra cuenta ya guardada en Opencode.
+pub fn opencode_switch(exe: &Path, service: &str, id: &str) -> Result<(), String> {
+    // Solo una de las que hay: nada escrito a mano llega a la línea de órdenes.
+    if !opencode_accounts(exe).iter().any(|a| a["service"] == service && a["id"] == id) {
+        return Err("Esa cuenta ya no está guardada en Opencode.".to_owned());
+    }
+    let out = command(exe).args(["auth", "switch", service, id, "--standalone"]).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    if out.status.success() { Ok(()) } else { Err("Opencode no pudo cambiar de cuenta. Inténtalo otra vez.".to_owned()) }
+}
+
 /// Cierra la sesión de la cuenta del motor (para entrar con otra). Es la del programa del motor: vale para todo el PC.
 pub fn logout(engine: &str, exe: &Path) -> Result<(), String> {
     if !matches!(engine, "chatgpt" | "antigravity") {
@@ -336,6 +364,15 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn opencode_accounts_marks_the_first_as_active() {
+        let a = parse_accounts(r#"[{"id":"opencode","name":"OpenCode","connections":[{"type":"env","name":"X"},{"type":"credential","id":"b","label":"dos"},{"type":"credential","id":"a","label":"uno"}]}]"#);
+        assert_eq!(a.len(), 2);
+        assert_eq!((a[0]["id"].as_str(), a[0]["active"].as_bool()), (Some("b"), Some(true)));
+        assert_eq!((a[1]["service"].as_str(), a[1]["active"].as_bool()), (Some("opencode"), Some(false)));
+        assert!(parse_accounts("No authenticated integrations").is_empty());
+    }
 
     #[test]
     fn el_enlace_del_inicio_de_sesion_se_saca_entero() {

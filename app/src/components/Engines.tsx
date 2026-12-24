@@ -5,7 +5,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConnectClaude } from "@/components/ConnectClaude";
 import { cn } from "@/lib/utils";
 
-interface EngineStatus { engine: string; installed: boolean; managed?: boolean; connected: boolean; installable: boolean; version?: string }
+interface Account { id: string; service: string; name: string; label: string; active: boolean }
+interface EngineStatus { accounts?: Account[]; engine: string; installed: boolean; managed?: boolean; connected: boolean; installable: boolean; version?: string }
 
 const INFO: Record<string, { name: string; account: string }> = {
   claude: { name: "Claude", account: "con tu cuenta de Claude (Pro o Max) o una clave de API" },
@@ -23,6 +24,9 @@ const PROVIDERS = [
   { id: "openai", name: "OpenAI (clave de API)" },
   { id: "mistral", name: "Mistral" },
 ];
+
+/** La cuenta de OpenCode en uso: entrar con otra la añade y la deja activa, así que cambia al terminar. */
+const inUse = (l: EngineStatus[] | null) => l?.find((x) => x.engine === "opencode")?.accounts?.find((a) => a.service === "opencode" && a.active)?.id;
 
 /** Los motores de Alfred: instalar, conectar la cuenta y elegir cuál usar, sin consola. Con `only`, solo ese. */
 export function Engines({ only, onReady }: { only?: string; onReady?: () => void }) {
@@ -72,6 +76,8 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
   // El inicio de sesión ocurre en el navegador: se comprueba cada pocos segundos hasta que queda conectado.
   const connect = async (engine: string) => {
     setError((s) => ({ ...s, [engine]: "" }));
+    const before = engine === "opencode" ? inUse(list) : undefined;
+    const entered = (l: EngineStatus[] | null) => l?.find((x) => x.engine === engine)?.connected === true && (engine !== "opencode" || inUse(l) !== before);
     try {
       await invoke("engine_login", { engine });
     } catch (e) {
@@ -82,15 +88,31 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
     const until = Date.now() + 5 * 60_000;
     poll.current = window.setInterval(async () => {
       const l = await refresh();
-      if (l?.find((x) => x.engine === engine)?.connected || Date.now() > until) {
+      if (entered(l) || Date.now() > until) {
         window.clearInterval(poll.current);
         setWaiting(null);
-        if (l?.find((x) => x.engine === engine)?.connected) {
+        if (entered(l)) {
+          setSwitching(null);
           renew(engine);
           void ready(engine);
         }
       }
     }, 3000);
+  };
+
+  const pick = async (a: Account) => {
+    setError((s) => ({ ...s, opencode: "" }));
+    setLeaving(true);
+    try {
+      await invoke("opencode_switch", { service: a.service, id: a.id });
+      setSwitching(null);
+      renew("opencode");
+      await refresh();
+    } catch (e) {
+      fail("opencode", e);
+    } finally {
+      setLeaving(false);
+    }
   };
 
   // Otra cuenta: primero se cierra la de ahora, así «conectado» solo puede ser la nueva.
@@ -192,6 +214,27 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
                 <p className="text-xs">La cuenta nueva sustituye a la de ahora al pulsar Guardar. Lo que Alfred tenga en marcha en ese momento se corta.</p>
                 <ConnectClaude onConnected={() => { setSwitching(null); void ready("claude"); }} />
               </div>
+            ) : e.engine === "opencode" ? (
+              <div className="space-y-2 border-l-2 border-[var(--accent-text)] pl-3 text-xs">
+                {(e.accounts ?? []).some((a) => !a.active) && (
+                  <>
+                    <p>Cuentas y claves guardadas. Pulsa una para usarla:</p>
+                    <ul className="space-y-1">
+                      {(e.accounts ?? []).filter((a) => e.accounts!.filter((b) => b.service === a.service).length > 1).map((a) => (
+                        <li key={a.id}>
+                          {a.active ? <span className="font-semibold">✓ {a.name}: {a.label} (en uso)</span> : (
+                            <button disabled={leaving} onClick={() => void pick(a)} className="underline disabled:opacity-60">{a.name}: {a.label}</button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                <p>Se abre el navegador para entrar con otra cuenta de OpenCode. La de ahora queda guardada. Si ahí sale la cuenta de siempre, cierra esa sesión en la página. Para otra clave de un proveedor, pégala arriba.</p>
+                {waiting === "opencode" ? <p>Termina de entrar en el navegador; esto se actualiza solo…</p> : (
+                  <button disabled={leaving} onClick={() => void connect("opencode")} className="border-2 border-foreground px-3 py-1 font-semibold hover:bg-muted disabled:opacity-60">Entrar con otra cuenta de OpenCode</button>
+                )}
+              </div>
             ) : (
               <div className="space-y-2 border-l-2 border-[var(--accent-text)] pl-3 text-xs">
                 <p>
@@ -210,7 +253,7 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
                 <button onClick={() => void use(e.engine)} className="text-xs font-semibold underline">Usar en las conversaciones nuevas</button>
               )}
               {current === e.engine && <span className="text-xs font-semibold">Motor en uso</span>}
-              {e.connected && e.engine !== "opencode" && (
+              {e.connected && (
                 <button disabled={leaving} onClick={() => setSwitching(switching === e.engine ? null : e.engine)} className="text-xs font-semibold underline">
                   {switching === e.engine ? "Cancelar" : "Cambiar de cuenta"}
                 </button>

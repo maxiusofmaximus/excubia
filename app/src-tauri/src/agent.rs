@@ -299,7 +299,8 @@ pub async fn engines_status(app: AppHandle) -> Result<Vec<Value>, String> {
             let exe = crate::engines::find(&dir, e);
             let managed = crate::engines::managed_exe(&dir, e).is_some_and(|m| exe.as_ref() == Some(&m));
             let connected = exe.as_ref().is_some_and(|x| crate::engines::connected(e, x));
-            out.push(json!({ "engine": e, "installed": exe.is_some(), "managed": managed, "connected": connected, "installable": crate::engines::package(e).is_some(),
+            let accounts = exe.as_ref().filter(|_| e == "opencode" && connected).map(|x| crate::engines::opencode_accounts(x)).unwrap_or_default();
+            out.push(json!({ "engine": e, "accounts": accounts, "installed": exe.is_some(), "managed": managed, "connected": connected, "installable": crate::engines::package(e).is_some(),
                 "version": crate::engines::package(e).map(|p| p.version) }));
         }
         out
@@ -337,6 +338,13 @@ pub fn engine_login(app: AppHandle, state: State<'_, AgentState>, engine: String
     }, move || {
         let _ = hub.send_raw(refresh);
     })
+}
+
+/// Usar otra de las cuentas guardadas en Opencode.
+#[tauri::command]
+pub async fn opencode_switch(app: AppHandle, service: String, id: String) -> Result<(), String> {
+    let exe = crate::engines::find(&data_dir(&app)?, "opencode").ok_or("Primero instala ese motor.")?;
+    tauri::async_runtime::spawn_blocking(move || crate::engines::opencode_switch(&exe, &service, &id)).await.map_err(|e| e.to_string())?
 }
 
 /// Cerrar la sesión de la cuenta de un motor, para entrar con otra.

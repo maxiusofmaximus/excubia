@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectNote } from "./cloud.ts";
+import { projectNote, similarNote } from "./cloud.ts";
 import { guard } from "./keys.ts";
 import { decide } from "./policy.ts";
 import { summarize } from "./protocol.ts";
@@ -22,6 +22,17 @@ describe("cambios en Supabase y GitHub", () => {
     const input = { project_id: ref, query: "drop table a" };
     expect(summarize(input, 20_000, true)).toBe(`Proyecto: ${ref}\nConsulta: drop table a`);
     expect(summarize({ query: "x".repeat(300) }, 100, true)).toMatch(/^ATENCIÓN/);
+  });
+
+  it("antes de crear, dice si ya hay uno parecido", async () => {
+    const f = (names: string[]) => (async () => new Response(JSON.stringify(names.map((name) => ({ name }))))) as typeof fetch;
+    const g = [{ ...gh, headers: { Authorization: "Bearer x" } }];
+    const t = "mcp__github_cambios__create_repository";
+    expect(await similarNote(t, { name: "portafolio" }, g, f(["Portafolio-Proyectos", "otra"]))).toBe("Ya tienes uno parecido: «Portafolio-Proyectos».");
+    expect(await similarNote(t, { name: "tienda" }, g, f(["otra"]))).toBeUndefined();
+    expect(await similarNote(t, { name: "tienda" }, g, (async () => new Response("", { status: 401 })) as typeof fetch)).toContain("No pude comprobar");
+    expect(await similarNote("mcp__supabase_cambios__create_project", { name: "Tienda 2" }, [sb], f(["tienda"]))).toContain("«tienda»");
+    expect(await similarNote("mcp__github_cambios__issue_write", { name: "x" }, g, f(["x"]))).toBeUndefined();
   });
 
   it("dice el nombre del proyecto, o que no se pudo comprobar", async () => {

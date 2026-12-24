@@ -379,7 +379,7 @@ export class AcpEngine {
     try {
       // ACP no tiene «prompt de sistema»: las instrucciones de Alfred van delante del primer mensaje.
       const said = lost ? withRecap(opts.text, opts.recap) : opts.text;
-      const body = fresh && opts.preamble ? `<instrucciones>\n${opts.preamble}\n</instrucciones>\n\n${said}` : said;
+      const body = fresh && opts.preamble ? `<instrucciones>\n${opts.preamble}\n</instrucciones>\n\nMensaje de la persona:\n${said}` : said;
       let r = await untilStopped(this.request("session/prompt", { sessionId, prompt: [{ type: "text", text: body }] }), opts.signal);
       flush();
       // Estos motores cortan el turno cuando se rechaza un paso. Como con Claude, Alfred sigue sin ese paso y
