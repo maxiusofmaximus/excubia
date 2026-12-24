@@ -2,7 +2,7 @@
 //! navegador con el cliente de Excubia (o con el suyo) y Excubia guarda el permiso (refresh token) en el almacén de
 //! Windows. En cada turno, el agente recibe solo una clave de acceso de una hora; el permiso nunca sale de aquí.
 
-use keyring::Entry;
+use crate::integration_keys;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -11,7 +11,6 @@ use std::net::TcpListener;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const SERVICE: &str = "dev.excubia.app";
 const WAIT: Duration = Duration::from_secs(600);
 
 /// Con quién se entra y qué se pide.
@@ -227,12 +226,8 @@ fn cached(id: &str) -> Option<String> {
     g.as_ref()?.get(id).filter(|(_, until)| Instant::now() < *until).map(|(t, _)| t.clone())
 }
 
-fn entry(id: &str) -> Result<Entry, String> {
-    Entry::new(SERVICE, &format!("integracion:{id}")).map_err(|e| e.to_string())
-}
-
 fn stored(id: &str) -> Option<Value> {
-    serde_json::from_str(&entry(id).ok()?.get_password().ok()?).ok()
+    serde_json::from_str(&integration_keys::load(id)?).ok()
 }
 
 /// Un token pegado antes de que el servicio se conectara con la cuenta: sigue valiendo hasta que la persona entre o lo quite.
@@ -411,7 +406,7 @@ pub fn connect(p: &'static Provider, id: &str, client_id: &str, client_secret: &
     };
     let cuenta = email(p, access.to_owned())?;
     let blob = json!({ "cliente": client_id, "secreto": client_secret, "refresh": refresh, "cuenta": cuenta });
-    entry(id)?.set_password(&blob.to_string()).map_err(|e| e.to_string())?;
+    integration_keys::store(id, &blob.to_string())?;
     let secs = tok["expires_in"].as_u64().unwrap_or(3600);
     cache(id, Some((access.to_owned(), Instant::now() + Duration::from_secs(secs.saturating_sub(120)))));
     Ok(cuenta)
@@ -428,7 +423,7 @@ pub fn access_token(p: &'static Provider, id: &str) -> Option<String> {
     if let Some(t) = cached(id) {
         return Some(t);
     }
-    let raw = entry(id).ok()?.get_password().ok()?;
+    let raw = integration_keys::load(id)?;
     if let Some(t) = pasted(&raw) {
         return Some(t);
     }
@@ -446,9 +441,7 @@ pub fn access_token(p: &'static Provider, id: &str) -> Option<String> {
     // Microsoft (y los de registro automático) cambia el permiso en cada renovación: se guarda el nuevo.
     if let Some(r) = tok["refresh_token"].as_str().filter(|r| Some(*r) != s["refresh"].as_str()) {
         s["refresh"] = json!(r);
-        if let Ok(e) = entry(id) {
-            let _ = e.set_password(&s.to_string());
-        }
+        let _ = integration_keys::store(id, &s.to_string());
     }
     let secs = tok["expires_in"].as_u64().unwrap_or(3600);
     cache(id, Some((access.clone(), Instant::now() + Duration::from_secs(secs.saturating_sub(120)))));
@@ -467,10 +460,7 @@ pub fn disconnect(p: &'static Provider, id: &str, shared: bool) -> Result<(), St
         }
     }
     cache(id, None);
-    match entry(id)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
+    integration_keys::remove(id)
 }
 
 #[cfg(test)]
