@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResult, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { commandRule, connectorTool, decide, integrationTool, planAllows, detectInstalls } from "./policy.ts";
+import { onPhotos } from "./photos.ts";
 import { localIntegrations, onConfirm, onProblem, sendScheduled } from "./local.ts";
 import { approveMail, forgetMail, mailCard, mailForm, mailNote, missingMail, readChange, useOwnMail, type MailForm } from "./mail.ts";
 import { startMailQueue } from "./mailqueue.ts";
@@ -70,6 +71,9 @@ onProblem((c, que, porque) => {
   if (runs.has(c)) problemEmit.get(c)?.({ type: "problem", que, porque });
 });
 // La confirmación que pide el propio servicio (Google) va a la persona como otra tarjeta; si el turno se para, es que no.
+onPhotos((c, fotos) => {
+  if (runs.has(c)) problemEmit.get(c)?.({ type: "photos", fotos });
+});
 onConfirm(async (c, q, signal) => {
   const emit = problemEmit.get(c);
   if (!emit || !runs.has(c) || signal.aborted) return false;
@@ -105,6 +109,7 @@ Si te falta un acceso, una credencial o un archivo para seguir, usa la herramien
 Si la persona pone una condición (por ejemplo, «si cuesta algo, no lo hagas»), compruébala antes de actuar con lo que tengas para mirarla (en Supabase, el plan de la organización); si no puedes comprobarla, no actúes: dilo y pregunta.
 Antes de crear un repositorio, un proyecto o algo parecido en una cuenta (GitHub, Supabase, Vercel…), lista los que ya hay. Si existe uno igual o parecido, no crees otro: dilo y pregunta si usa ese.
 Trabaja solo dentro de la carpeta concedida: no crees ni clones proyectos fuera de ella. Si te piden otro proyecto, dilo y pide que lo elijan como carpeta.
+Si ayudas a elegir, comparar o reconocer algo que se ve (carros, productos, ropa, muebles, lugares), enseña sus fotos con fotos_mostrar antes de tu respuesta, sin que te lo pidan: la gente reconoce las cosas por su figura y su color. Una por candidato que siga en pie: primero la del propio anuncio o ficha; si no la da, una igual (mismo modelo y año) de la página del fabricante o de Wikipedia, que eliges con fotos_buscar. Repítelo cuando aparezcan candidatos nuevos, no con los que ya enseñaste.
 Si un paso exige que la persona esté delante del PC (por ejemplo, confirmar algo en su navegador), dilo antes de empezar.
 Antes de decir que has terminado, ejecuta las pruebas del proyecto si existen y di el resultado tal cual.
 Trabajas sin pedir permiso dentro de la carpeta y en la carpeta temporal, y puedes leer en cualquier sitio. Solo saldrá una tarjeta para escribir fuera, leer claves o credenciales, o hacer algo que sale de este PC (push, publicar, desplegar, escribir en un servicio remoto). Antes de esos pasos, explica en una frase qué vas a hacer y por qué: la persona lo verá junto a la tarjeta. Antes de instalar algo, mira si ya está (en el proyecto: node_modules, .venv, requirements; en el PC: where, npm ls -g) y usa lo que haya. Instalar fuera del proyecto (global, en la carpeta temporal, pip, winget, npx de un paquete que no está…) saca siempre una tarjeta: instala solo lo imprescindible, no varias cosas por si acaso.

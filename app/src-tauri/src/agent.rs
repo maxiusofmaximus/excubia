@@ -775,6 +775,14 @@ fn open_error(full: &Path, kind: std::io::ErrorKind) -> String {
     }
 }
 
+/// Una foto que Alfred enseñó, lista para pintarla.
+#[tauri::command]
+pub fn photo_read(state: State<'_, AgentState>, file: String) -> Result<String, String> {
+    use base64::Engine;
+    let (bytes, mime) = hub(&state)?.photo(&file).ok_or("Esa foto ya no está en el PC.")?;
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
 /// Ruta relativa al proyecto que se mira, o absoluta; solo dentro de carpetas concedidas, nunca claves.
 #[tauri::command]
 pub fn project_file_read(state: State<'_, AgentState>, path: String, conversation_id: Option<String>) -> Result<Value, String> {

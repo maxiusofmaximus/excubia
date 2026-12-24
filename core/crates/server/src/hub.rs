@@ -1397,6 +1397,22 @@ impl Hub {
         crate::attachments::save(&root, name, bytes)
     }
 
+    /// Una foto que Alfred enseñó: sus bytes y su tipo. Solo nombres puestos por el agente (hash y extensión), nunca una ruta.
+    pub fn photo(&self, name: &str) -> Option<(Vec<u8>, &'static str)> {
+        let (hash, ext) = name.split_once('.')?;
+        if hash.len() != 32 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let mime = match ext {
+            "jpg" => "image/jpeg",
+            "png" => "image/png",
+            "webp" => "image/webp",
+            "gif" => "image/gif",
+            _ => return None,
+        };
+        std::fs::read(self.dir.as_ref()?.with_file_name("imagenes").join(name)).ok().map(|b| (b, mime))
+    }
+
     /// Todas las conversaciones, la más reciente primero, con lo que espera a la persona.
     pub fn conversations(&self) -> Vec<Value> {
         let (metas, running, cards) = {
@@ -2059,6 +2075,21 @@ mod tests {
         hub.answer_integration_key("supabase_cambios");
         let v = next();
         assert_eq!((v["id"].clone(), v["headers"]["Authorization"].is_string()), (json!("supabase_cambios"), true), "la segunda conexión usa la misma clave");
+    }
+
+    #[test]
+    fn photos_are_served_by_name_and_never_by_path() {
+        let dir = std::env::temp_dir().join(format!("excubia-fotos-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("imagenes")).unwrap();
+        let name = format!("{}.jpg", "a1".repeat(16));
+        std::fs::write(dir.join("imagenes").join(&name), b"foto").unwrap();
+        std::fs::write(dir.join("secreto.jpg"), b"no").unwrap();
+        let (hub, _rx) = Hub::with_store(dir.join("conversacion.jsonl"));
+        assert_eq!(hub.photo(&name), Some((b"foto".to_vec(), "image/jpeg")));
+        for bad in ["../secreto.jpg", "secreto.jpg", "", "a.jpg", &format!("{}.svg", "a1".repeat(16)), &format!("{}.jpg", "b2".repeat(16))] {
+            assert_eq!(hub.photo(bad), None, "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

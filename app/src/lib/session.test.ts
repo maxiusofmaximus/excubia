@@ -244,3 +244,9 @@ describe("toolLabel", () => {
     expect(toolLabel("Bash")).toBe("Bash");
   });
 });
+
+it("las fotos de Alfred quedan en la conversación, en su sitio", () => {
+  const foto = { archivo: `${"a1".repeat(16)}.jpg`, titulo: "Cruze 2012", fuente: "Wikimedia Commons", enlace: "https://commons.wikimedia.org/x", referencia: true };
+  const s = reduce(reduce(initialSession, { type: "photos", fotos: [foto] }), { type: "text", text: "Compara" });
+  expect(s.thread.map((e) => e.kind)).toEqual(["photos", "agent"]);
+});

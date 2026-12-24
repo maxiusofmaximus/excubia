@@ -116,6 +116,7 @@ fn router(state: Arc<AppState>) -> Router {
         // Dictado desde el celular: el WAV se transcribe en el PC (no sale de casa).
         .route("/v1/transcribe", post(transcribe).layer(axum::extract::DefaultBodyLimit::max(30 * 1024 * 1024)))
         .route("/v1/attachments", post(attachment).layer(axum::extract::DefaultBodyLimit::max(crate::attachments::MAX_BYTES / 3 * 4 + 64 * 1024)))
+        .route("/v1/photos/{file}", get(photo))
         .route("/v1/approvals/{id}", post(approval))
         .route("/v1/conversations", get(conversations))
         .route("/v1/conversations/{id}", get(conversation))
@@ -443,6 +444,14 @@ async fn attachment(State(state): State<Arc<AppState>>, body: Bytes) -> Response
     match state.hub.save_attachment(&b.name, &bytes) {
         Ok(path) => (StatusCode::CREATED, Json(json!({ "path": path, "name": path.file_name().map(|n| n.to_string_lossy().into_owned()), "size": bytes.len() }))).into_response(),
         Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "error": "attachment", "message": e }))).into_response(),
+    }
+}
+
+/// Una foto de las que Alfred enseñó, para verla en el móvil.
+async fn photo(State(state): State<Arc<AppState>>, UrlPath(file): UrlPath<String>) -> Response {
+    match state.hub.photo(&file) {
+        Some((bytes, mime)) => ([(axum::http::header::CONTENT_TYPE, mime)], bytes).into_response(),
+        None => refuse(StatusCode::NOT_FOUND, "photo"),
     }
 }
 

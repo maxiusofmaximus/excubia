@@ -11,6 +11,7 @@ import { callTool as callOutlook, OUTLOOK_TOOLS } from "./outlook.ts";
 import { freshHeaders, guard, guardedUrl, isPass, wakeHeaders } from "./keys.ts";
 import { applyChange, hideReplaced } from "./mail.ts";
 import type { Scheduled } from "./mailqueue.ts";
+import { callPhotos, PHOTO_TOOLS } from "./photos.ts";
 import type { Integration } from "./protocol.ts";
 import { callReminderTool, REMINDER_TOOLS } from "./reminders.ts";
 import { callWhatsapp, WHATSAPP_TOOLS } from "./whatsapp.ts";
@@ -71,6 +72,7 @@ export const SERVICES: Record<string, Service> = {
   gmail_excubia: { tools: GMAIL_PLUS_TOOLS, call: mailCall("gmail_excubia"), needsToken: true },
   recordatorios: { tools: REMINDER_TOOLS, call: (n, a, _t, ctx) => callReminderTool(n, a, ctx), needsToken: false },
   whatsapp: { tools: WHATSAPP_TOOLS, call: callWhatsapp, needsToken: false },
+  fotos: { tools: PHOTO_TOOLS, call: (n, a, _t, ctx) => callPhotos(n, a, ctx), needsToken: false },
 };
 
 /** Documentos va siempre: no necesita cuenta. Leer pasa sin tarjeta; crear o reemplazar un archivo, con ella. */
@@ -233,7 +235,7 @@ let local: Promise<{ url: string }> | undefined;
 /** Añade Documentos y pasa las direcciones «excubia://…» a las del servidor local (que arranca la primera vez). */
 export async function localIntegrations(list: Integration[] | undefined, conversationId?: string, engine?: string): Promise<Integration[]> {
   const mine = (list ?? []).map((i) => guard(i));
-  const all = [...mine.filter((i) => !["documentos", "gmail_excubia", "recordatorios", "whatsapp", "excubia"].includes(i.id)), DOCUMENTS];
+  const all = [...mine.filter((i) => !["documentos", "gmail_excubia", "recordatorios", "whatsapp", "fotos", "excubia"].includes(i.id)), DOCUMENTS];
   // problema_avisar: Claude lo tiene dentro del agente; los demás motores, aquí, con el mismo nombre.
   const c = conversationId ? `?c=${encodeURIComponent(conversationId)}` : "";
   if (engine && engine !== "claude") all.push({ id: "excubia", url: `excubia://excubia${c}`, headers: {}, lectura: false, libres: ["problema_avisar"] });
@@ -241,6 +243,8 @@ export async function localIntegrations(list: Integration[] | undefined, convers
   all.push({ id: "recordatorios", url: `excubia://recordatorios${conversationId ? `?c=${encodeURIComponent(conversationId)}` : ""}`, headers: {}, lectura: false, libres: ["recordatorio_crear", "recordatorio_listar", "recordatorio_borrar"] });
   // WhatsApp solo prepara un enlace: no envía nada, así que no lleva tarjeta.
   all.push({ id: "whatsapp", url: "excubia://whatsapp", headers: {}, lectura: false, libres: ["whatsapp_preparar"] });
+  // Fotos de referencia: solo baja imágenes de internet para enseñarlas, como leer una página.
+  all.push({ id: "fotos", url: `excubia://fotos${c}`, headers: {}, lectura: false, libres: ["fotos_buscar", "fotos_mostrar"] });
   // Con Gmail conectado, su complemento de Excubia (seguridad, adjuntos del PC, formato) va con la misma cuenta.
   const gmail = mine.find((i) => i.id === "gmail");
   if (gmail) all.push({ id: "gmail_excubia", url: `excubia://gmail_excubia${c}`, headers: gmail.headers, lectura: false, libres: ["search_mail", "check_message", "download_attachment", "list_scheduled"] });

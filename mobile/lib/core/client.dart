@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:excubia_movil/src/rust/api/pake_link.dart' as link;
 import 'package:excubia_movil/src/rust/api/signing.dart' as signing;
@@ -175,6 +176,29 @@ class ExcubiaClient {
     if (a.status == 422) throw ClientException((jsonDecode(a.body) as Map)['message']?.toString() ?? 'El PC no pudo pasar la voz a texto.');
     if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
     return ((jsonDecode(a.body) as Map)['text'] as String? ?? '').trim();
+  }
+
+  /// Una foto que Alfred enseñó. Su nombre es su contenido: no cambia, así que se pide una vez.
+  Future<Uint8List> photo(String file) => _photos[file] ??= _photo(file)..ignore();
+  final _photos = <String, Future<Uint8List>>{};
+
+  Future<Uint8List> _photo(String file) async {
+    try {
+      final target = '/v1/photos/${Uri.encodeComponent(file)}';
+      final a = await transport.requestBytes(
+        addresses: pairing.addresses,
+        pins: HostPins(primary: pairing.pin),
+        method: 'GET',
+        target: target,
+        headers: _signed('GET', target, const []),
+        body: const [],
+      );
+      if (a.status != 200) throw ClientException('El PC respondió ${a.status}.');
+      return Uint8List.fromList(a.bytes);
+    } catch (_) {
+      _photos.remove(file);
+      rethrow;
+    }
   }
 
   /// Sube un adjunto al PC (se guarda en sus adjuntos) y devuelve su ruta allí.

@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/attachments.dart';
 import '../core/controller.dart';
+import 'photos.dart';
 import '../core/voice.dart';
 import '../core/session.dart';
 import 'decision_card.dart';
@@ -506,6 +507,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 ? () async => _toast(await c.send('El juez (${e.juez}) revisó tu último trabajo y dice:\n\n«${e.resumen}»\n\n${e.hallazgos.map((h) => '- ${h.archivo.isEmpty ? '' : '${h.archivo}: '}${h.que}\n').join()}\nCompruébalo. Si tiene razón, arréglalo; si no, explícame por qué.'))
                 : null,
           );
+        case PhotosEntry(:final fotos):
+          yield Padding(padding: const EdgeInsets.only(left: 52, top: 10), child: PhotoStrip(fotos, load: c.client.photo));
         case AgentEntry(:final text):
           final first = firstOfRun;
           firstOfRun = false;

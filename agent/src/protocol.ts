@@ -2,6 +2,7 @@ import type { Area, Hallazgo, Veredicto } from "./judge.ts";
 import type { MailForm } from "./mail.ts";
 // Mensajes entre el núcleo (Tauri) y este proceso: una línea JSON por mensaje, por stdin/stdout.
 import type { EngineError } from "./errors.ts";
+import type { Photo } from "./photos.ts";
 import { personalFolders, windowsRegion } from "./folders.ts";
 
 /** Una integración activa (servidor MCP oficial). Las cabeceras llevan la clave: no se guardan ni se publican. */
@@ -119,6 +120,8 @@ export type Outbound =
   | { type: "session"; sessionId: string }
   | { type: "text"; text: string }
   | { type: "tool"; name: string; summary: string }
+  /** Fotos de lo que se compara. `archivo` está en la carpeta «imagenes» de los datos de Excubia. */
+  | { type: "photos"; fotos: Photo[] }
   | { type: "approval_request"; id: string; tool: string; summary: string; reason: string; canAlways: boolean; context?: string; mail?: MailForm }
   | { type: "denied"; tool: string; summary: string; reason: string }
   | { type: "decision"; id: string; pregunta: string; opciones: string[]; recomendada?: string; porque?: string }

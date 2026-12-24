@@ -29,6 +29,23 @@ class ToolEntry extends Entry {
 }
 
 /// El veredicto del juez (otro motor revisa el turno sin tocar nada).
+/// Fotos de lo que Alfred compara; [Photo.referencia]: del mismo modelo, no de esa unidad.
+class PhotosEntry extends Entry {
+  const PhotosEntry(this.fotos);
+  final List<Photo> fotos;
+}
+
+class Photo {
+  Photo.of(Map<String, dynamic> m)
+      : archivo = _s(m, 'archivo'),
+        titulo = _s(m, 'titulo'),
+        fuente = _s(m, 'fuente'),
+        enlace = _s(m, 'enlace'),
+        referencia = m['referencia'] != false;
+  final String archivo, titulo, fuente, enlace;
+  final bool referencia;
+}
+
 class VerdictEntry extends Entry {
   const VerdictEntry(this.juez, this.veredicto, this.resumen, {this.error = false, this.arregla = false, this.areas = const {}, this.hallazgos = const [], this.sinComprobar = ''});
 
@@ -298,6 +315,9 @@ Session _reduce(Session s, Map<String, dynamic> e) {
         problems: s.problems.where((p) => !p.stall).toList(),
         thread: [...s.thread, AgentEntry(_s(e, 'text'))],
       );
+    case 'photos':
+      final fotos = [for (final f in (e['fotos'] as List? ?? const []).whereType<Map>()) Photo.of(f.cast<String, dynamic>())];
+      return fotos.isEmpty ? s : s.copy(thread: [...s.thread, PhotosEntry(fotos)]);
     case 'reminder':
       // Un recordatorio que tocó: un mensaje de Alfred en la conversación, sin cambiar el estado del turno.
       return s.copy(thread: [...s.thread, AgentEntry(_s(e, 'mensaje'))]);

@@ -91,8 +91,8 @@ describe("Outlook por Microsoft Graph", () => {
     const out = (await localIntegrations(list))!;
     expect(out[0].url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/outlook$/);
     expect(out[1]).toBe(list[1]);
-    expect(out.map((i) => i.id)).toEqual(["outlook", "context7", "documentos", "recordatorios", "whatsapp"]);
-    expect((await localIntegrations(undefined)).map((i) => i.id)).toEqual(["documentos", "recordatorios", "whatsapp"]);
+    expect(out.map((i) => i.id)).toEqual(["outlook", "context7", "documentos", "recordatorios", "whatsapp", "fotos"]);
+    expect((await localIntegrations(undefined)).map((i) => i.id)).toEqual(["documentos", "recordatorios", "whatsapp", "fotos"]);
     expect((await localIntegrations([], "c1"))[1].url).toMatch(/\/recordatorios\?c=c1$/);
   });
 });

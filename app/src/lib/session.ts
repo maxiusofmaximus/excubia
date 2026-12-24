@@ -54,6 +54,7 @@ export type AgentEvent =
   | { type: "session"; sessionId: string }
   | { type: "text"; text: string }
   | { type: "tool"; name: string; summary: string }
+  | { type: "photos"; fotos: Photo[] }
   | ({ type: "approval_request" } & Approval)
   | ({ type: "problem" } & Problem)
   | { type: "reminder"; texto: string; mensaje: string; cuando: number; atrasado: boolean }
@@ -67,11 +68,15 @@ export type AgentEvent =
   | { type: "denied"; tool: string; summary: string; reason: string }
   | ({ type: "models" } & EngineModels);
 
+/** Una foto de lo que Alfred compara; `referencia`: del mismo modelo, no de esa unidad. */
+export interface Photo { archivo: string; titulo: string; fuente: string; enlace: string; referencia: boolean }
+
 export type ThreadEntry =
   /** `auto`: no lo escribió la persona; es Excubia devolviendo a Alfred lo que encontró el juez. */
   | { kind: "user"; text: string; auto?: boolean }
   | { kind: "agent"; text: string }
   | { kind: "tool"; name: string; summary: string }
+  | { kind: "photos"; fotos: Photo[] }
   | ({ kind: "verdict" } & VerdictInfo);
 
 export type Status = "idle" | "working" | "blocked" | "done" | "failed";
@@ -159,6 +164,8 @@ function reduceEvent(s0: Session, e: AgentEvent): Session {
       return { ...s, sessionId: e.sessionId, downloadPercent: undefined, started: true };
     case "text":
       return { ...s, status: s.approvals.length ? "blocked" : "working", problems: withoutStall(s.problems), thread: [...s.thread, { kind: "agent", text: e.text }] };
+    case "photos":
+      return { ...s, thread: [...s.thread, { kind: "photos", fotos: e.fotos }] };
     case "reminder":
       // Un recordatorio que tocó: aparece en la conversación como un mensaje de Alfred (no cambia el estado del turno).
       return { ...s, thread: [...s.thread, { kind: "agent", text: e.mensaje }] };
