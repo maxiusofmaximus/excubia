@@ -171,7 +171,7 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
 
             <div className="flex items-center gap-3 pt-1">
               {e.connected && current !== e.engine && (
-                <button onClick={() => void use(e.engine)} className="text-xs font-semibold underline">Usar este motor</button>
+                <button onClick={() => void use(e.engine)} className="text-xs font-semibold underline">Usar en las conversaciones nuevas</button>
               )}
               {current === e.engine && <span className="text-xs font-semibold">Motor en uso</span>}
               <button onClick={() => void refresh()} className="text-xs text-muted-foreground underline">Comprobar</button>

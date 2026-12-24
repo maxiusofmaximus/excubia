@@ -61,6 +61,10 @@ struct State {
     judging: HashMap<String, Value>,
     /// Sesión del motor por conversación, para continuarla.
     sessions: HashMap<String, String>,
+    /// Motor y modelo elegidos en cada conversación (también viajan en cada mensaje guardado, para después de reiniciar).
+    chosen: HashMap<String, Choice>,
+    /// Motor con el que corre el turno abierto: si la persona lo cambia a mitad, la sesión sigue siendo de este.
+    turn_engine: HashMap<String, String>,
     grants: Option<Value>,
     model: Option<String>,
     /// Modo de permisos: `importante` (predeterminado) o `libre`.
@@ -101,6 +105,24 @@ pub type Secrets = std::sync::Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 /// Convierte un WAV en texto.
 pub type Transcriber = std::sync::Arc<dyn Fn(&[u8]) -> Result<String, String> + Send + Sync>;
+
+/// Motor y modelo de una conversación.
+#[derive(Clone, Debug, PartialEq)]
+struct Choice {
+    engine: String,
+    model: Option<String>,
+}
+
+fn known_engine(e: &&str) -> bool {
+    matches!(*e, "claude" | "opencode" | "antigravity" | "chatgpt")
+}
+
+/// Con qué motor va una conversación guardada: el de su último mensaje o, en las de antes, el de su última sesión
+/// (sin modelo, que entonces no se guardaba).
+fn saved_choice(history: &[Value]) -> Option<Choice> {
+    let e = history.iter().rev().find(|e| matches!(kind(e), Some("user") | Some("session")) && e.get("engine").and_then(Value::as_str).as_ref().is_some_and(known_engine))?;
+    Some(Choice { engine: str_of(e, "engine"), model: e.get("model").and_then(Value::as_str).map(str::to_owned) })
+}
 
 /// Eventos que no forman parte de ninguna conversación guardada.
 fn is_noise(kind: Option<&str>) -> bool {
@@ -789,7 +811,7 @@ impl Hub {
                 Some("session") => {
                     if let (Some(c), Some(id)) = (&cid, event.get("sessionId").and_then(Value::as_str)) {
                         s.sessions.insert(c.clone(), id.to_owned());
-                        event["engine"] = json!(s.engine.clone().unwrap_or_else(|| "claude".to_owned()));
+                        event["engine"] = json!(s.turn_engine.get(c).cloned().or_else(|| s.engine.clone()).unwrap_or_else(|| "claude".to_owned()));
                     }
                 }
                 Some("engine_error") if lost_session(&event) => {
@@ -915,13 +937,49 @@ impl Hub {
         self.lock().judge.clone().unwrap_or_else(|| "auto".to_owned())
     }
 
-    /// Motor para los próximos mensajes: `claude`, `opencode`, `antigravity` o `chatgpt`.
+    /// Motor de las conversaciones nuevas: `claude`, `opencode`, `antigravity` o `chatgpt`.
     pub fn set_engine(&self, engine: Option<&str>) {
-        self.lock().engine = engine.filter(|e| matches!(*e, "claude" | "opencode" | "antigravity" | "chatgpt")).map(str::to_owned);
+        self.lock().engine = engine.filter(known_engine).map(str::to_owned);
     }
 
     pub fn engine(&self) -> String {
         self.lock().engine.clone().unwrap_or_else(|| "claude".to_owned())
+    }
+
+    /// Motor y modelo con los que sigue una conversación; sin elección propia, los de las nuevas.
+    fn choice_of(&self, conversation: &str) -> Choice {
+        if let Some(c) = self.lock().chosen.get(conversation).cloned() {
+            return c;
+        }
+        let saved = saved_choice(&self.history(conversation).unwrap_or_default());
+        let (engine, model) = (self.engine(), self.model());
+        match saved {
+            // El modelo de las nuevas solo le vale si es del mismo motor.
+            Some(c) => Choice { model: c.model.or_else(|| model.filter(|_| c.engine == engine)), engine: c.engine },
+            None => Choice { engine, model },
+        }
+    }
+
+    pub fn engine_of(&self, conversation: &str) -> String {
+        self.choice_of(conversation).engine
+    }
+
+    pub fn model_of(&self, conversation: &str) -> Option<String> {
+        self.choice_of(conversation).model
+    }
+
+    /// Cambia el motor de una sola conversación, desde su próximo mensaje. El modelo era del anterior: se olvida.
+    pub fn set_engine_of(&self, conversation: &str, engine: &str) {
+        let now = self.choice_of(conversation);
+        if known_engine(&engine) && now.engine != engine {
+            self.lock().chosen.insert(conversation.to_owned(), Choice { engine: engine.to_owned(), model: None });
+        }
+    }
+
+    pub fn set_model_of(&self, conversation: &str, model: &str) {
+        let mut c = self.choice_of(conversation);
+        c.model = Some(model.to_owned()).filter(|m| !m.is_empty());
+        self.lock().chosen.insert(conversation.to_owned(), c);
     }
 
     /// Las carpetas concedidas (según la última lista que mandó el agente).
@@ -1001,7 +1059,8 @@ impl Hub {
         // Si otra conversación ya trabaja en esta carpeta, esta trabaja en su propia copia (si es git).
         let copy = if general { None } else { self.copy_for(&id, &folder) };
         let past = self.history(&id).unwrap_or_default();
-        let moved = moved_since_session(&past, &self.engine());
+        let Choice { engine, model } = self.choice_of(&id);
+        let moved = moved_since_session(&past, &engine);
         // Lo que recibe Alfred: con un resumen de lo hablado si su sesión quedó en otra carpeta.
         // Abierta desde otra conversación y todavía sin sesión: el motor recibe lo que Alfred dejó escrito al abrirla.
         let carried = !past.iter().any(|e| e.get("sessionId").is_some()) && past.iter().any(|e| kind(e) == Some("text"));
@@ -1013,21 +1072,23 @@ impl Hub {
                 for_alfred = format!("({why})\n\n{before}\n\n---\n\n{text}");
             }
         }
-        let (session_id, model, mode, engine, project, decided, profile) = {
+        let (session_id, mode, project, decided, profile) = {
             let mut s = self.lock();
             s.running.insert(id.clone());
-            (s.sessions.get(&id).cloned(), s.model.clone(), s.mode.clone(), s.engine.clone(), s.projects.get(&key(&folder)).cloned(), s.decided.get(&key(&folder)).cloned().unwrap_or_default(), s.profile.clone())
+            s.chosen.insert(id.clone(), Choice { engine: engine.clone(), model: model.clone() });
+            s.turn_engine.insert(id.clone(), engine.clone());
+            (s.sessions.get(&id).cloned(), s.mode.clone(), s.projects.get(&key(&folder)).cloned(), s.decided.get(&key(&folder)).cloned().unwrap_or_default(), s.profile.clone())
         };
         let mut msg_profile = None;
         if profile.as_object().is_some_and(|p| !p.is_empty()) {
             msg_profile = Some(profile);
         }
-        self.publish(json!({ "type": "user", "text": shown.unwrap_or(text), "carried": queued.len(), "answersCarried": answers.len(), "origin": origin, "folder": folder, "conversationId": id }));
+        self.publish(json!({ "type": "user", "text": shown.unwrap_or(text), "carried": queued.len(), "answersCarried": answers.len(), "origin": origin, "folder": folder, "conversationId": id, "engine": engine, "model": model }));
         let mut msg = json!({ "type": "prompt", "text": for_alfred, "folder": folder, "conversationId": id });
         if let Some(sid) = session_id.filter(|_| !moved) {
             msg["sessionId"] = json!(sid);
             // Opencode y ChatGPT pueden no recuperar su sesión tras reiniciarse: por si acaso, lo último hablado.
-            if engine.as_deref().is_some_and(|e| e != "claude") {
+            if engine != "claude" {
                 let before = recap(&past);
                 if !before.is_empty() {
                     msg["recap"] = json!(before);
@@ -1035,15 +1096,13 @@ impl Hub {
             }
         }
         // El modelo solo viaja si es de ese motor: uno de Opencode («nvidia/…») no sirve a ChatGPT ni a Claude.
-        if let Some(m) = model.filter(|m| model_fits(engine.as_deref().unwrap_or("claude"), m)) {
+        if let Some(m) = model.filter(|m| model_fits(&engine, m)) {
             msg["model"] = json!(m);
         }
         if let Some(m) = mode {
             msg["mode"] = json!(m);
         }
-        if let Some(e) = engine {
-            msg["engine"] = json!(e);
-        }
+        msg["engine"] = json!(engine);
         msg["judge"] = json!(self.judge());
         if origin == "juez" {
             msg["round"] = json!(fix_rounds(&history) + 1);
@@ -1448,6 +1507,8 @@ impl Hub {
             }
             s.conversations.remove(conversation).ok_or(HubError::NoConversation)?;
             s.sessions.remove(conversation);
+            s.chosen.remove(conversation);
+            s.turn_engine.remove(conversation);
         }
         if let (Some(from), Some(dir)) = (self.file(conversation), self.dir.as_ref()) {
             let to = dir.join("archivo");
@@ -2096,8 +2157,11 @@ mod tests {
         hub.prompt("sigue", Some(&id), None, "pc").unwrap();
         assert_eq!(rx.try_recv().unwrap()["sessionId"], json!("codex-1"));
         reply(&hub, &id, &[json!({ "type": "done" })]);
-        // Otro motor: sin la sesión de ChatGPT y con lo hablado.
+        // Cambiar el de las nuevas no toca esta conversación.
         hub.set_engine(Some("claude"));
+        assert_eq!(hub.engine_of(&id), "chatgpt");
+        // Otro motor en esta: sin la sesión de ChatGPT y con lo hablado.
+        hub.set_engine_of(&id, "claude");
         hub.prompt("termina", Some(&id), None, "pc").unwrap();
         let msg = rx.try_recv().unwrap();
         assert!(msg.get("sessionId").is_none());
@@ -2160,6 +2224,41 @@ mod tests {
         assert_eq!(msg["general"], json!(true), "{msg}");
         assert_eq!(msg["known"][0]["folder"], json!("D:/Proyectos/tienda"), "{msg}");
         assert_eq!(msg["known"][0]["last"], json!("haz la tienda"), "{msg}");
+    }
+
+    #[test]
+    fn each_conversation_keeps_its_engine() {
+        let dir = temp_store("motor-propio");
+        let (hub, mut rx) = Hub::with_store(dir.clone());
+        hub.set_engine(Some("opencode"));
+        hub.set_model(Some("nvidia/x"));
+        let a = hub.prompt("a", None, Some("D:/p"), "pc").unwrap();
+        rx.try_recv().unwrap();
+        // Lo cambia a mitad del turno: la sesión que llega ahora es del motor de antes.
+        hub.set_engine_of(&a, "chatgpt");
+        reply(&hub, &a, &[json!({ "type": "session", "sessionId": "oc-1" }), json!({ "type": "done" })]);
+        assert_eq!(hub.history(&a).unwrap().iter().find(|e| kind(e) == Some("session")).unwrap()["engine"], json!("opencode"));
+        assert_eq!((hub.engine_of(&a), hub.model_of(&a)), ("chatgpt".to_owned(), None));
+        // Vuelve sin haber escrito: sigue la misma sesión.
+        hub.set_engine_of(&a, "opencode");
+        hub.set_model_of(&a, "nvidia/y");
+        hub.prompt("sigue", Some(&a), None, "móvil").unwrap();
+        let msg = rx.try_recv().unwrap();
+        assert_eq!((&msg["engine"], &msg["model"], &msg["sessionId"]), (&json!("opencode"), &json!("nvidia/y"), &json!("oc-1")));
+        reply(&hub, &a, &[json!({ "type": "done" })]);
+        assert_eq!(hub.model().as_deref(), Some("nvidia/x"));
+        // Tras reiniciar, con otro motor para las nuevas, esta sigue con el suyo.
+        drop(hub);
+        let (hub, _rx) = Hub::with_store(dir);
+        hub.set_engine(Some("antigravity"));
+        assert_eq!((hub.engine_of(&a), hub.model_of(&a)), ("opencode".to_owned(), Some("nvidia/y".to_owned())));
+    }
+
+    #[test]
+    fn an_old_conversation_uses_the_engine_of_its_last_session() {
+        let old = [json!({ "type": "user", "text": "a" }), json!({ "type": "session", "sessionId": "x", "engine": "opencode" }), json!({ "type": "user", "text": "b" })];
+        assert_eq!(saved_choice(&old), Some(Choice { engine: "opencode".into(), model: None }));
+        assert_eq!(saved_choice(&old[..1]), None);
     }
 
     #[test]

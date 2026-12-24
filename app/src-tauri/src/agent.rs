@@ -262,19 +262,24 @@ pub fn agent_send(state: State<'_, AgentState>, message: Value) -> Result<(), St
 }
 
 /// Modelo de Alfred: `sonnet` (predeterminado, más barato) u `opus` (trabajos grandes). Se guarda.
+/// Con `conversation_id`, el de esa conversación; sin él, el de las nuevas.
 #[tauri::command]
-pub fn agent_model(state: State<'_, AgentState>, model: Option<String>) -> Result<String, String> {
+pub fn agent_model(state: State<'_, AgentState>, model: Option<String>, conversation_id: Option<String>) -> Result<String, String> {
     let hub = hub(&state)?;
     if let Some(m) = model {
         // Claude: `sonnet` u `opus`. Otros motores: «proveedor/modelo», como los lista el propio motor.
         let valid_other = !m.is_empty() && m.len() <= 120 && m.chars().all(|c| c.is_ascii_alphanumeric() || "/._-:".contains(c));
         let m = if valid_other { m.as_str() } else if m == "opus" { "opus" } else { "sonnet" };
-        hub.set_model(Some(m));
-        if let Some(path) = state.model_file.get() {
-            let _ = std::fs::write(path, m);
+        if let Some(c) = &conversation_id {
+            hub.set_model_of(c, m);
+        } else {
+            hub.set_model(Some(m));
+            if let Some(path) = state.model_file.get() {
+                let _ = std::fs::write(path, m);
+            }
         }
     }
-    Ok(hub.model().unwrap_or_else(|| "sonnet".to_owned()))
+    Ok(conversation_id.map_or_else(|| hub.model(), |c| hub.model_of(&c)).unwrap_or_else(|| "sonnet".to_owned()))
 }
 
 fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -406,8 +411,9 @@ pub fn agent_mode(state: State<'_, AgentState>, mode: Option<String>) -> Result<
 }
 
 /// Motor de Alfred: `claude` (predeterminado), `opencode`, `antigravity` o `chatgpt`. Se guarda.
+/// Con `conversation_id`, el de esa conversación; sin él, el de las nuevas.
 #[tauri::command]
-pub fn agent_engine(state: State<'_, AgentState>, engine: Option<String>) -> Result<String, String> {
+pub fn agent_engine(state: State<'_, AgentState>, engine: Option<String>, conversation_id: Option<String>) -> Result<String, String> {
     let hub = hub(&state)?;
     if let Some(e) = engine {
         let e = match e.as_str() {
@@ -416,6 +422,10 @@ pub fn agent_engine(state: State<'_, AgentState>, engine: Option<String>) -> Res
             "chatgpt" => "chatgpt",
             _ => "claude",
         };
+        if let Some(c) = conversation_id {
+            hub.set_engine_of(&c, e);
+            return Ok(hub.engine_of(&c));
+        }
         // Al cambiar de motor, el modelo elegido era del anterior: se olvida (la ventana pone el que recuerda de este).
         if hub.engine() != e {
             hub.set_model(None);
@@ -428,7 +438,7 @@ pub fn agent_engine(state: State<'_, AgentState>, engine: Option<String>) -> Res
             let _ = std::fs::write(path, e);
         }
     }
-    Ok(hub.engine())
+    Ok(conversation_id.map_or_else(|| hub.engine(), |c| hub.engine_of(&c)))
 }
 
 /// Escribir a Alfred: en una conversación que ya existe, o en una nueva dentro de `folder`. Devuelve su id.

@@ -413,7 +413,7 @@ export default function App() {
                     </button>
                   </>
                 )}
-                <ModelSwitch models={session.models} />
+                <ModelSwitch models={session.models} conversationId={conversationId} />
                 <button onClick={() => setScreen("settings")} title="Permisos de Alfred (Ajustes)"
                   className="ml-auto font-mono text-xs text-muted-foreground hover:text-foreground">
                   <ModeLabel />
