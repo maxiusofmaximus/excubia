@@ -463,7 +463,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
       });
       const check = changed() ? await runCheck(msg.folder) : undefined;
       if (check) emit({ type: "check", ...(lastCheck = check) });
-      emit(done ?? { type: "done" });
+      // Estos motores solo dicen que acabaron: el resultado (y el aviso de Windows) es lo último que escribió Alfred.
+      emit(done ? { ...done, result: done.result && (lastText || done.result) } : { type: "done" });
       maybeJudge();
     } catch (err) {
       if (!ctl.signal.aborted) {

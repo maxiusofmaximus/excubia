@@ -200,9 +200,6 @@ impl Provider {
     pub fn builtin(&self) -> Option<(&'static str, &'static str)> {
         (self.builtin)()
     }
-    pub fn needs_secret(&self) -> bool {
-        self.needs_secret
-    }
     /// Excubia se registra sola: no hay cliente que pedir a la persona.
     pub fn registers(&self) -> bool {
         self.register.is_some()
