@@ -141,13 +141,15 @@ export default function App() {
   const toBottom = () => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
   const lastEntry = session.thread[session.thread.length - 1];
   useEffect(() => {
-    if (atBottom) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+    if (atBottom && !empty) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastEntry, session.thread.length, session.decisions.length, session.ready, session.status, session.check]);
   useEffect(() => {
     setShowDecisions(false);
     setAtBottom(true);
-    requestAnimationFrame(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight }));
+    // La bienvenida se lee desde arriba; una conversación, desde lo último.
+    requestAnimationFrame(() => scroller.current?.scrollTo({ top: empty ? 0 : scroller.current.scrollHeight }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId, screen]);
 
   return (
