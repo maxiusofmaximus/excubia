@@ -98,6 +98,19 @@ mod tests {
     }
 
     #[test]
+    fn vercel_y_aws_no_dejan_libre_nada_que_cambie_o_enseñe_secretos() {
+        let sent = for_agent(&on(&["vercel", "aws"]), |_| Some("t".into()));
+        assert_eq!(sent.len(), 2);
+        for i in &sent {
+            assert_eq!((i["lectura"].clone(), i["renueva"].clone()), (json!(false), json!(true)));
+            for t in i["libres"].as_array().unwrap() {
+                let t = t.as_str().unwrap();
+                assert!(!["env", "script", "presigned", "token", "access"].iter().any(|w| t.contains(w)), "{t}");
+            }
+        }
+    }
+
+    #[test]
     fn la_pantalla_nunca_ve_la_clave() {
         let v = view(&on(&["github"]), |id| id == "github", &HashMap::from([("github".into(), "failed".into())]));
         let gh = v.iter().find(|i| i["id"] == "github").unwrap();

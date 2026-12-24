@@ -17,6 +17,19 @@ describe("integraciones", () => {
     expect(d).toMatchObject({ kind: "ask", rule: "tool:mcp__huggingface__create_repo" });
   });
 
+  it("en Vercel y AWS cada cambio pide su tarjeta, sin «Siempre»", () => {
+    const vercel = { id: "vercel", url: "https://mcp.vercel.com/", headers: {}, lectura: false, libres: ["list_projects"] };
+    const aws = { id: "aws", url: "https://aws-mcp.us-east-1.api.aws/mcp", headers: {}, lectura: false, libres: ["aws___read_documentation"] };
+    const d = (t: string) => decide(t, {}, "D:/p", { mode: "libre", integrations: [vercel, aws] });
+    expect(d("mcp__vercel__list_projects").kind).toBe("allow");
+    expect(d("mcp__aws__aws___read_documentation").kind).toBe("allow");
+    for (const t of ["mcp__vercel__create_deployment", "mcp__vercel__get_project_env", "mcp__aws__aws___run_script"]) {
+      expect(d(t).kind).toBe("ask");
+      expect(d(t)).not.toHaveProperty("rule");
+    }
+    expect(d("mcp__aws__aws___run_script")).toMatchObject({ reason: expect.stringContaining("costar dinero") });
+  });
+
   it("una integración que no está activa no cuenta como de solo lectura", () => {
     expect(integrationTool("mcp__github__list_issues", [])).toBeUndefined();
     expect(decide("mcp__github__list_issues", {}, "D:/p", {}).kind).toBe("ask");

@@ -365,7 +365,7 @@ Session _reduce(Session s, Map<String, dynamic> e) {
   }
 }
 
-const _serviceNames = {'github': 'GitHub', 'gmail': 'Gmail', 'google_drive': 'Google Drive', 'outlook': 'Outlook', 'onedrive': 'OneDrive', 'supabase': 'Supabase', 'hugging_face': 'Hugging Face'};
+const _serviceNames = {'github': 'GitHub', 'gmail': 'Gmail', 'google_drive': 'Google Drive', 'outlook': 'Outlook', 'onedrive': 'OneDrive', 'supabase': 'Supabase', 'vercel': 'Vercel', 'aws': 'AWS', 'hugging_face': 'Hugging Face'};
 
 /// El nombre de una herramienta de integración para la persona: «mcp__gmail_excubia__create_draft» → «Gmail · create draft».
 String toolLabel(String tool) {
@@ -374,7 +374,7 @@ String toolLabel(String tool) {
   final id = m.group(1)!.replaceFirst(RegExp(r'^claude_ai_'), '').replaceFirst(RegExp(r'_excubia$'), '');
   final service = _serviceNames[id.toLowerCase()] ??
       id.split('_').where((w) => w.isNotEmpty).map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
-  return '$service · ${m.group(2)!.replaceAll('_', ' ')}';
+  return '$service · ${m.group(2)!.replaceFirst(RegExp(r'^aws___'), '').replaceAll('_', ' ')}';
 }
 
 /// El juez encontró algo grave y nadie lo está corrigiendo: el trabajo espera a la persona, no está «terminado».

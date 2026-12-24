@@ -244,7 +244,7 @@ export function checkMissingText(c: { command: string; missing?: string }): stri
   return `No pude ejecutar las pruebas: «${c.missing}» no está instalado en este PC. Instálalo para que Excubia las compruebe (${c.command}).`;
 }
 
-const SERVICE_NAMES: Record<string, string> = { github: "GitHub", gmail: "Gmail", google_drive: "Google Drive", outlook: "Outlook", onedrive: "OneDrive", supabase: "Supabase", hugging_face: "Hugging Face" };
+const SERVICE_NAMES: Record<string, string> = { github: "GitHub", gmail: "Gmail", google_drive: "Google Drive", outlook: "Outlook", onedrive: "OneDrive", supabase: "Supabase", vercel: "Vercel", aws: "AWS", hugging_face: "Hugging Face" };
 
 /** El nombre de una herramienta de integración para la persona: «mcp__gmail_excubia__create_draft» → «Gmail · create draft». */
 export function toolLabel(tool: string): string {
@@ -252,5 +252,5 @@ export function toolLabel(tool: string): string {
   if (!m) return tool;
   const id = m[1].replace(/^claude_ai_/, "").replace(/_excubia$/, "");
   const service = SERVICE_NAMES[id.toLowerCase()] ?? id.split("_").filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
-  return `${service} · ${m[2].replace(/_/g, " ")}`;
+  return `${service} · ${m[2].replace(/^aws___/, "").replace(/_/g, " ")}`;
 }

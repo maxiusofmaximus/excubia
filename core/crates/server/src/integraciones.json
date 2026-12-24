@@ -117,5 +117,29 @@
     "lectura": false,
     "libres": ["search_files", "list_folder", "get_file", "read_file", "download_file"],
     "web": "https://learn.microsoft.com/graph/onedrive-concept-overview"
+  },
+  {
+    "id": "vercel",
+    "nombre": "Vercel",
+    "que": "Tus proyectos, despliegues, registros y dominios de Vercel",
+    "detalle": "Alfred consulta tus proyectos, el estado de cada despliegue, sus errores y sus visitas. Desplegar, cambiar, comprar o leer variables de entorno siempre te pide permiso con una tarjeta. Es el servidor oficial de Vercel.",
+    "url": "https://mcp.vercel.com/",
+    "cabeceras": {},
+    "clave": { "necesaria": true, "tipo": "registro-vercel", "cabecera": "Authorization", "formato": "Bearer {}", "pista": "", "donde": "https://vercel.com/account", "para": "Entras con tu cuenta de Vercel en el navegador." },
+    "lectura": false,
+    "libres": ["list_teams", "get_team", "list_projects", "get_project", "list_project_domains", "list_deployments", "get_deployment", "list_deployment_events", "list_deployment_aliases", "get_runtime_errors", "get_runtime_logs", "count_pageviews", "aggregate_pageviews", "get_domain_config", "search_vercel_documentation"],
+    "web": "https://vercel.com/docs/agent-resources/vercel-mcp"
+  },
+  {
+    "id": "aws",
+    "nombre": "AWS y Amplify",
+    "que": "Tu cuenta de AWS, incluido Amplify Gen 3",
+    "detalle": "Alfred consulta la documentación y las guías oficiales de AWS (Amplify incluido) sin preguntar. Todo lo que toca tu cuenta, también mirar, pasa por una tarjeta. Solo puede hacer lo que tu usuario de AWS tenga permitido; lo que cree en AWS puede costarte dinero. Es el servidor oficial de AWS.",
+    "url": "https://aws-mcp.us-east-1.api.aws/mcp",
+    "cabeceras": {},
+    "clave": { "necesaria": true, "tipo": "registro-aws", "cabecera": "Authorization", "formato": "Bearer {}", "pista": "", "donde": "https://console.aws.amazon.com/", "para": "Entras con tu usuario de AWS en el navegador; necesita la política AWSMCPSignInOAuthAccessPolicy." },
+    "lectura": false,
+    "libres": ["aws___search_documentation", "aws___read_documentation", "aws___retrieve_skill", "aws___list_regions", "aws___get_regional_availability", "aws___get_tasks"],
+    "web": "https://docs.aws.amazon.com/agent-toolkit/latest/userguide/getting-started-aws-mcp-server.html"
   }
 ]

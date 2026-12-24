@@ -47,7 +47,9 @@ function SignIn({ i, run }: { i: Integration; run: (cmd: string, args: Record<st
   const [own, setOwn] = useState(false);
   const simple = !!i.clienteIncluido && !own;
   const microsoft = !!i.clave?.tipo?.startsWith("microsoft");
-  const who = microsoft ? "Microsoft" : "Google";
+  /** Vercel, AWS: Excubia se registra sola, sin cliente propio que poner. */
+  const auto = !!i.clave?.tipo?.startsWith("registro-");
+  const who = auto ? i.nombre.split(" ")[0] : microsoft ? "Microsoft" : "Google";
   const connected = !!i.cuenta && !i.faltaClave;
   const connect = async () => {
     setWaiting(true);
@@ -69,8 +71,8 @@ function SignIn({ i, run }: { i: Integration; run: (cmd: string, args: Record<st
   return (
     <>
       <p className="text-xs text-muted-foreground">
-        {i.cuenta ? <>{who} ya no acepta el permiso de <b>{i.cuenta}</b>{microsoft ? "" : " (pasa a los 7 días si el proyecto está en modo de prueba)"}: vuelve a entrar. </> : null}
-        {simple ? (
+        {i.cuenta ? <>{who} ya no acepta el permiso de <b>{i.cuenta}</b>{microsoft || auto ? "" : " (pasa a los 7 días si el proyecto está en modo de prueba)"}: vuelve a entrar. </> : null}
+        {auto ? <>{i.clave!.para} Excubia no ve tu contraseña.</> : simple ? (
           <>Pulsa el botón, elige la cuenta de {i.nombre} que quieras y da el permiso en tu navegador.{" "}
             <button className="font-semibold text-foreground underline" onClick={() => setOwn(true)}>Usar mi propio cliente de {who}</button>
           </>
@@ -139,7 +141,7 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
         )}
       </div>
 
-      {i.clave?.tipo?.startsWith("google") || i.clave?.tipo?.startsWith("microsoft") ? (
+      {i.clave?.tipo ? (
         <div className="space-y-2 border-t pt-3"><SignIn i={i} run={run} /></div>
       ) : i.clave && (
         <div className="space-y-2 border-t pt-3">

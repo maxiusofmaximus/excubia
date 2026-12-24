@@ -1,4 +1,4 @@
-//! Conectar una cuenta (Gmail con Google, Outlook con Microsoft) con su propio inicio de sesión: la persona entra en su
+//! Conectar una cuenta (Gmail con Google, Outlook con Microsoft, Vercel, AWS) con su propio inicio de sesión: la persona entra en su
 //! navegador con el cliente de Excubia (o con el suyo) y Excubia guarda el permiso (refresh token) en el almacén de
 //! Windows. En cada turno, el agente recibe solo una clave de acceso de una hora; el permiso nunca sale de aquí.
 
@@ -28,6 +28,10 @@ pub struct Provider {
     extra: &'static [(&'static str, &'static str)],
     /// Google pide el secreto del cliente también en una app de escritorio; Microsoft (cliente público) no.
     needs_secret: bool,
+    /// El servicio da un cliente a cada app que se registra sola (RFC 7591): la persona no crea ninguno.
+    register: Option<&'static str>,
+    /// El servidor MCP para el que vale el permiso (RFC 8707).
+    resource: Option<&'static str>,
     client_suffix: Option<&'static str>,
     builtin: fn() -> Option<(&'static str, &'static str)>,
     denied: &'static str,
@@ -44,6 +48,8 @@ const GOOGLE_BASE: Provider = Provider {
     scopes: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify",
     extra: &[("access_type", "offline"), ("prompt", "consent")],
     needs_secret: true,
+    register: None,
+    resource: None,
     client_suffix: Some(".apps.googleusercontent.com"),
     // El cliente de Excubia, puesto al compilar (nunca en el repositorio). En una app de escritorio Google no trata ese
     // secreto como secreto (PKCE protege).
@@ -76,6 +82,8 @@ const MICROSOFT_BASE: Provider = Provider {
     scopes: "offline_access User.Read Mail.ReadWrite Mail.Send",
     extra: &[("prompt", "select_account")],
     needs_secret: false,
+    register: None,
+    resource: None,
     client_suffix: None,
     builtin: || option_env!("EXCUBIA_MICROSOFT_CLIENT_ID").filter(|id| !id.trim().is_empty()).map(|id| (id, "")),
     denied: "No diste el permiso en Microsoft.",
@@ -86,6 +94,44 @@ pub static MICROSOFT: Provider = MICROSOFT_BASE;
 /// OneDrive con el mismo registro de Microsoft, pero con su propia entrada: quien solo quiere el correo no da permiso sobre sus archivos.
 pub static MICROSOFT_ONEDRIVE: Provider = Provider { scopes: "offline_access User.Read Files.ReadWrite", ..MICROSOFT_BASE };
 
+/// Vercel y AWS: servidores MCP oficiales con registro automático. No dicen la cuenta: se muestra el nombre del servicio.
+const REGISTERED_BASE: Provider = Provider {
+    name: "",
+    auth: "",
+    token: "",
+    revoke: None,
+    profile: "",
+    profile_fields: &[],
+    scopes: "",
+    extra: &[],
+    needs_secret: false,
+    register: None,
+    resource: None,
+    client_suffix: None,
+    builtin: || None,
+    denied: "No diste el permiso en el navegador.",
+};
+
+pub static VERCEL: Provider = Provider {
+    name: "Vercel",
+    auth: "https://vercel.com/oauth/authorize",
+    token: "https://api.vercel.com/login/oauth/token",
+    revoke: Some("https://api.vercel.com/login/oauth/token/revoke"),
+    scopes: "openid offline_access",
+    register: Some("https://api.vercel.com/login/oauth/register"),
+    resource: Some("https://mcp.vercel.com/"),
+    ..REGISTERED_BASE
+};
+
+pub static AWS: Provider = Provider {
+    name: "AWS",
+    auth: "https://us-east-1.oauth.signin.aws/v1/authorize",
+    token: "https://us-east-1.oauth.signin.aws/v1/token",
+    register: Some("https://us-east-1.oauth.signin.aws/v1/register"),
+    resource: Some("https://aws-mcp.us-east-1.api.aws/mcp"),
+    ..REGISTERED_BASE
+};
+
 /// El proveedor de un tipo de clave del catálogo («google», «microsoft»).
 pub fn provider(tipo: &str) -> Option<&'static Provider> {
     match tipo {
@@ -93,6 +139,8 @@ pub fn provider(tipo: &str) -> Option<&'static Provider> {
         "google-drive" => Some(&GOOGLE_DRIVE),
         "microsoft" => Some(&MICROSOFT),
         "microsoft-onedrive" => Some(&MICROSOFT_ONEDRIVE),
+        "registro-vercel" => Some(&VERCEL),
+        "registro-aws" => Some(&AWS),
         _ => None,
     }
 }
@@ -104,6 +152,10 @@ impl Provider {
     }
     pub fn needs_secret(&self) -> bool {
         self.needs_secret
+    }
+    /// Excubia se registra sola: no hay cliente que pedir a la persona.
+    pub fn registers(&self) -> bool {
+        self.register.is_some()
     }
 }
 
@@ -165,7 +217,22 @@ fn post(url: &'static str, body: String) -> Result<Value, String> {
     .map_err(|_| "falló la conexión".to_string())?
 }
 
+/// Registra esta conexión en el servicio y devuelve su ID de cliente (público, sin secreto; PKCE protege).
+fn register(p: &'static Provider, url: &'static str, redirect: String) -> Result<String, String> {
+    let body = json!({ "client_name": "Excubia", "redirect_uris": [redirect], "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none" });
+    std::thread::spawn(move || {
+        let r = reqwest::blocking::Client::new().post(url).header("content-type", "application/json").body(body.to_string()).timeout(Duration::from_secs(30)).send().map_err(|e| e.to_string())?;
+        let v: Value = serde_json::from_str(&r.text().map_err(|e| e.to_string())?).unwrap_or(Value::Null);
+        v["client_id"].as_str().map(str::to_owned).ok_or_else(|| format!("{} no aceptó el registro de Excubia: {}", p.name, v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("respuesta inesperada")))
+    })
+    .join()
+    .map_err(|_| "falló la conexión".to_string())?
+}
+
 fn email(p: &'static Provider, access: String) -> Result<String, String> {
+    if p.profile.is_empty() {
+        return Ok(format!("tu cuenta de {}", p.name));
+    }
     std::thread::spawn(move || {
         let r = reqwest::blocking::Client::new().get(p.profile).bearer_auth(access).timeout(Duration::from_secs(30)).send().map_err(|e| e.to_string())?;
         let v: Value = serde_json::from_str(&r.text().map_err(|e| e.to_string())?).unwrap_or(Value::Null);
@@ -199,9 +266,20 @@ fn check_client(p: &Provider, client_id: &str, client_secret: &str) -> Result<()
 /// Entrar: abre el navegador, espera la respuesta (diez minutos) y guarda el permiso. Devuelve la cuenta.
 pub fn connect(p: &'static Provider, id: &str, client_id: &str, client_secret: &str, open: impl FnOnce(&str)) -> Result<String, String> {
     let (client_id, client_secret) = (client_id.trim(), client_secret.trim());
-    check_client(p, client_id, client_secret)?;
+    if !p.registers() {
+        check_client(p, client_id, client_secret)?;
+    }
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let redirect = format!("http://127.0.0.1:{}", listener.local_addr().map_err(|e| e.to_string())?.port());
+    let (redirect, registered) = match p.register {
+        Some(url) => {
+            let r = format!("{redirect}/callback");
+            let id = register(p, url, r.clone())?;
+            (r, Some(id))
+        }
+        None => (redirect, None),
+    };
+    let client_id = registered.as_deref().unwrap_or(client_id);
     let verifier = random(48)?;
     let state = random(16)?;
     let challenge = {
@@ -212,11 +290,14 @@ pub fn connect(p: &'static Provider, id: &str, client_id: &str, client_secret: &
         ("client_id", client_id),
         ("redirect_uri", redirect.as_str()),
         ("response_type", "code"),
-        ("scope", p.scopes),
         ("code_challenge", challenge.as_str()),
         ("code_challenge_method", "S256"),
         ("state", state.as_str()),
     ];
+    if !p.scopes.is_empty() {
+        pairs.push(("scope", p.scopes));
+    }
+    pairs.extend(p.resource.map(|r| ("resource", r)));
     pairs.extend_from_slice(p.extra);
     open(&format!("{}?{}", p.auth, form(&pairs)));
 
@@ -257,6 +338,7 @@ pub fn connect(p: &'static Provider, id: &str, client_id: &str, client_secret: &
     if p.needs_secret {
         body.push(("client_secret", client_secret));
     }
+    body.extend(p.resource.map(|r| ("resource", r)));
     let tok = post(p.token, form(&body))?;
     let (Some(access), Some(refresh)) = (tok["access_token"].as_str(), tok["refresh_token"].as_str()) else {
         return Err(format!("{} no dio el permiso: {}", p.name, tok["error_description"].as_str().or(tok["error"].as_str()).unwrap_or("respuesta inesperada")));
@@ -278,12 +360,13 @@ pub fn access_token(p: &'static Provider, id: &str) -> Option<String> {
     let mut body = vec![("client_id", s["cliente"].as_str()?), ("refresh_token", s["refresh"].as_str()?), ("grant_type", "refresh_token")];
     if p.needs_secret {
         body.push(("client_secret", s["secreto"].as_str()?));
-    } else {
+    } else if p.resource.is_none() {
         body.push(("scope", p.scopes));
     }
+    body.extend(p.resource.map(|r| ("resource", r)));
     let tok = post(p.token, form(&body)).ok()?;
     let access = tok["access_token"].as_str()?.to_owned();
-    // Microsoft cambia el permiso en cada renovación: se guarda el nuevo.
+    // Microsoft (y los de registro automático) cambia el permiso en cada renovación: se guarda el nuevo.
     if let Some(r) = tok["refresh_token"].as_str().filter(|r| Some(*r) != s["refresh"].as_str()) {
         s["refresh"] = json!(r);
         if let Ok(e) = entry(id) {
@@ -341,6 +424,17 @@ mod tests {
         assert!(o.scopes.contains("Mail.") && !o.scopes.contains("Files."));
         assert!(d.scopes.contains("Files.ReadWrite") && !d.scopes.contains("Mail."));
         assert_eq!((d.name, d.token, d.needs_secret), (o.name, o.token, false));
+    }
+
+    #[test]
+    fn vercel_y_aws_se_registran_solas_y_piden_permiso_para_su_servidor() {
+        for (tipo, host) in [("registro-vercel", "https://mcp.vercel.com"), ("registro-aws", "https://aws-mcp.")] {
+            let p = provider(tipo).unwrap();
+            assert!(p.registers() && !p.needs_secret && p.builtin().is_none());
+            assert!(p.resource.unwrap().starts_with(host));
+            assert_eq!(email(p, "x".into()).unwrap(), format!("tu cuenta de {}", p.name));
+        }
+        assert!(!provider("google").unwrap().registers() && !provider("microsoft").unwrap().registers());
     }
 
     #[test]

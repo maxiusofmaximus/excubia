@@ -577,7 +577,7 @@ fn with_accounts(mut list: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
     for i in &mut list {
         let Some(id) = i["id"].as_str().map(str::to_owned) else { continue };
         if let Some(p) = signin(&id) {
-            i["clienteIncluido"] = serde_json::json!(p.builtin().is_some());
+            i["clienteIncluido"] = serde_json::json!(p.builtin().is_some() || p.registers());
             if let Some(c) = crate::oauth::account(&id) {
                 i["cuenta"] = serde_json::json!(c);
             }
@@ -597,6 +597,7 @@ pub async fn integration_signin(app: tauri::AppHandle, state: State<'_, AgentSta
     let job_id = id.clone();
     let client = match client_id {
         Some(c) if !c.trim().is_empty() => Some((c, client_secret.unwrap_or_default())),
+        _ if p.registers() => Some(Default::default()),
         _ => p.builtin().map(|(c, s)| (c.to_owned(), s.to_owned())),
     };
     if disconnect != Some(true) && client.is_none() {
