@@ -1963,7 +1963,7 @@ mod tests {
         let id = hub.prompt("hola", None, Some("D:\\a"), "pc").unwrap();
         let sent = rx.try_recv().unwrap();
         let list = sent["integrations"].as_array().unwrap();
-        assert_eq!(list.len(), 1, "supabase sin clave no viaja: {sent}");
+        assert_eq!(list.len(), 2, "github va dos veces (leer y cambiar) y supabase sin clave no viaja: {sent}");
         assert_eq!(list[0]["headers"]["Authorization"], "Bearer github_pat_secreto");
         hub.publish(json!({ "type": "integrations", "conversationId": id, "estados": { "github": "failed" } }));
         let shown = hub.integrations();

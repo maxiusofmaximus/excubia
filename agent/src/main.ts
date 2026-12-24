@@ -11,6 +11,7 @@ import { recordInstalls } from "./installlog.ts";
 import { recipientNote } from "./recipients.ts";
 import { codeAddresses, simpleCall } from "./codecall.ts";
 import { driveCard, driveNote } from "./drivecard.ts";
+import { projectNote } from "./cloud.ts";
 import { keyArrived, onKeyNeeded } from "./keys.ts";
 import { startReminders } from "./reminders.ts";
 import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls, integrationToolName } from "./integrations.ts";
@@ -303,8 +304,9 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   };
   /** La tarjeta de una herramienta. La de un correo se puede corregir; lo corregido lo aplica Excubia al ejecutarla. */
   const askTool = async (toolName: string, input: Record<string, unknown>, reason: string, canAlways: boolean): Promise<{ allow: boolean; always: boolean }> => {
-    const [form, which, card] = await Promise.all([mailForm(toolName, input, msg.integrations), mailNote(toolName, input, msg.integrations), driveCard(toolName, mailCard(toolName, input), msg.integrations)]);
-    const [allow, always, edit] = await ask(emit, toolName, summarize(card, 20_000), which ? `${reason}\n${which}` : reason, canAlways, lastText, form);
+    const [form, mail, card, project] = await Promise.all([mailForm(toolName, input, msg.integrations), mailNote(toolName, input, msg.integrations), driveCard(toolName, mailCard(toolName, input), msg.integrations), projectNote(toolName, input, msg.integrations)]);
+    const which = mail ?? project;
+    const [allow, always, edit] = await ask(emit, toolName, summarize(card, 20_000, integrationTool(toolName, msg.integrations) !== undefined), which ? `${reason}\n${which}` : reason, canAlways, lastText, form);
     if (allow && form) {
       try {
         approveMail(cid, toolName, input, readChange(form, edit));

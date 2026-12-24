@@ -11,6 +11,8 @@ export interface Integration {
   que: string;
   detalle: string;
   lectura: boolean;
+  /** Además de leer puede cambiar cosas, por otra conexión y siempre con tarjeta. */
+  cambios?: unknown;
   web: string;
   clave?: { necesaria: boolean; tipo?: string; pista: string; donde: string; para: string } | null;
   activa: boolean;
@@ -128,7 +130,7 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-base font-bold">{i.nombre}</h3>
-            <span className="border px-1.5 text-[11px] font-semibold text-muted-foreground">{i.lectura ? "Solo lectura" : "Pregunta antes de cambiar algo"}</span>
+            <span className="border px-1.5 text-[11px] font-semibold text-muted-foreground">{i.lectura && !i.cambios ? "Solo lectura" : "Pregunta antes de cambiar algo"}</span>
             {i.activa && <span className="flex items-center gap-1 text-xs font-semibold text-state-done"><Check className="size-3" /> Activa</span>}
           </div>
           <p className="text-sm">{i.que}</p>

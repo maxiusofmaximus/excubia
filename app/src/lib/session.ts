@@ -250,7 +250,7 @@ const SERVICE_NAMES: Record<string, string> = { github: "GitHub", gmail: "Gmail"
 export function toolLabel(tool: string): string {
   const m = /^mcp__(.+?)__(.+)$/.exec(tool);
   if (!m) return tool;
-  const id = m[1].replace(/^claude_ai_/, "").replace(/_excubia$/, "");
+  const id = m[1].replace(/^claude_ai_/, "").replace(/_(excubia|cambios)$/, "");
   const service = SERVICE_NAMES[id.toLowerCase()] ?? id.split("_").filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
   return `${service} · ${m[2].replace(/^(aws___|notion-)/, "").replace(/[_-]/g, " ")}`;
 }

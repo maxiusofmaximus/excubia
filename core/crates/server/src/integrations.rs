@@ -38,12 +38,25 @@ pub fn view(on: &BTreeSet<String>, has_key: impl Fn(&str) -> bool, status: &Hash
 }
 
 /// Lo que viaja al agente en cada turno: dirección, cabeceras (con la clave) y qué herramientas son de solo
-/// lectura. Las que piden clave y no la tienen no van: fallarían en cada turno.
+/// lectura. Las que piden clave y no la tienen no van: fallarían en cada turno. Si la ficha tiene «cambios», va además una
+/// segunda conexión «{id}_cambios» con la misma clave: leer sigue por la de solo lectura y cambiar algo pasa por tarjeta.
 pub fn for_agent(on: &BTreeSet<String>, key: impl Fn(&str) -> Option<String>) -> Vec<Value> {
     catalog()
         .into_iter()
         .filter(|i| i["id"].as_str().is_some_and(|id| on.contains(id)))
-        .filter_map(|i| {
+        .flat_map(|i| {
+            let changes = i["cambios"].is_object().then(|| {
+                let mut c = i.clone();
+                for k in ["url", "cabeceras", "libres"] {
+                    c[k] = i["cambios"][k].clone();
+                }
+                c["lectura"] = json!(false);
+                (c, "_cambios")
+            });
+            [Some((i, "")), changes]
+        })
+        .flatten()
+        .filter_map(|(i, suffix)| {
             let id = i["id"].as_str()?.to_owned();
             let mut headers = i["cabeceras"].as_object().cloned().unwrap_or_default();
             match key(&id).filter(|k| !k.trim().is_empty()) {
@@ -55,7 +68,7 @@ pub fn for_agent(on: &BTreeSet<String>, key: impl Fn(&str) -> Option<String>) ->
                 None if needs_key(&i) => return None,
                 None => {}
             }
-            Some(json!({ "id": id, "url": i["url"], "headers": headers, "lectura": i["lectura"] == true, "renueva": i["clave"]["tipo"].is_string(), "libres": i.get("libres").cloned().unwrap_or(json!([])) }))
+            Some(json!({ "id": format!("{id}{suffix}"), "url": i["url"], "headers": headers, "lectura": i["lectura"] == true, "renueva": i["clave"]["tipo"].is_string(), "libres": i.get("libres").cloned().unwrap_or(json!([])) }))
         })
         .collect()
 }
@@ -83,18 +96,21 @@ mod tests {
         let keys = |id: &str| (id == "supabase").then(|| "sbp_x".to_owned());
         let sent = for_agent(&on(&["context7", "github", "supabase"]), keys);
         let ids: Vec<_> = sent.iter().map(|i| i["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["context7", "supabase"], "github sin clave no va; huggingface no está activa");
+        assert_eq!(ids, ["context7", "supabase", "supabase_cambios"], "github sin clave no va; huggingface no está activa");
         assert_eq!(sent[1]["headers"]["Authorization"], "Bearer sbp_x");
         assert!(sent[1]["url"].as_str().unwrap().contains("read_only=true"));
         assert!(sent[0]["headers"].as_object().unwrap().is_empty(), "context7 sin clave va sin cabeceras");
     }
 
     #[test]
-    fn github_va_siempre_en_solo_lectura() {
+    fn github_lee_en_solo_lectura_y_cambia_por_otra_conexion() {
         let sent = for_agent(&on(&["github"]), |_| Some(" github_pat_y ".into()));
         assert_eq!(sent[0]["headers"]["X-MCP-Readonly"], "true");
         assert_eq!(sent[0]["headers"]["Authorization"], "Bearer github_pat_y");
         assert_eq!(sent[0]["lectura"], true);
+        assert_eq!((sent[1]["id"].clone(), sent[1]["lectura"].clone(), sent[1]["libres"].clone()), (json!("github_cambios"), json!(false), json!([])));
+        assert!(sent[1]["headers"].get("X-MCP-Readonly").is_none());
+        assert!(!sent[1]["headers"]["X-MCP-Tools"].as_str().unwrap().contains("delete_repository"), "borrar un repositorio, a mano");
     }
 
     #[test]

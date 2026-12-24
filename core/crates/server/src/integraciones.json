@@ -14,10 +14,15 @@
     "id": "github",
     "nombre": "GitHub",
     "que": "Tus repositorios, issues y pull requests",
-    "detalle": "Alfred lee repositorios, issues, pull requests y el estado de las acciones. Solo lectura: no crea, no cambia ni borra nada en GitHub.",
+    "detalle": "Alfred lee repositorios, issues, pull requests y el estado de las acciones. Crear o cambiar algo (un issue, un archivo, un repositorio) siempre te pide permiso con una tarjeta.",
     "url": "https://api.githubcopilot.com/mcp/",
     "cabeceras": { "X-MCP-Readonly": "true" },
-    "clave": { "necesaria": true, "cabecera": "Authorization", "formato": "Bearer {}", "pista": "github_pat_…", "donde": "https://github.com/settings/personal-access-tokens/new", "para": "Un token de acceso personal (fine-grained) con permiso de lectura en los repositorios que quieras." },
+    "cambios": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "cabeceras": { "X-MCP-Tools": "issue_write,add_issue_comment,update_issue_comment,sub_issue_write,label_write,create_pull_request,update_pull_request,update_pull_request_branch,merge_pull_request,pull_request_review_write,create_branch,create_or_update_file,push_files,delete_file,create_repository,fork_repository,actions_run_trigger,create_gist,update_gist" },
+      "libres": []
+    },
+    "clave": { "necesaria": true, "cabecera": "Authorization", "formato": "Bearer {}", "pista": "github_pat_…", "donde": "https://github.com/settings/personal-access-tokens/new", "para": "Un token de acceso personal (fine-grained) con permiso de lectura en los repositorios que quieras (y de escritura, si quieres que Alfred pueda cambiar algo)." },
     "lectura": true,
     "web": "https://github.com/github/github-mcp-server"
   },
@@ -25,9 +30,14 @@
     "id": "supabase",
     "nombre": "Supabase",
     "que": "Tus proyectos de Supabase: tablas, registros y avisos",
-    "detalle": "Alfred mira el esquema, consulta datos, lee los registros y los avisos de seguridad. Solo lectura: las consultas van en modo lectura y no puede cambiar nada.",
+    "detalle": "Alfred mira el esquema, consulta datos, lee los registros y los avisos de seguridad. Las consultas van por una conexión de solo lectura. Crear proyectos o tablas, o cambiar algo, siempre te pide permiso con una tarjeta que dice en qué proyecto.",
     "url": "https://mcp.supabase.com/mcp?read_only=true",
     "cabeceras": {},
+    "cambios": {
+      "url": "https://mcp.supabase.com/mcp",
+      "cabeceras": {},
+      "libres": ["search_docs", "list_organizations", "get_organization", "list_projects", "get_project", "get_cost", "list_tables", "list_extensions", "list_migrations", "get_advisors", "list_edge_functions", "get_edge_function", "list_branches", "get_project_url", "generate_typescript_types"]
+    },
     "clave": { "necesaria": true, "cabecera": "Authorization", "formato": "Bearer {}", "pista": "sbp_…", "donde": "https://supabase.com/dashboard/account/tokens", "para": "Un token de acceso personal de tu cuenta de Supabase." },
     "lectura": true,
     "web": "https://supabase.com/docs/guides/ai-tools/mcp"

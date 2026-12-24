@@ -157,13 +157,13 @@ export function send(msg: Outbound & { conversationId?: string }): void {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
 }
 
-/** Qué hace una herramienta, en una línea legible: el comando, el archivo, lo que busca y dónde… */
-export function summarize(input: Record<string, unknown>, max = 200): string {
+/** Qué hace una herramienta, en una línea legible: el comando, el archivo, lo que busca y dónde… `all`: todos los campos. */
+export function summarize(input: Record<string, unknown>, max = 200, all = false): string {
   const s = (k: string) => (typeof input[k] === "string" && input[k] ? (input[k] as string) : undefined);
   const pattern = s("pattern");
   const search = pattern ? `«${pattern}»${s("path") ? ` en ${s("path")}` : ""}${s("glob") ? ` (${s("glob")})` : ""}` : undefined;
   const v = s("command") ?? search ?? s("file_path") ?? s("notebook_path") ?? s("path") ?? s("url") ?? s("query") ?? s("description") ?? s("skill") ?? "";
-  if (v) return v.slice(0, max);
+  if (v && !all) return v.slice(0, max);
   // Una herramienta de una cuenta (enviar un correo, crear un evento): qué va a hacer, campo a campo, para que la
   // tarjeta diga a quién va y qué dice.
   // Una hoja de excel_nuevo: su nombre y sus filas como tabla («Fecha | Concepto | Valor»).
@@ -172,11 +172,12 @@ export function summarize(input: Record<string, unknown>, max = 200): string {
   const fmt = (x: unknown) => (Array.isArray(x) ? x.map(item).join(x.some((y) => y && typeof y === "object") ? "" : ", ") : x && typeof x === "object" ? JSON.stringify(x) : String(x));
   const known = Object.keys(FIELD_LABEL).filter((k) => k in input);
   const rest = Object.keys(input).filter((k) => !(k in FIELD_LABEL));
-  return [...known, ...rest]
+  const text = [...known, ...rest]
     .filter((k) => input[k] !== undefined && input[k] !== null && input[k] !== "")
     .map((k) => `${FIELD_LABEL[k] ?? k}: ${fmt(input[k])}`)
-    .join("\n")
-    .slice(0, max);
+    .join("\n");
+  // Quien aprueba tiene que saber que no lo está viendo todo.
+  return all && text.length > max ? `ATENCIÓN: es tan largo que faltan ${text.length - max} caracteres por mostrar.\n${text.slice(0, max)}` : text.slice(0, max);
 }
 
-const FIELD_LABEL: Record<string, string> = { fileId: "Archivo", to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", summary: "Título", title: "Título", start: "Empieza", end: "Termina", attendees: "Invitados", body: "Texto", text: "Texto", content: "Texto", contenido: "Contenido", attachments: "Adjuntos", cuando: "Enviar el", reply_to: "En respuesta al correo", hojas: "Hojas", plantilla: "A partir de", origen: "De", destino: "Archivo nuevo", cambios: "Cambios", celdas: "Celdas", reemplazar: "Sobrescribir si existe", textContent: "Texto", base64Content: "Contenido", contentMimeType: "Tipo", parentId: "Carpeta", emailAddress: "Con", permissionId: "Con", chatSpaceId: "Con el espacio de Chat", role: "Permiso", expirationTime: "Caduca", emailMessage: "Mensaje", replyContent: "Respuesta", disableConversionToGoogleType: "Sin convertir a formato de Google" };
+const FIELD_LABEL: Record<string, string> = { project_id: "Proyecto", owner: "Dueño", repo: "Repositorio", fileId: "Archivo", to: "Para", cc: "CC", bcc: "CCO", subject: "Asunto", summary: "Título", title: "Título", start: "Empieza", end: "Termina", attendees: "Invitados", body: "Texto", text: "Texto", content: "Texto", contenido: "Contenido", attachments: "Adjuntos", cuando: "Enviar el", reply_to: "En respuesta al correo", hojas: "Hojas", plantilla: "A partir de", origen: "De", destino: "Archivo nuevo", cambios: "Cambios", celdas: "Celdas", reemplazar: "Sobrescribir si existe", textContent: "Texto", base64Content: "Contenido", contentMimeType: "Tipo", parentId: "Carpeta", emailAddress: "Con", permissionId: "Con", chatSpaceId: "Con el espacio de Chat", role: "Permiso", expirationTime: "Caduca", emailMessage: "Mensaje", replyContent: "Respuesta", disableConversionToGoogleType: "Sin convertir a formato de Google" };
