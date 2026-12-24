@@ -173,7 +173,7 @@
     "cabeceras": {},
     "clave": { "necesaria": true, "tipo": "registro-vercel", "cabecera": "Authorization", "formato": "Bearer {}", "pista": "", "donde": "https://vercel.com/account", "para": "Entras con tu cuenta de Vercel en el navegador." },
     "lectura": false,
-    "libres": ["list_teams", "get_team", "list_projects", "get_project", "list_project_domains", "list_deployments", "get_deployment", "list_deployment_events", "list_deployment_aliases", "get_runtime_errors", "get_runtime_logs", "count_pageviews", "aggregate_pageviews", "get_domain_config", "search_vercel_documentation"],
+    "libres": ["get_auth_user", "list_teams", "get_team", "list_projects", "get_project", "list_project_domains", "list_deployments", "get_deployment", "list_deployment_events", "list_deployment_aliases", "get_runtime_errors", "get_runtime_logs", "count_pageviews", "aggregate_pageviews", "get_domain_config", "search_vercel_documentation"],
     "web": "https://vercel.com/docs/agent-resources/vercel-mcp"
   },
   {

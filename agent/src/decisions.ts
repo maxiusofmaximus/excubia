@@ -16,6 +16,9 @@ export interface Decision {
 const RECOMMENDED = /\s*\((?:recomendad[ao]|recomiendo)\)\s*$/i;
 const WHY = /^(?:PORQUE|POR QU[EÉ])\s*:\s*/i;
 
+// A veces el modelo olvida el «||» delante del porqué: «No lo crees PORQUE: cabe en el plan».
+const GLUED_WHY = /\s+(?=PORQUE\s*:)/;
+
 const LINE = /^\s*(?:[-*]\s*)?\**DECISI[OÓ]N\**\s*:\s*\**\s*(.+)$/i;
 
 // Tareas del tablero de un proyecto, también en una línea aparte:
@@ -71,7 +74,7 @@ export function extractDecisions(text: string): { text: string; decisions: Decis
       kept.push(line);
       continue;
     }
-    const [pregunta, ...parts] = m[1].split("||").map((s) => s.trim().replace(/\*\*$/, "")).filter(Boolean);
+    const [pregunta, ...parts] = m[1].split("||").flatMap((s) => s.split(GLUED_WHY)).map((s) => s.trim().replace(/\*\*$/, "")).filter(Boolean);
     if (!pregunta) continue;
     const d: Decision = { id: randomUUID(), pregunta, opciones: [] };
     for (const p of parts) {

@@ -36,6 +36,8 @@ describe("decisiones en el texto de Alfred", () => {
   it("saca la opción recomendada y el porqué", () => {
     const r = extractDecisions("DECISIÓN: ¿Aplico las migraciones? || Todavía no (recomendada) || Sí, aplícalas || PORQUE: falta la copia de seguridad");
     expect(r.decisions[0]).toMatchObject({ pregunta: "¿Aplico las migraciones?", opciones: ["Todavía no", "Sí, aplícalas"], recomendada: "Todavía no", porque: "falta la copia de seguridad" });
+    const glued = extractDecisions("DECISIÓN: ¿Lo creo? || Sí, créalo (recomendada) || No lo crees PORQUE: cabe en el plan gratuito");
+    expect(glued.decisions[0]).toMatchObject({ opciones: ["Sí, créalo", "No lo crees"], recomendada: "Sí, créalo", porque: "cabe en el plan gratuito" });
     const plain = extractDecisions("DECISIÓN: ¿Sigo? || Sí || No").decisions[0];
     expect(plain.recomendada).toBeUndefined();
     expect(plain.porque).toBeUndefined();
