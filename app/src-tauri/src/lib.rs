@@ -104,6 +104,7 @@ pub fn run() {
             agent::engines_status,
             agent::engine_install,
             agent::engine_login,
+            agent::engine_logout,
             agent::opencode_key,
             agent::conversation_queue_clear,
             agent::conversation_bring_copy,

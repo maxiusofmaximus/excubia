@@ -52,6 +52,8 @@ export class CodexEngine {
     });
     child.stderr.resume();
     const died = (why: string) => {
+      // Cierre tardío del proceso que se sustituyó (cuenta nueva): el de ahora no se toca.
+      if (this.child && this.child !== child) return;
       for (const p of this.pending.values()) p.reject(new Error(why));
       this.pending.clear();
       this.threads.clear();
@@ -125,7 +127,10 @@ export class CodexEngine {
 
   /** Cambió la cuenta o la clave: se reinicia (sin hilos viejos) en cuanto no esté trabajando. */
   private stale = false;
+  /** Los hilos empezados con la cuenta de ahora. Sin cambio de cuenta desde que arrancó Excubia, vale cualquiera. */
+  private ofThisAccount?: Set<string>;
   refresh(): void {
+    this.ofThisAccount = new Set();
     this.stale = true;
     this.restartIfIdle();
   }
@@ -148,6 +153,8 @@ export class CodexEngine {
   private restartIfIdle(): void {
     if (!this.stale || this.listeners.size > 0) return;
     this.stale = false;
+    for (const p of this.pending.values()) p.reject(new Error("El motor se reinició con la cuenta nueva."));
+    this.pending.clear();
     this.threads.clear();
     this.child?.kill();
     this.child = undefined;
@@ -171,7 +178,9 @@ export class CodexEngine {
     const settings = { cwd: opts.folder, approvalPolicy: "untrusted", sandbox: "danger-full-access", developerInstructions: opts.preamble, ...(opts.model ? { model: opts.model } : {}), ...config };
     // Tras reiniciarse, Codex carga el hilo guardado en disco (thread/resume).
     let lost = false;
-    if (!thread && opts.resume) {
+    // Un hilo de otra cuenta lleva razonamiento cifrado que esta no puede leer: hilo nuevo con lo último hablado.
+    if (!thread && opts.resume && this.ofThisAccount && !this.ofThisAccount.has(opts.resume)) lost = true;
+    else if (!thread && opts.resume) {
       try {
         const t = await this.request("thread/resume", { threadId: opts.resume, ...settings });
         thread = { id: String(t.thread.id), model: opts.model, mcp: mcpKey };
@@ -194,6 +203,7 @@ export class CodexEngine {
       thread = { id: String(t.thread.id), model: opts.model, mcp: mcpKey };
       this.threads.set(opts.key, thread);
     }
+    this.ofThisAccount?.add(thread.id);
     send({ type: "session", sessionId: thread.id });
     for (const key of ["", thread.id]) {
       const known = this.mcpStates.get(key);

@@ -91,7 +91,7 @@ export function quotaWaitText(w: QuotaWait, now = Date.now()): { title: string; 
 }
 
 /** Corte pasajero (sin cuota o proveedor saturado): el trabajo no se da por parado, solo espera. */
-export function QuotaWaiting({ wait }: { wait: QuotaWait }) {
+export function QuotaWaiting({ wait, onAccounts }: { wait: QuotaWait; onAccounts?: () => void }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -104,6 +104,7 @@ export function QuotaWaiting({ wait }: { wait: QuotaWait }) {
       <div className="min-w-0 flex-1">
         <p className="font-medium">{title}</p>
         <p className="text-muted-foreground">{when} No hace falta hacer nada; si prefieres no esperar, pulsa Parar (■).</p>
+        {onAccounts && <button onClick={onAccounts} className="mt-1 text-xs font-semibold underline">Cambiar de cuenta en Ajustes</button>}
       </div>
     </motion.div>
   );

@@ -100,9 +100,20 @@ pub fn connected(engine: &str, exe: &Path) -> bool {
     }
 }
 
+/// Cierra la sesión de la cuenta del motor (para entrar con otra). Es la del programa del motor: vale para todo el PC.
+pub fn logout(engine: &str, exe: &Path) -> Result<(), String> {
+    if !matches!(engine, "chatgpt" | "antigravity") {
+        return Err("Ese motor no cambia de cuenta desde aquí.".to_owned());
+    }
+    let _ = command(exe).arg("logout").stdin(Stdio::null()).output().map_err(|e| format!("No se pudo cerrar la sesión: {e}"))?;
+    // Lo que cuenta es que ya no esté conectada, no lo que diga el programa.
+    if connected(engine, exe) { Err("No se pudo cerrar la sesión de esa cuenta. Inténtalo otra vez.".to_owned()) } else { Ok(()) }
+}
+
 /// Inicio de sesión con la cuenta del motor en el navegador. Devuelve en cuanto empieza; la ventana de
 /// Excubia comprueba el estado hasta que queda conectada. `open` abre un enlace (Opencode solo lo imprime).
-pub fn login(engine: &str, exe: &Path, open: impl Fn(&str) + Send + 'static) -> Result<(), String> {
+/// `done` se llama si termina bien, aunque la persona ya no esté en Ajustes.
+pub fn login(engine: &str, exe: &Path, open: impl Fn(&str) + Send + 'static, done: impl FnOnce() + Send + 'static) -> Result<(), String> {
     let mut c = command(exe);
     match engine {
         "chatgpt" => c.arg("login"),
@@ -131,7 +142,9 @@ pub fn login(engine: &str, exe: &Path, open: impl Fn(&str) + Send + 'static) -> 
             }
         }
         // Que no quede un proceso de inicio de sesión colgado para siempre.
-        let _ = child.wait();
+        if child.wait().is_ok_and(|s| s.success()) {
+            done();
+        }
     });
     Ok(())
 }

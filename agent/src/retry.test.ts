@@ -54,6 +54,21 @@ describe("sin cuota: Alfred espera y sigue solo", () => {
     }
   }, 30_000);
 
+  it("con otra cuenta del motor sigue ya, sin esperar; la de otro motor no lo despierta", async () => {
+    const a = agent(60_000);
+    try {
+      a.send({ type: "prompt", conversationId: "c3", engine: "chatgpt", text: "prueba sin cuota", folder: tmpdir(), general: true });
+      await a.until(() => a.of("c3").includes("waiting_quota"));
+      a.send({ type: "engine_refresh", engine: "antigravity" });
+      await new Promise((r) => setTimeout(r, 300));
+      expect(a.of("c3").filter((t) => t === "session")).toHaveLength(1);
+      a.send({ type: "engine_refresh", engine: "chatgpt" });
+      await a.until(() => a.of("c3").filter((t) => t === "session").length === 2);
+    } finally {
+      a.child.kill();
+    }
+  }, 30_000);
+
   it("Parar durante la espera acaba el turno sin reintentar", async () => {
     const a = agent(60_000);
     try {

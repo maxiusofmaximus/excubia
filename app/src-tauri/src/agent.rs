@@ -326,13 +326,24 @@ pub async fn engine_install(app: AppHandle, engine: String) -> Result<(), String
 
 /// Conectar la cuenta de un motor: abre su inicio de sesión en el navegador.
 #[tauri::command]
-pub fn engine_login(app: AppHandle, engine: String) -> Result<(), String> {
+pub fn engine_login(app: AppHandle, state: State<'_, AgentState>, engine: String) -> Result<(), String> {
     let exe = crate::engines::find(&data_dir(&app)?, &engine).ok_or("Primero instala ese motor.")?;
+    let hub = hub(&state)?;
     let opener = app.clone();
+    let refresh = json!({ "type": "engine_refresh", "engine": engine });
     crate::engines::login(&engine, &exe, move |url| {
         use tauri_plugin_opener::OpenerExt;
         let _ = opener.opener().open_url(url, None::<&str>);
+    }, move || {
+        let _ = hub.send_raw(refresh);
     })
+}
+
+/// Cerrar la sesión de la cuenta de un motor, para entrar con otra.
+#[tauri::command]
+pub async fn engine_logout(app: AppHandle, engine: String) -> Result<(), String> {
+    let exe = crate::engines::find(&data_dir(&app)?, &engine).ok_or("Primero instala ese motor.")?;
+    tauri::async_runtime::spawn_blocking(move || crate::engines::logout(&engine, &exe)).await.map_err(|e| e.to_string())?
 }
 
 /// Conectar un motor con una clave de API: Opencode (la de un proveedor: NVIDIA, OpenRouter…) o ChatGPT (la de

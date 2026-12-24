@@ -30,6 +30,8 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
   const [current, setCurrent] = useState("claude");
   const [installing, setInstalling] = useState<Record<string, number>>({});
   const [waiting, setWaiting] = useState<string | null>(null);
+  const [switching, setSwitching] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<Record<string, string>>({});
   const poll = useRef<number | undefined>(undefined);
 
@@ -89,6 +91,22 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
         }
       }
     }, 3000);
+  };
+
+  // Otra cuenta: primero se cierra la de ahora, así «conectado» solo puede ser la nueva.
+  const change = async (engine: string) => {
+    setError((s) => ({ ...s, [engine]: "" }));
+    setLeaving(true);
+    try {
+      await invoke("engine_logout", { engine });
+    } catch (e) {
+      return fail(engine, e);
+    } finally {
+      setLeaving(false);
+    }
+    setSwitching(null);
+    await refresh();
+    await connect(engine);
   };
 
   // Cuenta o clave nueva: el motor se reinicia al quedar libre y vuelve a listar sus modelos.
@@ -169,11 +187,34 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
               <KeyForm providers={[{ id: "openai-codex", name: "OpenAI (clave de API)" }]} title="O con una clave de API de OpenAI" onSaved={() => { renew("chatgpt"); void ready("chatgpt"); }} />
             )}
 
+            {switching === e.engine && e.connected && (e.engine === "claude" ? (
+              <div className="space-y-2">
+                <p className="text-xs">La cuenta nueva sustituye a la de ahora al pulsar Guardar. Lo que Alfred tenga en marcha en ese momento se corta.</p>
+                <ConnectClaude onConnected={() => { setSwitching(null); void ready("claude"); }} />
+              </div>
+            ) : (
+              <div className="space-y-2 border-l-2 border-[var(--accent-text)] pl-3 text-xs">
+                <p>
+                  Se cierra la sesión de {info.name} en este PC{e.engine === "chatgpt" ? ", también para Codex fuera de Excubia" : ""}, y se abre el navegador para entrar con otra. Si ahí sale
+                  la cuenta de siempre, elige otra o cierra esa sesión en la página.
+                </p>
+                <p>Lo que estuviera esperando cuota sigue solo en cuanto entres.</p>
+                <button disabled={leaving} onClick={() => void change(e.engine)} className="border-2 border-foreground px-3 py-1 font-semibold hover:bg-muted disabled:opacity-60">
+                  {leaving ? "Cerrando la sesión…" : "Salir y entrar con otra"}
+                </button>
+              </div>
+            ))}
+
             <div className="flex items-center gap-3 pt-1">
               {e.connected && current !== e.engine && (
                 <button onClick={() => void use(e.engine)} className="text-xs font-semibold underline">Usar en las conversaciones nuevas</button>
               )}
               {current === e.engine && <span className="text-xs font-semibold">Motor en uso</span>}
+              {e.connected && e.engine !== "opencode" && (
+                <button disabled={leaving} onClick={() => setSwitching(switching === e.engine ? null : e.engine)} className="text-xs font-semibold underline">
+                  {switching === e.engine ? "Cancelar" : "Cambiar de cuenta"}
+                </button>
+              )}
               <button onClick={() => void refresh()} className="text-xs text-muted-foreground underline">Comprobar</button>
             </div>
             {error[e.engine] && <p className="text-xs text-destructive">{error[e.engine]}</p>}

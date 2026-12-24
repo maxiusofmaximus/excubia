@@ -190,7 +190,7 @@ fn moved_since_session(history: &[Value], engine: &str) -> bool {
 /// El motor dice que ya no tiene esa sesión (cambio de motor, sesión borrada…).
 fn lost_session(event: &Value) -> bool {
     let detail = event.pointer("/error/detalle").and_then(Value::as_str).unwrap_or_default().to_lowercase();
-    ["no conversation found with session id", "session not found", "thread not found", "no rollout found"].iter().any(|p| detail.contains(p))
+    ["no conversation found with session id", "session not found", "thread not found", "no rollout found", "invalid_encrypted_content", "encrypted content"].iter().any(|p| detail.contains(p))
 }
 
 /// Lo último que se habló (para seguir sin la sesión del motor): hasta 6 intervenciones, recortadas.

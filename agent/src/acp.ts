@@ -202,6 +202,8 @@ export class AcpEngine {
     });
     child.stderr.resume();
     const died = (why: string) => {
+      // Cierre tardío del proceso que se sustituyó (cuenta nueva): el de ahora no se toca.
+      if (this.child && this.child !== child) return;
       for (const p of this.pending.values()) p.reject(new Error(why));
       this.pending.clear();
       this.sessions.clear();
@@ -450,6 +452,8 @@ export class AcpEngine {
   private restartIfIdle(): void {
     if (!this.stale || this.listeners.size > 0) return;
     this.stale = false;
+    for (const p of this.pending.values()) p.reject(new Error("El motor se reinició con la cuenta nueva."));
+    this.pending.clear();
     this.sessions.clear();
     this.child?.kill();
     this.child = undefined;

@@ -141,6 +141,9 @@ type PromptMsg = Extract<Inbound, { type: "prompt" }>;
 /** Lo que un intento deja apartado cuando el corte se arregla esperando (sin cuota, saturado). */
 interface Hold { attempt: number; actions: string[]; decisions: string[]; error?: EngineError; sessionId?: string }
 
+/** Turnos que esperan cuota: con otra cuenta de su motor, siguen ya. */
+const quotaWaits = new Map<string, { engine: string; resume: () => void }>();
+
 const RETRY_NOTE = "(Reintento automático: el proveedor cortó este turno por límite de uso o saturación y ya volvió. Si ya habías empezado, continúa donde lo dejaste sin repetir lo hecho.)";
 
 /** Un turno no se da por terminado por un corte pasajero: sin cuota o con el proveedor saturado, Alfred
@@ -170,8 +173,11 @@ async function runPrompt(msg: PromptMsg): Promise<void> {
     send({ type: "waiting_quota", conversationId: cid, porque: wait.porque, hasta, intento: attempt + 1, detalle: hold.error.detalle } as Outbound);
     await new Promise<void>((resume) => {
       const t = setTimeout(resume, wait.ms);
+      quotaWaits.set(cid, { engine: msg.engine ?? "claude", resume: () => (clearTimeout(t), resume()) });
       ctl.signal.addEventListener("abort", () => (clearTimeout(t), resume()), { once: true });
     });
+    // Si al parar entró otro turno que también espera, la suya no se toca.
+    if (runs.get(cid) === ctl) quotaWaits.delete(cid);
     if (ctl.signal.aborted) {
       // Parar: el turno acaba aquí. Si lo sustituyó un mensaje nuevo, ese turno sigue y no se cierra nada.
       if (runs.get(cid) === ctl) {
@@ -399,7 +405,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     };
   };
 
-  if (msg.engine && msg.engine !== "claude" && (ACP_SPECS[msg.engine] || msg.engine === "chatgpt")) {
+  // En las pruebas (motor simulado) no se arranca ningún motor de verdad: usarían la cuenta de este PC.
+  if (process.env.EXCUBIA_ENGINE !== "simulado" && msg.engine && msg.engine !== "claude" && (ACP_SPECS[msg.engine] || msg.engine === "chatgpt")) {
     const engine = msg.engine === "chatgpt" ? (codex ??= new CodexEngine()) : acpEngine(msg.engine);
     const engineName = ENGINE_NAME[msg.engine];
     // Opencode pide permiso una vez por cada herramienta que llama un mismo bloque de código, siempre con ese código:
@@ -696,6 +703,8 @@ rl.on("line", (line) => {
     // Nueva cuenta o clave: el motor se reinicia en cuanto esté libre (Codex lee su sesión en cada arranque).
     if (msg.engine === "chatgpt") codex?.refresh();
     else acpEngines.get(msg.engine)?.refresh();
+    judgeResting.delete(msg.engine);
+    for (const w of [...quotaWaits.values()]) if (w.engine === msg.engine) w.resume();
   } else if (msg.type === "add_never") {
     store.addNever(msg.folder, msg.pattern);
     sendGrants();

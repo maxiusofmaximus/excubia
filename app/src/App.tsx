@@ -241,7 +241,7 @@ export default function App() {
                     </div>
                   </div>
                 )}
-                {session.waiting ? <QuotaWaiting wait={session.waiting} /> : session.status === "working" && session.downloadPercent === undefined && session.thread[session.thread.length - 1]?.kind === "user" && <Waiting started={session.started === true} />}
+                {session.waiting ? <QuotaWaiting wait={session.waiting} onAccounts={() => setScreen("settings")} /> : session.status === "working" && session.downloadPercent === undefined && session.thread[session.thread.length - 1]?.kind === "user" && <Waiting started={session.started === true} />}
                 {(() => {
                   // De una en una, como una conversación: la siguiente aparece al responder.
                   const queue = [...session.decisions.filter((d) => !later.includes(d.id)), ...session.decisions.filter((d) => later.includes(d.id))];
