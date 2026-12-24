@@ -119,6 +119,42 @@
     "web": "https://learn.microsoft.com/graph/onedrive-concept-overview"
   },
   {
+    "id": "google_calendar",
+    "nombre": "Google Calendar",
+    "que": "Ver tu agenda, buscar huecos y crear eventos",
+    "detalle": "Alfred consulta tus calendarios y propone huecos libres. Crear, cambiar, borrar o responder un evento siempre te pide permiso con una tarjeta. Es el servidor oficial de Google para Calendar.",
+    "url": "https://calendarmcp.googleapis.com/mcp/v1",
+    "cabeceras": {},
+    "clave": { "necesaria": true, "tipo": "google-calendar", "cabecera": "Authorization", "formato": "Bearer {}", "pista": "…apps.googleusercontent.com", "donde": "https://console.cloud.google.com/auth/clients", "para": "El ID de cliente y el secreto de un cliente OAuth «Desktop app» de tu proyecto de Google Cloud (con la Google Calendar API y la Calendar MCP API activadas). Luego entras con la cuenta de Google que quieras." },
+    "lectura": false,
+    "libres": ["list_events", "get_event", "list_calendars", "suggest_time", "search_events"],
+    "web": "https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server"
+  },
+  {
+    "id": "notion",
+    "nombre": "Notion",
+    "que": "Buscar y leer tus páginas y bases de datos, y crear nuevas",
+    "detalle": "Alfred busca y lee lo que tienes en Notion. Crear, cambiar, mover, borrar o comentar siempre te pide permiso con una tarjeta. Es el servidor oficial de Notion.",
+    "url": "https://mcp.notion.com/mcp",
+    "cabeceras": {},
+    "clave": { "necesaria": true, "tipo": "registro-notion", "cabecera": "Authorization", "formato": "Bearer {}", "pista": "", "donde": "https://www.notion.so/my-integrations", "para": "Entras con tu cuenta de Notion en el navegador y eliges el espacio de trabajo." },
+    "lectura": false,
+    "libres": ["notion-search", "notion-fetch", "notion-list-pages", "notion-list-page-backlinks", "notion-query-data-sources", "notion-query-meeting-notes", "notion-get-comments", "notion-get-self", "notion-get-teams", "notion-get-users", "notion-get-async-task", "notion-get-file-content"],
+    "web": "https://developers.notion.com/docs/mcp"
+  },
+  {
+    "id": "canva",
+    "nombre": "Canva",
+    "que": "Buscar tus diseños de Canva y crear carteles, presentaciones y publicaciones",
+    "detalle": "Alfred trabaja con tus diseños de Canva. De momento cada acción, también mirar, te pide permiso con una tarjeta. Es el servidor oficial de Canva.",
+    "url": "https://mcp.canva.com/mcp",
+    "cabeceras": {},
+    "clave": { "necesaria": true, "tipo": "registro-canva", "cabecera": "Authorization", "formato": "Bearer {}", "pista": "", "donde": "https://www.canva.com/settings/", "para": "Entras con tu cuenta de Canva en el navegador." },
+    "lectura": false,
+    "libres": [],
+    "web": "https://www.canva.com/help/mcp-agent-setup/"
+  },
+  {
     "id": "vercel",
     "nombre": "Vercel",
     "que": "Tus proyectos, despliegues, registros y dominios de Vercel",

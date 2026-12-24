@@ -30,6 +30,15 @@ describe("integraciones", () => {
     expect(d("mcp__aws__aws___run_script")).toMatchObject({ reason: expect.stringContaining("costar dinero") });
   });
 
+  it("en Notion borrar nunca se permite siempre; crear, sí", () => {
+    const notion = { id: "notion", url: "https://mcp.notion.com/mcp", headers: {}, lectura: false, libres: ["notion-search"] };
+    const d = (t: string) => decide(`mcp__notion__${t}`, {}, "D:/p", { mode: "libre", integrations: [notion] });
+    expect(d("notion-search").kind).toBe("allow");
+    expect(d("notion-create-pages")).toMatchObject({ kind: "ask", rule: "tool:mcp__notion__notion-create-pages" });
+    expect(d("notion-delete-pages").kind).toBe("ask");
+    expect(d("notion-delete-pages")).not.toHaveProperty("rule");
+  });
+
   it("una integración que no está activa no cuenta como de solo lectura", () => {
     expect(integrationTool("mcp__github__list_issues", [])).toBeUndefined();
     expect(decide("mcp__github__list_issues", {}, "D:/p", {}).kind).toBe("ask");

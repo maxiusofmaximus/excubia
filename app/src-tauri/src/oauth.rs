@@ -71,6 +71,14 @@ pub static GOOGLE_DRIVE: Provider = Provider {
     ..GOOGLE_BASE
 };
 
+/// Calendar, también con su propia entrada: ver los calendarios y los eventos, y cambiarlos (cada cambio con su tarjeta).
+pub static GOOGLE_CALENDAR: Provider = Provider {
+    profile: "https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=1&fields=summary",
+    profile_fields: &["summary"],
+    scopes: "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events",
+    ..GOOGLE_BASE
+};
+
 const MICROSOFT_BASE: Provider = Provider {
     name: "Microsoft",
     // «common»: cuentas personales (Outlook.com, Hotmail) y de trabajo o estudios, si el registro de la app las admite.
@@ -132,15 +140,39 @@ pub static AWS: Provider = Provider {
     ..REGISTERED_BASE
 };
 
+pub static NOTION: Provider = Provider {
+    name: "Notion",
+    auth: "https://mcp.notion.com/authorize",
+    token: "https://mcp.notion.com/token",
+    revoke: Some("https://mcp.notion.com/token"),
+    register: Some("https://mcp.notion.com/register"),
+    resource: Some("https://mcp.notion.com/mcp"),
+    ..REGISTERED_BASE
+};
+
+pub static CANVA: Provider = Provider {
+    name: "Canva",
+    auth: "https://mcp.canva.com/authorize",
+    token: "https://mcp.canva.com/token",
+    revoke: Some("https://mcp.canva.com/token"),
+    scopes: "profile:read design:meta:read design:content:read design:content:write folder:read folder:write asset:read asset:write brandkit:read brandtemplate:meta:read brandtemplate:content:read comment:read comment:write",
+    register: Some("https://mcp.canva.com/register"),
+    resource: Some("https://mcp.canva.com/mcp"),
+    ..REGISTERED_BASE
+};
+
 /// El proveedor de un tipo de clave del catálogo («google», «microsoft»).
 pub fn provider(tipo: &str) -> Option<&'static Provider> {
     match tipo {
         "google" => Some(&GOOGLE),
         "google-drive" => Some(&GOOGLE_DRIVE),
+        "google-calendar" => Some(&GOOGLE_CALENDAR),
         "microsoft" => Some(&MICROSOFT),
         "microsoft-onedrive" => Some(&MICROSOFT_ONEDRIVE),
         "registro-vercel" => Some(&VERCEL),
         "registro-aws" => Some(&AWS),
+        "registro-notion" => Some(&NOTION),
+        "registro-canva" => Some(&CANVA),
         _ => None,
     }
 }
@@ -401,6 +433,8 @@ mod tests {
         assert!(g.scopes.contains("gmail") && !g.scopes.contains("drive"));
         assert!(d.scopes.contains("drive.readonly") && !d.scopes.contains("gmail"));
         assert_eq!((d.name, d.token), (g.name, g.token));
+        let c = provider("google-calendar").unwrap();
+        assert!(c.scopes.split(' ').all(|s| s.contains("/auth/calendar.")) && !g.scopes.contains("calendar"));
         let v = serde_json::json!({ "user": { "emailAddress": "a@b.c" } });
         assert_eq!(v.pointer(&format!("/{}", d.profile_fields[0])).and_then(Value::as_str), Some("a@b.c"));
     }
@@ -428,7 +462,7 @@ mod tests {
 
     #[test]
     fn vercel_y_aws_se_registran_solas_y_piden_permiso_para_su_servidor() {
-        for (tipo, host) in [("registro-vercel", "https://mcp.vercel.com"), ("registro-aws", "https://aws-mcp.")] {
+        for (tipo, host) in [("registro-vercel", "https://mcp.vercel.com"), ("registro-aws", "https://aws-mcp."), ("registro-notion", "https://mcp.notion.com"), ("registro-canva", "https://mcp.canva.com")] {
             let p = provider(tipo).unwrap();
             assert!(p.registers() && !p.needs_secret && p.builtin().is_none());
             assert!(p.resource.unwrap().starts_with(host));
