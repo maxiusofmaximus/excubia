@@ -32,6 +32,8 @@ pub struct Provider {
     register: Option<&'static str>,
     /// El servidor MCP para el que vale el permiso (RFC 8707).
     resource: Option<&'static str>,
+    /// Al desconectar, Supabase pide un JSON con el cliente y su secreto, no el formulario de los demás.
+    revoke_json: bool,
     client_suffix: Option<&'static str>,
     builtin: fn() -> Option<(&'static str, &'static str)>,
     denied: &'static str,
@@ -50,6 +52,7 @@ const GOOGLE_BASE: Provider = Provider {
     needs_secret: true,
     register: None,
     resource: None,
+    revoke_json: false,
     client_suffix: Some(".apps.googleusercontent.com"),
     // El cliente de Excubia, puesto al compilar (nunca en el repositorio). En una app de escritorio Google no trata ese
     // secreto como secreto (PKCE protege).
@@ -92,6 +95,7 @@ const MICROSOFT_BASE: Provider = Provider {
     needs_secret: false,
     register: None,
     resource: None,
+    revoke_json: false,
     client_suffix: None,
     builtin: || option_env!("EXCUBIA_MICROSOFT_CLIENT_ID").filter(|id| !id.trim().is_empty()).map(|id| (id, "")),
     denied: "No diste el permiso en Microsoft.",
@@ -115,6 +119,7 @@ const REGISTERED_BASE: Provider = Provider {
     needs_secret: false,
     register: None,
     resource: None,
+    revoke_json: false,
     client_suffix: None,
     builtin: || None,
     denied: "No diste el permiso en el navegador.",
@@ -161,6 +166,19 @@ pub static CANVA: Provider = Provider {
     ..REGISTERED_BASE
 };
 
+/// Supabase: sin permiso para leer los secretos de las funciones. La persona elige la organización en su página.
+pub static SUPABASE: Provider = Provider {
+    name: "Supabase",
+    auth: "https://api.supabase.com/v1/oauth/authorize",
+    token: "https://api.supabase.com/v1/oauth/token",
+    revoke: Some("https://api.supabase.com/v1/oauth/revoke"),
+    revoke_json: true,
+    scopes: "organizations:read projects:read projects:write database:read database:write analytics:read edge_functions:read edge_functions:write environment:read environment:write storage:read storage:write",
+    register: Some("https://api.supabase.com/platform/oauth/apps/register"),
+    resource: Some("https://mcp.supabase.com/mcp"),
+    ..REGISTERED_BASE
+};
+
 /// El proveedor de un tipo de clave del catálogo («google», «microsoft»).
 pub fn provider(tipo: &str) -> Option<&'static Provider> {
     match tipo {
@@ -173,6 +191,7 @@ pub fn provider(tipo: &str) -> Option<&'static Provider> {
         "registro-aws" => Some(&AWS),
         "registro-notion" => Some(&NOTION),
         "registro-canva" => Some(&CANVA),
+        "registro-supabase" => Some(&SUPABASE),
         _ => None,
     }
 }
@@ -216,6 +235,12 @@ fn stored(id: &str) -> Option<Value> {
     serde_json::from_str(&entry(id).ok()?.get_password().ok()?).ok()
 }
 
+/// Un token pegado antes de que el servicio se conectara con la cuenta: sigue valiendo hasta que la persona entre o lo quite.
+fn pasted(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    (!raw.is_empty() && !raw.starts_with('{')).then(|| raw.to_owned())
+}
+
 /// Con qué cuenta está conectada (para la pantalla), si lo está.
 pub fn account(id: &str) -> Option<String> {
     stored(id)?["cuenta"].as_str().map(str::to_owned)
@@ -234,10 +259,14 @@ fn form(pairs: &[(&str, &str)]) -> String {
 
 /// Las llamadas van en su propio hilo: el cliente bloqueante no puede correr dentro del runtime de tokio.
 fn post(url: &'static str, body: String) -> Result<Value, String> {
+    post_as(url, "application/x-www-form-urlencoded", body)
+}
+
+fn post_as(url: &'static str, kind: &'static str, body: String) -> Result<Value, String> {
     std::thread::spawn(move || {
         let r = reqwest::blocking::Client::new()
             .post(url)
-            .header("content-type", "application/x-www-form-urlencoded")
+            .header("content-type", kind)
             .body(body)
             .timeout(Duration::from_secs(30))
             .send()
@@ -249,13 +278,18 @@ fn post(url: &'static str, body: String) -> Result<Value, String> {
     .map_err(|_| "falló la conexión".to_string())?
 }
 
-/// Registra esta conexión en el servicio y devuelve su ID de cliente (público, sin secreto; PKCE protege).
-fn register(p: &'static Provider, url: &'static str, redirect: String) -> Result<String, String> {
+/// Lo que devuelve el registro: el ID de cliente y, si el servicio da uno (Supabase), su secreto.
+fn registration(v: &Value) -> Option<(String, String)> {
+    Some((v["client_id"].as_str()?.to_owned(), v["client_secret"].as_str().unwrap_or_default().to_owned()))
+}
+
+/// Registra esta conexión en el servicio. PKCE protege; el secreto, si lo hay, se guarda con el permiso.
+fn register(p: &'static Provider, url: &'static str, redirect: String) -> Result<(String, String), String> {
     let body = json!({ "client_name": "Excubia", "redirect_uris": [redirect], "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none" });
     std::thread::spawn(move || {
         let r = reqwest::blocking::Client::new().post(url).header("content-type", "application/json").body(body.to_string()).timeout(Duration::from_secs(30)).send().map_err(|e| e.to_string())?;
         let v: Value = serde_json::from_str(&r.text().map_err(|e| e.to_string())?).unwrap_or(Value::Null);
-        v["client_id"].as_str().map(str::to_owned).ok_or_else(|| format!("{} no aceptó el registro de Excubia: {}", p.name, v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("respuesta inesperada")))
+        registration(&v).ok_or_else(|| format!("{} no aceptó el registro de Excubia: {}", p.name, v["error_description"].as_str().or(v["error"].as_str()).unwrap_or("respuesta inesperada")))
     })
     .join()
     .map_err(|_| "falló la conexión".to_string())?
@@ -306,12 +340,12 @@ pub fn connect(p: &'static Provider, id: &str, client_id: &str, client_secret: &
     let (redirect, registered) = match p.register {
         Some(url) => {
             let r = format!("{redirect}/callback");
-            let id = register(p, url, r.clone())?;
-            (r, Some(id))
+            let client = register(p, url, r.clone())?;
+            (r, Some(client))
         }
         None => (redirect, None),
     };
-    let client_id = registered.as_deref().unwrap_or(client_id);
+    let (client_id, client_secret) = registered.as_ref().map_or((client_id, client_secret), |(i, s)| (i.as_str(), s.as_str()));
     let verifier = random(48)?;
     let state = random(16)?;
     let challenge = {
@@ -367,7 +401,7 @@ pub fn connect(p: &'static Provider, id: &str, client_id: &str, client_secret: &
     }
     let code = get("code").ok_or(format!("{} no mandó el código.", p.name))?;
     let mut body = vec![("code", code.as_str()), ("client_id", client_id), ("redirect_uri", redirect.as_str()), ("grant_type", "authorization_code"), ("code_verifier", verifier.as_str())];
-    if p.needs_secret {
+    if p.needs_secret || (p.registers() && !client_secret.is_empty()) {
         body.push(("client_secret", client_secret));
     }
     body.extend(p.resource.map(|r| ("resource", r)));
@@ -388,10 +422,21 @@ pub fn access_token(p: &'static Provider, id: &str) -> Option<String> {
     if let Some(t) = cached(id) {
         return Some(t);
     }
-    let mut s = stored(id)?;
+    // De una en una: si dos conexiones renuevan a la vez, el servicio cambia el permiso y la segunda lo perdería.
+    static RENEWING: Mutex<()> = Mutex::new(());
+    let _one = RENEWING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(t) = cached(id) {
+        return Some(t);
+    }
+    let raw = entry(id).ok()?.get_password().ok()?;
+    if let Some(t) = pasted(&raw) {
+        return Some(t);
+    }
+    let mut s: Value = serde_json::from_str(&raw).ok()?;
     let mut body = vec![("client_id", s["cliente"].as_str()?), ("refresh_token", s["refresh"].as_str()?), ("grant_type", "refresh_token")];
-    if p.needs_secret {
-        body.push(("client_secret", s["secreto"].as_str()?));
+    let secret = s["secreto"].as_str().unwrap_or_default();
+    if p.needs_secret || (p.registers() && !secret.is_empty()) {
+        body.push(("client_secret", secret));
     } else if p.resource.is_none() {
         body.push(("scope", p.scopes));
     }
@@ -413,8 +458,13 @@ pub fn access_token(p: &'static Provider, id: &str) -> Option<String> {
 /// Desconectar: retira el permiso en el proveedor (si se puede) y lo borra de este PC. `shared`: otra integración sigue
 /// conectada con el mismo proveedor; Google retira el permiso de toda la app a la vez, así que entonces solo se borra aquí.
 pub fn disconnect(p: &'static Provider, id: &str, shared: bool) -> Result<(), String> {
-    if let (Some(revoke), Some(r)) = (p.revoke.filter(|_| !shared), stored(id).and_then(|s| s["refresh"].as_str().map(str::to_owned))) {
-        let _ = post(revoke, form(&[("token", &r)]));
+    if let (Some(revoke), Some(s)) = (p.revoke.filter(|_| !shared), stored(id)) {
+        if p.revoke_json {
+            let body = json!({ "client_id": s["cliente"], "client_secret": s["secreto"], "refresh_token": s["refresh"] });
+            let _ = post_as(revoke, "application/json", body.to_string());
+        } else if let Some(r) = s["refresh"].as_str() {
+            let _ = post(revoke, form(&[("token", r)]));
+        }
     }
     cache(id, None);
     match entry(id)?.delete_credential() {
@@ -462,13 +512,23 @@ mod tests {
 
     #[test]
     fn vercel_y_aws_se_registran_solas_y_piden_permiso_para_su_servidor() {
-        for (tipo, host) in [("registro-vercel", "https://mcp.vercel.com"), ("registro-aws", "https://aws-mcp."), ("registro-notion", "https://mcp.notion.com"), ("registro-canva", "https://mcp.canva.com")] {
+        for (tipo, host) in [("registro-vercel", "https://mcp.vercel.com"), ("registro-aws", "https://aws-mcp."), ("registro-notion", "https://mcp.notion.com"), ("registro-canva", "https://mcp.canva.com"), ("registro-supabase", "https://mcp.supabase.com/mcp")] {
             let p = provider(tipo).unwrap();
             assert!(p.registers() && !p.needs_secret && p.builtin().is_none());
             assert!(p.resource.unwrap().starts_with(host));
             assert_eq!(email(p, "x".into()).unwrap(), format!("tu cuenta de {}", p.name));
         }
         assert!(!provider("google").unwrap().registers() && !provider("microsoft").unwrap().registers());
+    }
+
+    #[test]
+    fn supabase_da_un_secreto_y_el_token_pegado_antes_sigue_valiendo() {
+        assert_eq!(registration(&json!({ "client_id": "a", "client_secret": "b" })), Some(("a".into(), "b".into())));
+        assert_eq!(registration(&json!({ "client_id": "a" })), Some(("a".into(), String::new())));
+        assert!(registration(&json!({ "error": "x" })).is_none());
+        assert_eq!(pasted(" sbp_x ").as_deref(), Some("sbp_x"));
+        assert!(pasted("{\"refresh\":\"r\"}").is_none() && pasted(" ").is_none());
+        assert!(!SUPABASE.scopes.contains("secrets"));
     }
 
     #[test]

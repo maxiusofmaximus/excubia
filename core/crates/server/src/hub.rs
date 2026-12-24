@@ -593,9 +593,11 @@ impl Hub {
     /// El agente pide el pase vigente de una integración (el de Google dura una hora y una tarjeta puede esperar más).
     /// Solo de las activas, y la respuesta solo va al agente. Puede tardar: renueva el pase por internet.
     pub fn answer_integration_key(&self, id: &str) {
-        let on: std::collections::BTreeSet<String> = self.lock().integrations.iter().filter(|i| *i == id).cloned().collect();
+        // «supabase_cambios» es la segunda conexión de «supabase»: misma clave.
+        let base = id.strip_suffix("_cambios").unwrap_or(id);
+        let on: std::collections::BTreeSet<String> = self.lock().integrations.iter().filter(|i| *i == base).cloned().collect();
         let sent = integrations::for_agent(&on, |id| self.secret(id));
-        let headers = sent.first().map_or(Value::Null, |i| i["headers"].clone());
+        let headers = sent.iter().find(|i| i["id"] == id).map_or(Value::Null, |i| i["headers"].clone());
         let _ = self.inbound.send(json!({ "type": "integration_key", "id": id, "headers": headers }));
     }
 
@@ -1992,6 +1994,10 @@ mod tests {
         assert_eq!(next()["headers"]["Authorization"], "Bearer pase0");
         assert_eq!(next()["headers"]["Authorization"], "Bearer pase1");
         assert_eq!(next(), json!({ "type": "integration_key", "id": "gmail", "headers": null }), "Gmail no está activa");
+        assert!(hub.set_integration("supabase", true));
+        hub.answer_integration_key("supabase_cambios");
+        let v = next();
+        assert_eq!((v["id"].clone(), v["headers"]["Authorization"].is_string()), (json!("supabase_cambios"), true), "la segunda conexión usa la misma clave");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { projectNote } from "./cloud.ts";
+import { guard } from "./keys.ts";
 import { decide } from "./policy.ts";
 import { summarize } from "./protocol.ts";
 
@@ -19,7 +20,7 @@ describe("cambios en Supabase y GitHub", () => {
 
   it("la tarjeta enseña el proyecto además del SQL, y avisa si no cabe", () => {
     const input = { project_id: ref, query: "drop table a" };
-    expect(summarize(input, 20_000, true)).toBe(`Proyecto: ${ref}\nquery: drop table a`);
+    expect(summarize(input, 20_000, true)).toBe(`Proyecto: ${ref}\nConsulta: drop table a`);
     expect(summarize({ query: "x".repeat(300) }, 100, true)).toMatch(/^ATENCIÓN/);
   });
 
@@ -30,6 +31,13 @@ describe("cambios en Supabase y GitHub", () => {
     expect(await projectNote(t, { project_id: ref }, [sb], f)).toBe("Proyecto: «Tienda».");
     expect(await projectNote(t, { project_id: ref }, [sb], bad)).toContain("No pude comprobar");
     expect(await projectNote(t, { project_id: "../x" }, [sb], f)).toContain("No pude comprobar");
+    // Conectada con la cuenta: el motor lleva un pase propio y la consulta usa el de verdad.
+    let seen = "";
+    const spy = (async (_: unknown, o: RequestInit) => { seen = (o.headers as Record<string, string>).authorization; return new Response(JSON.stringify({ name: "Tienda" })); }) as typeof fetch;
+    const mine = guard({ ...sb, renueva: true });
+    expect(mine.headers.Authorization).not.toBe("Bearer x");
+    expect(await projectNote(t, { project_id: ref }, [mine], spy)).toBe("Proyecto: «Tienda».");
+    expect(seen).toBe("Bearer x");
     expect(await projectNote("mcp__supabase__execute_sql", { project_id: ref }, [sb], f)).toBeUndefined();
   });
 });

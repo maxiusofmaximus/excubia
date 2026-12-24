@@ -38,7 +38,7 @@
       "cabeceras": {},
       "libres": ["search_docs", "list_organizations", "get_organization", "list_projects", "get_project", "get_cost", "list_tables", "list_extensions", "list_migrations", "get_advisors", "list_edge_functions", "get_edge_function", "list_branches", "get_project_url", "generate_typescript_types"]
     },
-    "clave": { "necesaria": true, "cabecera": "Authorization", "formato": "Bearer {}", "pista": "sbp_…", "donde": "https://supabase.com/dashboard/account/tokens", "para": "Un token de acceso personal de tu cuenta de Supabase." },
+    "clave": { "necesaria": true, "tipo": "registro-supabase", "cabecera": "Authorization", "formato": "Bearer {}", "pista": "", "donde": "https://supabase.com/dashboard/account/apps", "para": "Entras con tu cuenta de Supabase en el navegador y eliges la organización." },
     "lectura": true,
     "web": "https://supabase.com/docs/guides/ai-tools/mcp"
   },

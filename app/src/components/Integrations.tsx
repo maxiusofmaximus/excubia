@@ -53,6 +53,8 @@ function SignIn({ i, run }: { i: Integration; run: (cmd: string, args: Record<st
   const auto = !!i.clave?.tipo?.startsWith("registro-");
   const who = auto ? i.nombre.split(" ")[0] : microsoft ? "Microsoft" : "Google";
   const connected = !!i.cuenta && !i.faltaClave;
+  /** Un token pegado antes de que este servicio se conectara con la cuenta: sigue valiendo. */
+  const pasted = i.conClave && !i.cuenta;
   const connect = async () => {
     setWaiting(true);
     const ok = await run("integration_signin", simple ? { id: i.id } : { id: i.id, clientId, clientSecret: secret });
@@ -74,6 +76,7 @@ function SignIn({ i, run }: { i: Integration; run: (cmd: string, args: Record<st
     <>
       <p className="text-xs text-muted-foreground">
         {i.cuenta ? <>{who} ya no acepta el permiso de <b>{i.cuenta}</b>{microsoft || auto ? "" : " (pasa a los 7 días si el proyecto está en modo de prueba)"}: vuelve a entrar. </> : null}
+        {pasted ? <>Conectada con el token que pegaste; sigue funcionando con los permisos que le diste. Si entras con tu cuenta, la cuenta lo sustituye. <button className="font-semibold text-foreground underline" onClick={() => void run("integration_key", { id: i.id, key: null })}>Quitar el token</button> </> : null}
         {auto ? <>{i.clave!.para} Excubia no ve tu contraseña.</> : simple ? (
           <>Pulsa el botón, elige la cuenta de {i.nombre} que quieras y da el permiso en tu navegador.{" "}
             <button className="font-semibold text-foreground underline" onClick={() => setOwn(true)}>Usar mi propio cliente de {who}</button>
