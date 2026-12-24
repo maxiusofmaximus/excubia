@@ -5,7 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConnectClaude } from "@/components/ConnectClaude";
 import { cn } from "@/lib/utils";
 
-interface Account { id: string; service: string; name: string; label: string; active: boolean }
+export interface Account { id: string; service: string; name: string; label: string; active: boolean }
 interface EngineStatus { accounts?: Account[]; engine: string; installed: boolean; managed?: boolean; connected: boolean; installable: boolean; version?: string }
 
 const INFO: Record<string, { name: string; account: string }> = {
@@ -27,6 +27,12 @@ const PROVIDERS = [
 
 /** La cuenta de OpenCode en uso: entrar con otra la añade y la deja activa, así que cambia al terminar. */
 const inUse = (l: EngineStatus[] | null) => l?.find((x) => x.engine === "opencode")?.accounts?.find((a) => a.service === "opencode" && a.active)?.id;
+
+/** Opencode llama «Personal» a cualquier cuenta: si dos se llaman igual, van numeradas (siempre con el mismo número). */
+export function accountLabel(a: Account, all: Account[]): string {
+  const same = all.filter((b) => b.service === a.service && b.label === a.label).map((b) => b.id).sort();
+  return same.length > 1 ? `${a.name}: ${a.label} (${same.indexOf(a.id) + 1})` : `${a.name}: ${a.label}`;
+}
 
 /** Los motores de Alfred: instalar, conectar la cuenta y elegir cuál usar, sin consola. Con `only`, solo ese. */
 export function Engines({ only, onReady }: { only?: string; onReady?: () => void }) {
@@ -222,8 +228,8 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
                     <ul className="space-y-1">
                       {(e.accounts ?? []).filter((a) => e.accounts!.filter((b) => b.service === a.service).length > 1).map((a) => (
                         <li key={a.id}>
-                          {a.active ? <span className="font-semibold">✓ {a.name}: {a.label} (en uso)</span> : (
-                            <button disabled={leaving} onClick={() => void pick(a)} className="underline disabled:opacity-60">{a.name}: {a.label}</button>
+                          {a.active ? <span className="font-semibold">✓ {accountLabel(a, e.accounts!)}, en uso</span> : (
+                            <button disabled={leaving} onClick={() => void pick(a)} className="underline disabled:opacity-60">{accountLabel(a, e.accounts!)}</button>
                           )}
                         </li>
                       ))}
