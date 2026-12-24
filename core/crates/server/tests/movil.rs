@@ -191,7 +191,8 @@ async fn pair_watch_and_approve_from_the_phone() {
     // Retirar un permiso permanente: solo firmado, y llega al agente tal cual.
     let body = json!({ "folder": "D:\\p", "rule": "Bash:push" }).to_string();
     let path = "/v1/rules/remove";
-    let (status, _) = request(&mut tls, "POST", path, &[], body.as_bytes()).await;
+    // En otra conexión: al rechazarla sin leer el cuerpo, el servidor puede cerrarla.
+    let (status, _) = request(&mut connect(&link).await, "POST", path, &[], body.as_bytes()).await;
     assert_eq!(status, 401);
     let (status, _) = request(&mut tls, "POST", path, &signed(&key, &device, "POST", path, body.as_bytes()), body.as_bytes()).await;
     assert_eq!(status, 204);
