@@ -156,12 +156,12 @@
     "id": "canva",
     "nombre": "Canva",
     "que": "Buscar tus diseños de Canva y crear carteles, presentaciones y publicaciones",
-    "detalle": "Alfred trabaja con tus diseños de Canva. De momento cada acción, también mirar, te pide permiso con una tarjeta. Es el servidor oficial de Canva.",
+    "detalle": "Alfred busca y lee tus diseños, carpetas y comentarios de Canva. Crear, cambiar, exportar, comentar o publicar siempre te pide permiso con una tarjeta. Es el servidor oficial de Canva.",
     "url": "https://mcp.canva.com/mcp",
     "cabeceras": {},
     "clave": { "necesaria": true, "tipo": "registro-canva", "cabecera": "Authorization", "formato": "Bearer {}", "pista": "", "donde": "https://www.canva.com/settings/", "para": "Entras con tu cuenta de Canva en el navegador." },
     "lectura": false,
-    "libres": [],
+    "libres": ["search-designs", "search-folders", "search-brand-templates", "read-design", "get-assets", "get-design-pages", "get-design-dataset", "get-brand-template-dataset", "get-export-formats", "get-create-design-async-job", "get-generate-image-job", "get-separate-image-layers-job", "get-logged-in-account-details", "list-brand-kits", "list-comments", "list-replies", "list-folder-items", "resolve-shortlink", "help"],
     "web": "https://www.canva.com/help/mcp-agent-setup/"
   },
   {

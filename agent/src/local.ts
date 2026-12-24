@@ -168,7 +168,13 @@ async function relay(id: string, conversationId: string, req: http.IncomingMessa
   for (const [k, v] of Object.entries(req.headers)) if (/^(accept|content-type|last-event-id|mcp-.+)$/.test(k) && typeof v === "string") headers[k] = v;
   const gone = new AbortController();
   res.on("close", () => gone.abort());
-  const r = await fetch(target, { method: req.method, headers: { ...headers, ...auth }, body: chunks.length ? Buffer.concat(chunks) : undefined, redirect: "manual", signal: gone.signal });
+  const send = () => fetch(target, { method: req.method, headers: { ...headers, ...auth }, body: chunks.length ? Buffer.concat(chunks) : undefined, redirect: "manual", signal: gone.signal });
+  // Un corte al conectar deja la integración fuera de todo el turno: se prueba otra vez. Aquí nunca llega una herramienta (esas no se repiten).
+  const r = await send().catch(async (e) => {
+    await new Promise((ok) => setTimeout(ok, 700));
+    if (gone.signal.aborted) throw e;
+    return send();
+  });
   const back: Record<string, string> = {};
   r.headers.forEach((v, k) => { if (/^(content-type|cache-control|allow|retry-after|mcp-.+)$/.test(k)) back[k] = v; });
   const listing = req.method === "POST" && /"method"\s*:\s*"tools\/list"/.test(Buffer.concat(chunks).toString("utf8"));

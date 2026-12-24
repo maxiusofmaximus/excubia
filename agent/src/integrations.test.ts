@@ -31,6 +31,10 @@ describe("integraciones", () => {
   });
 
   it("en Notion borrar nunca se permite siempre; crear, sí", () => {
+    const canva = { id: "canva", url: "https://mcp.canva.com/mcp", headers: {}, lectura: false, libres: ["search-designs"] };
+    const c = (t: string) => decide(`mcp__canva__${t}`, {}, "D:/p", { mode: "libre", integrations: [canva] });
+    expect(c("search-designs").kind).toBe("allow");
+    for (const t of ["publish-brand-template", "comment-on-design", "reply-to-comment"]) expect(c(t)).not.toHaveProperty("rule");
     const notion = { id: "notion", url: "https://mcp.notion.com/mcp", headers: {}, lectura: false, libres: ["notion-search"] };
     const d = (t: string) => decide(`mcp__notion__${t}`, {}, "D:/p", { mode: "libre", integrations: [notion] });
     expect(d("notion-search").kind).toBe("allow");
