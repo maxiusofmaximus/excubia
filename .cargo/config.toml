@@ -1,0 +1,4 @@
+# Contra paquetes infectados: al actualizar, nada publicado hace menos de 7 días. Lo aplica Cargo desde la 1.100:
+# actualiza siempre con «cargo +stable update».
+[registry]
+global-min-publish-age = "7 days"

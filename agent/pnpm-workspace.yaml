@@ -1,2 +1,4 @@
-minimumReleaseAgeExclude:
-  - '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.346'
+# Contra paquetes infectados: nada publicado hace menos de 7 días (en minutos), y nunca una versión con
+# menos garantías de origen que las anteriores.
+minimumReleaseAge: 10080
+trustPolicy: no-downgrade
