@@ -4,6 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ExternalLink, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { speakText, VOICE_CHANGED } from "@/lib/speech";
 
 export interface Integration {
   id: string;
@@ -11,6 +12,8 @@ export interface Integration {
   que: string;
   detalle: string;
   lectura: boolean;
+  /** La usa Excubia para oír y hablar; Alfred no recibe herramientas de ella. */
+  voz?: boolean;
   /** Además de leer puede cambiar cosas, por otra conexión y siempre con tarjeta. */
   cambios?: unknown;
   web: string;
@@ -104,6 +107,41 @@ function SignIn({ i, run }: { i: Integration; run: (cmd: string, args: Record<st
   );
 }
 
+/** Con qué voz lee Alfred. Al cargar comprueba también que la clave sirve. */
+function VoicePicker() {
+  const [voices, setVoices] = useState<{ id: string; nombre: string }[]>();
+  const [chosen, setChosen] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    invoke<{ voces: { id: string; nombre: string }[]; elegida: string }>("voice_list")
+      .then((v) => {
+        setVoices(v.voces);
+        setChosen(v.elegida);
+      })
+      .catch((e) => setError(String(e)));
+  }, []);
+  const attempt = (work: Promise<unknown>) => {
+    setError("");
+    work.catch((e) => setError(String(e instanceof Error ? e.message : e)));
+  };
+  return (
+    <div className="space-y-2 border-t pt-3 text-xs">
+      {voices ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor="voz" className="font-semibold">Voz de Alfred</label>
+          <select id="voz" value={chosen} className="min-w-0 border-2 border-foreground bg-background px-2 py-1 text-sm"
+            onChange={(e) => { setChosen(e.target.value); attempt(invoke("voice_choose", { id: e.target.value })); }}>
+            {!voices.some((v) => v.id === chosen) && <option value={chosen}>La de siempre</option>}
+            {voices.map((v) => <option key={v.id} value={v.id}>{v.nombre}</option>)}
+          </select>
+          <button className="font-semibold underline" onClick={() => attempt(speakText("Hola, soy Alfred. Así sonarán mis respuestas."))}>Probar</button>
+        </div>
+      ) : !error && <p className="text-muted-foreground">Comprobando la clave…</p>}
+      {error && <p role="alert" className="text-state-blocked">{error}</p>}
+    </div>
+  );
+}
+
 function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[]) => void }) {
   const [key, setKey] = useState("");
   const [editing, setEditing] = useState(false);
@@ -112,6 +150,7 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
     setError("");
     try {
       onChange(await invoke<Integration[]>(cmd, args));
+      window.dispatchEvent(new Event(VOICE_CHANGED));
       return true;
     } catch (e) {
       setError(String(e));
@@ -133,7 +172,7 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-base font-bold">{i.nombre}</h3>
-            <span className="border px-1.5 text-[11px] font-semibold text-muted-foreground">{i.lectura && !i.cambios ? "Solo lectura" : "Pregunta antes de cambiar algo"}</span>
+            <span className="border px-1.5 text-[11px] font-semibold text-muted-foreground">{i.voz ? "Voz" : i.lectura && !i.cambios ? "Solo lectura" : "Pregunta antes de cambiar algo"}</span>
             {i.activa && <span className="flex items-center gap-1 text-xs font-semibold text-state-done"><Check className="size-3" /> Activa</span>}
           </div>
           <p className="text-sm">{i.que}</p>
@@ -185,6 +224,7 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
           )}
         </div>
       )}
+      {i.voz && i.activa && i.conClave && !editing && <VoicePicker />}
       {status && <p className={cn("text-xs", status.bad ? "text-state-blocked" : "text-muted-foreground")}>{status.text}</p>}
       {error && <p className="border-l-4 border-destructive px-3 text-xs">{error}</p>}
     </div>

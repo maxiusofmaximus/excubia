@@ -43,7 +43,8 @@ pub fn view(on: &BTreeSet<String>, has_key: impl Fn(&str) -> bool, status: &Hash
 pub fn for_agent(on: &BTreeSet<String>, key: impl Fn(&str) -> Option<String>) -> Vec<Value> {
     catalog()
         .into_iter()
-        .filter(|i| i["id"].as_str().is_some_and(|id| on.contains(id)))
+        // Las de voz (sin servidor de herramientas) las usa Excubia, no Alfred.
+        .filter(|i| i["url"].is_string() && i["id"].as_str().is_some_and(|id| on.contains(id)))
         .flat_map(|i| {
             let changes = i["cambios"].is_object().then(|| {
                 let mut c = i.clone();
@@ -86,9 +87,15 @@ mod tests {
         let c = catalog();
         assert!(c.len() >= 4);
         for i in &c {
-            assert!(i["url"].as_str().is_some_and(|u| u.starts_with("https://") || u.starts_with("excubia://")), "{i}");
+            assert!(i["voz"] == true || i["url"].as_str().is_some_and(|u| u.starts_with("https://") || u.starts_with("excubia://")), "{i}");
             assert!(i["nombre"].is_string() && i["que"].is_string() && i["detalle"].is_string(), "{i}");
         }
+    }
+
+    #[test]
+    fn la_clave_de_voz_no_viaja_al_agente() {
+        assert!(exists("elevenlabs"));
+        assert!(for_agent(&on(&["elevenlabs"]), |_| Some("sk_x".to_owned())).is_empty());
     }
 
     #[test]

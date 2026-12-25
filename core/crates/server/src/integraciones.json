@@ -187,5 +187,20 @@
     "lectura": false,
     "libres": ["aws___search_documentation", "aws___read_documentation", "aws___retrieve_skill", "aws___list_regions", "aws___get_regional_availability", "aws___get_tasks"],
     "web": "https://docs.aws.amazon.com/agent-toolkit/latest/userguide/getting-started-aws-mcp-server.html"
+  },
+  {
+    "id": "elevenlabs",
+    "nombre": "ElevenLabs",
+    "que": "Dictar con más precisión y escuchar a Alfred",
+    "detalle": "Mientras hablas ves el texto, y cada respuesta de Alfred tiene un botón para escucharla. Con esto activo, tu voz y el texto que escuches se envían a ElevenLabs y gastan créditos de tu cuenta. Si lo desactivas, el dictado vuelve a hacerse en este PC.",
+    "voz": true,
+    "clave": {
+      "necesaria": true,
+      "pista": "sk_…",
+      "donde": "https://elevenlabs.io/app/settings/api-keys",
+      "para": "En ElevenLabs pulsa «Create API key», da acceso a «Text to Speech», a «Speech to Text» y a «Voices» (leer), cópiala y pégala aquí. Allí mismo puedes ponerle un tope de créditos."
+    },
+    "lectura": true,
+    "web": "https://elevenlabs.io"
   }
 ]

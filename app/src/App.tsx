@@ -70,8 +70,18 @@ export default function App() {
   }, [picked]);
   const [text, setText] = useState("");
   const att = useAttachments();
-  const dictation = useDictation((said) => setText((t) => (t.trim() ? `${t.trimEnd()} ${said}` : said)));
+  // Lo dictado va detrás de lo que ya estaba escrito; en vivo se reescribe hasta terminar.
+  const written = useRef<string | undefined>(undefined);
+  const dictated = (said: string) =>
+    setText((t) => {
+      const before = (written.current ??= t);
+      return before.trim() ? `${before.trimEnd()} ${said}` : said;
+    });
+  const dictation = useDictation(dictated, dictated);
   const dict = dictation.state;
+  useEffect(() => {
+    if (dict.kind === "idle" || dict.kind === "error") written.current = undefined;
+  }, [dict.kind]);
   // «Hoy» y las fechas del registro, en tu hora local.
   useEffect(() => void invoke("set_utc_offset", { secs: -new Date().getTimezoneOffset() * 60 }).catch(() => undefined), []);
 
@@ -360,7 +370,7 @@ export default function App() {
                 </button>
                 <button onClick={() => void dictation.toggle()} disabled={dict.kind === "installing" || dict.kind === "transcribing"}
                   aria-label={dict.kind === "recording" ? "Terminar de dictar" : "Dictar"} aria-pressed={dict.kind === "recording"}
-                  title={dict.kind === "recording" ? "Terminar de dictar" : "Dictar (tu voz se pasa a texto en este PC)"}
+                  title={dict.kind === "recording" ? "Terminar de dictar" : "Dictar"}
                   className={`mb-1 shrink-0 disabled:opacity-50 ${dict.kind === "recording" ? "text-destructive" : "text-muted-foreground hover:text-foreground"}`}>
                   <Mic className="size-5" />
                 </button>
@@ -368,6 +378,7 @@ export default function App() {
                   onPaste={att.onPaste}
                   rows={1}
                   value={text}
+                  readOnly={dict.kind === "transcribing" || (dict.kind === "recording" && dict.live)}
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {

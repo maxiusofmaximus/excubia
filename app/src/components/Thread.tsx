@@ -1,3 +1,5 @@
+import { Square, Volume2 } from "lucide-react";
+import { useSpeaker } from "@/lib/speech";
 import type { Status, ThreadEntry } from "@/lib/session";
 import { Md, userText } from "@/components/Markdown";
 import { AttachmentChips } from "@/components/Attachments";
@@ -42,6 +44,18 @@ function ToolLine({ t }: { t: ToolEntry }) {
 }
 
 // Burbujas Comic para lo que se dice; lo que hace va en una línea sobria que se despliega.
+/** Escuchar una respuesta de Alfred (con ElevenLabs activo). */
+function Listen({ on, error, onClick }: { on: boolean; error?: string; onClick: () => void }) {
+  return (
+    <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+      <button onClick={onClick} className="flex items-center gap-1 hover:text-foreground">
+        {on ? <Square className="size-3" /> : <Volume2 className="size-3.5" />} {on ? "Parar" : "Escuchar"}
+      </button>
+      {error && <span role="alert" className="text-destructive">{error}</span>}
+    </div>
+  );
+}
+
 export function Thread({ entries, status, onOpenFile, onFix, judging }: { entries: ThreadEntry[]; status: Status; onOpenFile?: (path: string) => void; onFix?: (text: string) => void; judging?: string }) {
   // Las herramientas seguidas se juntan en un grupo; lo bloqueado se ve siempre aparte.
   const items: Array<{ i: number; e: ThreadEntry } | { i: number; tools: ToolEntry[] }> = [];
@@ -52,6 +66,7 @@ export function Thread({ entries, status, onOpenFile, onFix, judging }: { entrie
     if (prev && "tools" in prev) prev.tools.push(e);
     else items.push({ i, tools: [e] });
   });
+  const voice = useSpeaker();
   let firstOfRun = true;
   return (
     <div className="space-y-4">
@@ -93,6 +108,9 @@ export function Thread({ entries, status, onOpenFile, onFix, judging }: { entrie
             <div className="msg-column min-w-0">
               {first && <span className="msg-author">Alfred</span>}
               <div className="msg-bubble"><Md text={e.text} onOpenFile={onOpenFile} /></div>
+              {voice.available && !(isLast && status === "working") && (
+                <Listen on={voice.speaking === e.text} error={voice.error?.text === e.text ? voice.error.why : undefined} onClick={() => void voice.toggle(e.text)} />
+              )}
             </div>
           </div>
         );

@@ -123,9 +123,13 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let (hub, mut to_agent) = Hub::with_store(data_dir.join("conversacion.jsonl"));
     let hub = Arc::new(hub);
-    // Dictado del celular: se transcribe con el de este PC (whisper.cpp local).
+    // Dictado del celular: con ElevenLabs si la persona lo activó; si no, con el de este PC (whisper.cpp local).
     let voice_dir = data_dir.clone();
-    hub.set_transcriber(Arc::new(move |wav: &[u8]| crate::voice::transcribe(&voice_dir, wav, "es")));
+    let voice_hub = Arc::downgrade(&hub);
+    hub.set_transcriber(Arc::new(move |wav: &[u8]| {
+        let cloud = voice_hub.upgrade().is_some_and(|h| h.integration_ready(crate::elevenlabs::ID));
+        dictate(&voice_dir, cloud, wav, "es")
+    }));
     // Claves de las integraciones: del almacén de Windows, solo al armar cada turno.
     hub.set_secrets(Arc::new(|id: &str| if let Some(p) = signin(id) { crate::oauth::access_token(p, id) } else { crate::integration_keys::load(id) }));
     let preview_app = app.clone();
@@ -472,6 +476,53 @@ pub fn conversation_send(state: State<'_, AgentState>, text: String, conversatio
     hub.send(text.trim(), conversation_id.as_deref(), folder.as_deref(), "escritorio").map_err(|e| e.to_string())
 }
 
+/// Pasa un WAV a texto. Con ElevenLabs activo, allí; si falla (sin internet, sin créditos), con el dictado de este PC.
+fn dictate(dir: &std::path::Path, cloud: bool, wav: &[u8], lang: &str) -> Result<String, String> {
+    if !cloud {
+        return crate::voice::transcribe(dir, wav, lang);
+    }
+    crate::elevenlabs::transcribe(wav, lang).or_else(|why| if crate::voice::ready(dir) { crate::voice::transcribe(dir, wav, lang) } else { Err(why) })
+}
+
+/// Lo que habla con ElevenLabs: solo si la persona lo activó, y fuera del hilo de la ventana.
+async fn with_voice<T: Send + 'static>(app: &AppHandle, work: impl FnOnce(std::path::PathBuf) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    if !hub(&app.state::<AgentState>())?.integration_ready(crate::elevenlabs::ID) {
+        return Err("Activa ElevenLabs en Integraciones.".into());
+    }
+    let dir = data_dir(app)?;
+    tauri::async_runtime::spawn_blocking(move || work(dir)).await.map_err(|e| e.to_string())?
+}
+
+/// Si la voz va con ElevenLabs (activa y con clave).
+#[tauri::command]
+pub fn voice_cloud(state: State<'_, AgentState>) -> Result<bool, String> {
+    Ok(hub(&state)?.integration_ready(crate::elevenlabs::ID))
+}
+
+/// El pase de un solo uso para dictar en vivo.
+#[tauri::command]
+pub async fn voice_live_token(app: AppHandle) -> Result<String, String> {
+    with_voice(&app, |_| crate::elevenlabs::live_token()).await
+}
+
+/// Lee un trozo de texto en voz alta: MP3 en base64.
+#[tauri::command]
+pub async fn voice_speak(app: AppHandle, text: String) -> Result<String, String> {
+    use base64::Engine;
+    with_voice(&app, move |dir| crate::elevenlabs::speak(&dir, &text)).await.map(|a| base64::engine::general_purpose::STANDARD.encode(a))
+}
+
+/// Las voces de la cuenta y la elegida.
+#[tauri::command]
+pub async fn voice_list(app: AppHandle) -> Result<serde_json::Value, String> {
+    with_voice(&app, |dir| Ok(json!({ "voces": crate::elevenlabs::voices()?, "elegida": crate::elevenlabs::voice(&dir) }))).await
+}
+
+#[tauri::command]
+pub fn voice_choose(app: AppHandle, id: String) -> Result<(), String> {
+    crate::elevenlabs::choose_voice(&data_dir(&app)?, &id)
+}
+
 /// Si el dictado está instalado en este PC.
 #[tauri::command]
 pub fn voice_status(app: AppHandle) -> Result<bool, String> {
@@ -491,13 +542,14 @@ pub async fn voice_install(app: AppHandle) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Transcribe lo dictado (WAV 16 kHz mono en base64) en este PC.
+/// Transcribe lo dictado (WAV 16 kHz mono en base64): en este PC, o con ElevenLabs si está activo.
 #[tauri::command]
 pub async fn voice_transcribe(app: AppHandle, data: String, lang: Option<String>) -> Result<String, String> {
     use base64::Engine;
     let wav = base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|_| "El audio llegó dañado.".to_owned())?;
     let dir = data_dir(&app)?;
-    tauri::async_runtime::spawn_blocking(move || crate::voice::transcribe(&dir, &wav, lang.as_deref().unwrap_or("es")))
+    let cloud = hub(&app.state::<AgentState>())?.integration_ready(crate::elevenlabs::ID);
+    tauri::async_runtime::spawn_blocking(move || dictate(&dir, cloud, &wav, lang.as_deref().unwrap_or("es")))
         .await
         .map_err(|e| e.to_string())?
 }

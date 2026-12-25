@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { askYesNo } from "@/lib/confirm";
+import { startLive, type Live } from "@/lib/live";
+import { stopSpeaking } from "@/lib/speech";
 
 /** WAV PCM 16 bits mono con las muestras dadas (lo que espera whisper.cpp). */
 export function encodeWav(samples: Float32Array, rate: number): Uint8Array {
@@ -45,7 +47,7 @@ async function to16k(blob: Blob): Promise<Float32Array> {
 export type DictationState =
   | { kind: "idle" }
   | { kind: "installing"; percent: number }
-  | { kind: "recording"; seconds: number }
+  | { kind: "recording"; seconds: number; live: boolean }
   | { kind: "transcribing" }
   | { kind: "error"; message: string; privacy?: boolean };
 
@@ -59,10 +61,13 @@ export function micError(e: unknown): Extract<DictationState, { kind: "error" }>
   return { kind: "error", privacy: true, message: "Windows no deja que las aplicaciones usen el micrófono. Actívalo en sus ajustes y vuelve a probar." };
 }
 
-/** Dictado: pulsar para hablar y otra vez para terminar; el texto se transcribe en este PC. */
-export function useDictation(onText: (text: string) => void) {
+/** Dictado: pulsar para hablar y otra vez para terminar. En este PC, o en vivo con ElevenLabs si está activo
+ * (`onLive` recibe lo que se lleva dicho; al terminar llega entero por `onText`). */
+export function useDictation(onText: (text: string) => void, onLive: (text: string) => void) {
   const [state, setState] = useState<DictationState>({ kind: "idle" });
-  const rec = useRef<{ media: MediaRecorder; stream: MediaStream; chunks: Blob[]; timer: number } | null>(null);
+  const rec = useRef<{ media: MediaRecorder; stream: MediaStream; chunks: Blob[]; timer: number; live?: Live } | null>(null);
+  const heard = useRef(onLive);
+  heard.current = onLive;
 
   useEffect(() => {
     const off = listen<{ percent: number }>("voice_install", (e) => setState({ kind: "installing", percent: e.payload.percent })).catch(() => undefined);
@@ -70,7 +75,9 @@ export function useDictation(onText: (text: string) => void) {
   }, []);
 
   const start = useCallback(async () => {
-    const ready = await invoke<boolean>("voice_status").catch(() => false);
+    stopSpeaking(); // que el micrófono no oiga a Alfred
+    const cloud = await invoke<boolean>("voice_cloud").catch(() => false);
+    const ready = cloud || (await invoke<boolean>("voice_status").catch(() => false));
     if (!ready) {
       const ok = await askYesNo("El dictado se hace en este PC, sin enviar tu voz a internet. La primera vez hay que descargarlo (unos 200 MB).\n\n¿Descargarlo ahora?");
       if (!ok) return;
@@ -88,9 +95,10 @@ export function useDictation(onText: (text: string) => void) {
       media.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       media.start(250);
       const begun = Date.now();
-      const timer = window.setInterval(() => setState({ kind: "recording", seconds: Math.floor((Date.now() - begun) / 1000) }), 500);
-      rec.current = { media, stream, chunks, timer };
-      setState({ kind: "recording", seconds: 0 });
+      const timer = window.setInterval(() => setState({ kind: "recording", seconds: Math.floor((Date.now() - begun) / 1000), live: cloud }), 500);
+      const live = cloud ? startLive(stream, invoke<string>("voice_live_token"), (said) => heard.current(said)) : undefined;
+      rec.current = { media, stream, chunks, timer, live };
+      setState({ kind: "recording", seconds: 0, live: cloud });
     } catch (e) {
       setState(micError(e));
     }
@@ -101,12 +109,18 @@ export function useDictation(onText: (text: string) => void) {
     if (!r) return;
     rec.current = null;
     window.clearInterval(r.timer);
+    setState({ kind: "transcribing" });
+    const live = await r.live?.finish();
     await new Promise<void>((done) => {
       r.media.onstop = () => done();
       r.media.stop();
     });
     r.stream.getTracks().forEach((t) => t.stop());
-    setState({ kind: "transcribing" });
+    if (live) {
+      onText(live);
+      return setState({ kind: "idle" });
+    }
+    // Sin dictado en vivo, o se cortó: la grabación entera.
     try {
       const samples = await to16k(new Blob(r.chunks, { type: r.media.mimeType }));
       if (samples.length < 16000 * 0.4) return setState({ kind: "idle" }); // menos de medio segundo: nada que dictar

@@ -624,6 +624,12 @@ impl Hub {
     }
 
     /// El catálogo de integraciones con su estado (activa, con clave, última conexión). Nunca las claves.
+    /// Si una integración está activa y tiene su clave.
+    pub fn integration_ready(&self, id: &str) -> bool {
+        let on = self.lock().integrations.contains(id);
+        on && self.secret(id).is_some_and(|k| !k.trim().is_empty())
+    }
+
     pub fn integrations(&self) -> Vec<Value> {
         let (on, status) = {
             let s = self.lock();

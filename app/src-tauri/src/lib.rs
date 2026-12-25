@@ -2,6 +2,7 @@ mod agent;
 mod notify;
 mod claude_auth;
 mod engine;
+mod elevenlabs;
 mod engines;
 mod firewall;
 mod installs;
@@ -87,6 +88,11 @@ pub fn run() {
             agent::voice_status,
             agent::voice_install,
             agent::voice_transcribe,
+            agent::voice_cloud,
+            agent::voice_live_token,
+            agent::voice_speak,
+            agent::voice_list,
+            agent::voice_choose,
             agent::attachment_import,
             agent::conversations_list,
             agent::conversation_history,
