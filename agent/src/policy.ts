@@ -214,9 +214,12 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
   return true;
 }
 
-/** Un comando con bucles, condiciones o funciones: un miniprograma, que nadie puede juzgar en una tarjeta. */
+/** Un comando con bucles, condiciones, funciones o expresiones que juntan resultados: un miniprograma, que nadie puede juzgar en una tarjeta. */
 export function isScript(command: string): boolean {
-  return /(^|[\s;&|({])(foreach|for|while|do|if|switch|function|try)\s*[({]|(^|[\s;&|])(for\s+\w+\s+in|while|until|if)\s[\s\S]*;\s*(do|then)\s/i.test(unquoted(command));
+  const code = unquoted(command);
+  // PowerShell que arma un texto con lo que devuelven otros comandos: "git: " + ((Get-Command git) | …)
+  if (/""\s*\+\s*[($]/.test(code) || /\{[^}]*&\s*[\w"]/.test(code)) return true;
+  return /(^|[\s;&|({])(foreach|for|while|do|if|switch|function|try)\s*[({]|(^|[\s;&|])(for\s+\w+\s+in|while|until|if)\s[\s\S]*;\s*(do|then)\s/i.test(code);
 }
 
 /** Consultas a GitHub con su CLI que solo leen (gh pr view, gh api sin datos ni otro método). Nunca el token. */
@@ -264,6 +267,7 @@ export function packageQuery(ws: string[]): boolean {
     args = args.slice(2);
   }
   const sub = args[0] ?? "";
+  if (args.length === 1 && sub === "--version" && ["git", "gh", "node", "deno", "python", "python3", "py", "java", "go", "rustc", "cargo", "docker", "dotnet", "ruby", "php"].includes(verb) && !/[\\/]/.test(ws[0])) return true;
   if (["npm", "pnpm", "yarn", "bun"].includes(verb)) return /^(ls|list|ll|la|view|info|show|outdated|why|-v|--version)$/.test(sub);
   if (["pip", "pip3"].includes(verb)) return /^(show|list|freeze|--version|-v)$/.test(sub);
   if (["winget", "choco", "scoop"].includes(verb)) return /^(list|search|show|info|--version)$/.test(sub);

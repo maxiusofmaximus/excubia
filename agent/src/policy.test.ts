@@ -359,8 +359,13 @@ describe("el juez y las lecturas con .NET", () => {
 describe("isScript", () => {
   it("reconoce los miniprogramas para mirar (prueba de usuario nuevo, 24-12)", () => {
     expect(isScript('cd "C:\\x" && foreach ($d in @("C:\\a","C:\\b")) { "## $d"; if (Test-Path $d) { Get-ChildItem $d } }')).toBe(true);
+    expect(isScript('"git: " + ((Get-Command git -ErrorAction SilentlyContinue) | ForEach-Object { (& git --version) }) ; "node: " + ((Get-Command node) | ForEach-Object { (& node --version) })')).toBe(true);
     expect(isScript("for f in *.txt; do cat $f; done")).toBe(true);
     expect(isScript("if (Test-Path a) { Get-Content a }")).toBe(true);
+  });
+  it("preguntar la versión de un programa conocido solo mira", () => {
+    expect(planAllows("Bash", { command: "git --version && node --version; gh --version" })).toBe(true);
+    for (const command of ["./node --version", "raro --version", "node --version x.js", "node x.js"]) expect(planAllows("Bash", { command })).toBe(false);
   });
   it("no confunde comandos normales ni texto entre comillas", () => {
     for (const command of ["npm install vite", "git commit -m 'if (x) { y }'", "Get-ChildItem | ForEach-Object { $_.Name }", "Get-ChildItem -Force C:\\a", "winget install Git.Git"]) expect(isScript(command)).toBe(false);

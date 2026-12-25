@@ -331,7 +331,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     }
     return { allow, always };
   };
-  let scriptReturned = false; // una vez por turno
+  const scriptsReturned = new Set<string>(); // en este turno: como mucho 4, y nunca dos veces el mismo
   const decideTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
     // «Siempre» no vale para lo que borra: esa tarjeta se mira cada vez.
     const erases = deletes(toolName, input).length > 0;
@@ -358,11 +358,11 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         const rule = d.kind === "ask" ? d.rule : shell ? commandRule(String(input.command ?? "")) : undefined;
         if (rule && !erases && allowedAlways(rule)) return { behavior: "allow", updatedInput: input };
         const why = d.kind === "ask" ? d.reason : "Alfred quiere ejecutar este comando en tu PC y Excubia no puede asegurar que solo mire. Si lo permites, se ejecuta tal cual.";
-        // Un miniprograma para mirar algo no se le enseña a la persona a la primera: Alfred lo repite con lecturas
+        // Un miniprograma para mirar algo no se le enseña a la persona a la primera: Alfred lo rehace con lecturas
         // sencillas, que no piden permiso. Si insiste, sale la tarjeta. Lo que decide() ya marca pregunta siempre.
-        if (shell && d.kind !== "ask" && !erases && !scriptReturned && isScript(String(input.command ?? ""))) {
-          scriptReturned = true;
-          return { behavior: "deny", message: "Excubia no ejecutó este comando: es un miniprograma y habría que pedirle permiso a la persona. Si solo quieres mirar, usa Read, Glob o Grep, o comandos sencillos de uno en uno (Get-ChildItem, git status…), que no piden permiso; y si no hace falta mirar el PC para responder, responde ya. Si de verdad lo necesitas, repítelo y se le preguntará. No lo menciones en tu respuesta." };
+        if (shell && d.kind !== "ask" && !erases && !scriptsReturned.has(String(input.command)) && scriptsReturned.size < 4 && isScript(String(input.command ?? ""))) {
+          scriptsReturned.add(String(input.command));
+          return { behavior: "deny", message: "Excubia no ejecutó este comando: es un miniprograma y habría que pedirle permiso a la persona. Si solo quieres mirar, usa Read, Glob o Grep, o comandos sencillos de uno en uno (Get-ChildItem, git --version, git status…), que no piden permiso; y si no hace falta mirar el PC para responder, responde ya. Si de verdad lo necesitas, repítelo y se le preguntará. No lo menciones en tu respuesta." };
         }
         const { allow, always } = await askTool(toolName, input, await withRecipients(why), rule !== undefined && !erases);
         if (!allow) return reject(toolName, input);
