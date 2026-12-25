@@ -22,7 +22,7 @@
       "cabeceras": { "X-MCP-Tools": "issue_write,add_issue_comment,update_issue_comment,sub_issue_write,label_write,create_pull_request,update_pull_request,update_pull_request_branch,merge_pull_request,pull_request_review_write,create_branch,create_or_update_file,push_files,delete_file,create_repository,fork_repository,actions_run_trigger,create_gist,update_gist" },
       "libres": []
     },
-    "clave": { "necesaria": true, "cabecera": "Authorization", "formato": "Bearer {}", "pista": "github_pat_…", "donde": "https://github.com/settings/personal-access-tokens/new", "para": "Un token de acceso personal (fine-grained) con permiso de lectura en los repositorios que quieras (y de escritura, si quieres que Alfred pueda cambiar algo)." },
+    "clave": { "necesaria": true, "cabecera": "Authorization", "formato": "Bearer {}", "pista": "github_pat_…", "donde": "https://github.com/settings/personal-access-tokens/new?name=Excubia&expires_in=90&contents=write&administration=write&issues=write&pull_requests=write&actions=write", "para": "El enlace abre GitHub con los permisos ya marcados. Allí elige «All repositories» (o solo los que quieras; para crear repositorios nuevos hacen falta todos), pulsa «Generate token», cópialo y pégalo aquí. Dura 90 días." },
     "lectura": true,
     "web": "https://github.com/github/github-mcp-server"
   },
