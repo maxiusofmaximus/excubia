@@ -107,6 +107,30 @@ function SignIn({ i, run }: { i: Integration; run: (cmd: string, args: Record<st
   );
 }
 
+/** Entrar con la cuenta de ElevenLabs: Excubia prepara el programa oficial y abre el navegador. */
+function VoiceSignIn({ onDone }: { onDone: (list: Integration[]) => void }) {
+  const [waiting, setWaiting] = useState(false);
+  const [error, setError] = useState("");
+  const enter = async () => {
+    setError("");
+    setWaiting(true);
+    try {
+      onDone(await invoke<Integration[]>("voice_signin"));
+    } catch (e) {
+      setError(String(e));
+    }
+    setWaiting(false);
+  };
+  return (
+    <div className="space-y-2 pb-2 text-xs text-muted-foreground">
+      <p>Pulsa el botón y autoriza en tu navegador; no hay que copiar nada. Excubia usa el programa oficial de ElevenLabs (9 MB, lo descarga la primera vez), que pide permisos amplios sobre tu cuenta; Excubia solo lo usa para oír y hablar.</p>
+      <Button onClick={() => void enter()} disabled={waiting}><KeyRound /> {waiting ? "Esperando a ElevenLabs…" : "Entrar con ElevenLabs"}</Button>
+      {waiting && <p>Se abrirá tu navegador. Tienes diez minutos.</p>}
+      {error && <p role="alert" className="text-state-blocked">{error}</p>}
+    </div>
+  );
+}
+
 /** Con qué voz lee Alfred. Al cargar comprueba también que la clave sirve. */
 function VoicePicker() {
   const [voices, setVoices] = useState<{ id: string; nombre: string }[]>();
@@ -191,8 +215,9 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
         <div className="space-y-2 border-t pt-3">
           {askKey ? (
             <>
+              {i.voz && <VoiceSignIn onDone={(list) => { onChange(list); window.dispatchEvent(new Event(VOICE_CHANGED)); setEditing(false); }} />}
               <p className="text-xs text-muted-foreground">
-                {i.clave.necesaria ? "Necesita tu clave. " : "Clave opcional. "}
+                {i.voz ? "O con una clave API, que solo tiene los permisos que tú marques. " : i.clave.necesaria ? "Necesita tu clave. " : "Clave opcional. "}
                 {i.clave.para}{" "}
                 <button className="inline-flex items-center gap-1 font-semibold text-foreground underline" onClick={() => void openUrl(i.clave!.donde)}>
                   Dónde la consigo <ExternalLink className="size-3" />
@@ -217,7 +242,7 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
             </>
           ) : (
             <div className="flex items-center gap-3 text-xs">
-              <span className="flex-1 text-muted-foreground">Clave guardada en el almacén de credenciales de Windows.</span>
+              <span className="flex-1 text-muted-foreground">{i.cuenta ? "Conectada con tu cuenta. La sesión se guarda en el almacén de credenciales de Windows." : "Clave guardada en el almacén de credenciales de Windows."}</span>
               <button className="font-semibold underline" onClick={() => setEditing(true)}>Cambiar</button>
               <button className="font-semibold underline" onClick={() => void run("integration_key", { id: i.id, key: null })}>Quitar</button>
             </div>

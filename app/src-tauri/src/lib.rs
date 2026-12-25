@@ -93,6 +93,7 @@ pub fn run() {
             agent::voice_speak,
             agent::voice_list,
             agent::voice_choose,
+            agent::voice_signin,
             agent::attachment_import,
             agent::conversations_list,
             agent::conversation_history,

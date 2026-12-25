@@ -481,7 +481,7 @@ fn dictate(dir: &std::path::Path, cloud: bool, wav: &[u8], lang: &str) -> Result
     if !cloud {
         return crate::voice::transcribe(dir, wav, lang);
     }
-    crate::elevenlabs::transcribe(wav, lang).or_else(|why| if crate::voice::ready(dir) { crate::voice::transcribe(dir, wav, lang) } else { Err(why) })
+    crate::elevenlabs::transcribe(dir, wav, lang).or_else(|why| if crate::voice::ready(dir) { crate::voice::transcribe(dir, wav, lang) } else { Err(why) })
 }
 
 /// Lo que habla con ElevenLabs: solo si la persona lo activó, y fuera del hilo de la ventana.
@@ -502,7 +502,7 @@ pub fn voice_cloud(state: State<'_, AgentState>) -> Result<bool, String> {
 /// El pase de un solo uso para dictar en vivo.
 #[tauri::command]
 pub async fn voice_live_token(app: AppHandle) -> Result<String, String> {
-    with_voice(&app, |_| crate::elevenlabs::live_token()).await
+    with_voice(&app, |dir| crate::elevenlabs::live_token(&dir)).await
 }
 
 /// Lee un trozo de texto en voz alta: MP3 en base64.
@@ -515,7 +515,18 @@ pub async fn voice_speak(app: AppHandle, text: String) -> Result<String, String>
 /// Las voces de la cuenta y la elegida.
 #[tauri::command]
 pub async fn voice_list(app: AppHandle) -> Result<serde_json::Value, String> {
-    with_voice(&app, |dir| Ok(json!({ "voces": crate::elevenlabs::voices()?, "elegida": crate::elevenlabs::voice(&dir) }))).await
+    with_voice(&app, |dir| Ok(json!({ "voces": crate::elevenlabs::voices(&dir)?, "elegida": crate::elevenlabs::voice(&dir) }))).await
+}
+
+/// Entrar con la cuenta de ElevenLabs en el navegador; al volver queda activa.
+#[tauri::command]
+pub async fn voice_signin(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
+    let dir = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || crate::elevenlabs::sign_in(&dir)).await.map_err(|e| e.to_string())??;
+    let state = app.state::<AgentState>();
+    let hub = hub(&state)?;
+    hub.set_integration(crate::elevenlabs::ID, true);
+    Ok(with_accounts(hub.integrations()))
 }
 
 #[tauri::command]
@@ -657,6 +668,9 @@ fn signin(id: &str) -> Option<&'static crate::oauth::Provider> {
 fn with_accounts(mut list: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
     for i in &mut list {
         let Some(id) = i["id"].as_str().map(str::to_owned) else { continue };
+        if id == crate::elevenlabs::ID && crate::elevenlabs::by_account() {
+            i["cuenta"] = serde_json::json!("ElevenLabs");
+        }
         if let Some(p) = signin(&id) {
             i["clienteIncluido"] = serde_json::json!(p.builtin().is_some() || p.registers());
             if let Some(c) = crate::oauth::account(&id) {
@@ -714,8 +728,12 @@ pub fn integration_set(state: State<'_, AgentState>, id: String, on: bool) -> Re
 
 /// Guardar (o borrar, sin clave) la clave de una integración. La clave no vuelve nunca a la pantalla.
 #[tauri::command]
-pub fn integration_key(state: State<'_, AgentState>, id: String, key: Option<String>) -> Result<Vec<serde_json::Value>, String> {
+pub async fn integration_key(app: AppHandle, state: State<'_, AgentState>, id: String, key: Option<String>) -> Result<Vec<serde_json::Value>, String> {
     let hub = hub(&state)?;
+    if id == crate::elevenlabs::ID {
+        let dir = data_dir(&app)?;
+        tauri::async_runtime::spawn_blocking(move || crate::elevenlabs::sign_out(&dir)).await.map_err(|e| e.to_string())?;
+    }
     if !excubia_server::integrations::exists(&id) {
         return Err("Esa integración no está en el catálogo.".into());
     }
