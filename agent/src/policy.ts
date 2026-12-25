@@ -214,6 +214,11 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
   return true;
 }
 
+/** Un comando con bucles, condiciones o funciones: un miniprograma, que nadie puede juzgar en una tarjeta. */
+export function isScript(command: string): boolean {
+  return /(^|[\s;&|({])(foreach|for|while|do|if|switch|function|try)\s*[({]|(^|[\s;&|])(for\s+\w+\s+in|while|until|if)\s[\s\S]*;\s*(do|then)\s/i.test(unquoted(command));
+}
+
 /** Consultas a GitHub con su CLI que solo leen (gh pr view, gh api sin datos ni otro método). Nunca el token. */
 export function githubRead(ws: string[]): boolean {
   if (path.basename(ws[0] ?? "").toLowerCase().replace(/\.exe$/, "") !== "gh") return false;

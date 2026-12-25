@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decide, downloadsProgram, planAllows } from "./policy.ts";
+import { decide, downloadsProgram, isScript, planAllows } from "./policy.ts";
 
 const folder = "D:\\trabajo\\proyecto";
 const tempDirs = ["C:\\Users\\yo\\AppData\\Local\\Temp"];
@@ -353,5 +353,16 @@ describe("el juez y las lecturas con .NET", () => {
     expect(planAllows("PowerShell", { command: "[System.IO.File]::ReadAllText($(Remove-Item a.txt))" })).toBe(false);
     expect(planAllows("PowerShell", { command: "$b = Remove-Item a.txt" })).toBe(false);
     expect(planAllows("PowerShell", { command: "[System.Diagnostics.Process]::Start('calc')" })).toBe(false);
+  });
+});
+
+describe("isScript", () => {
+  it("reconoce los miniprogramas para mirar (prueba de usuario nuevo, 24-12)", () => {
+    expect(isScript('cd "C:\\x" && foreach ($d in @("C:\\a","C:\\b")) { "## $d"; if (Test-Path $d) { Get-ChildItem $d } }')).toBe(true);
+    expect(isScript("for f in *.txt; do cat $f; done")).toBe(true);
+    expect(isScript("if (Test-Path a) { Get-Content a }")).toBe(true);
+  });
+  it("no confunde comandos normales ni texto entre comillas", () => {
+    for (const command of ["npm install vite", "git commit -m 'if (x) { y }'", "Get-ChildItem | ForEach-Object { $_.Name }", "Get-ChildItem -Force C:\\a", "winget install Git.Git"]) expect(isScript(command)).toBe(false);
   });
 });
