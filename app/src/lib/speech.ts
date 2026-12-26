@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-
-/** La pantalla Integraciones avisa con esto cuando la voz se activa, se quita o cambia. */
-export const VOICE_CHANGED = "excubia:voz";
+import { listen } from "@tauri-apps/api/event";
+import { askYesNo } from "@/lib/confirm";
 
 /** Lo que se lee en voz alta de una respuesta: sin marcas, sin código y sin direcciones. */
 export function speakable(md: string): string {
@@ -68,11 +67,33 @@ const play = (src: string) =>
     audio.play().catch(fail);
   });
 
+/** El audio que llega del programa: MP3 de ElevenLabs o WAV de la voz de este PC. */
+export const audioSrc = (base64: string) => `data:audio/${base64.startsWith("UklGR") ? "wav" : "mpeg"};base64,${base64}`;
+
+/** Deja lista la voz: ElevenLabs, o la de este PC (la primera vez pregunta y la descarga). «no» si no la quiso. */
+async function readyVoice(onInstall?: (percent: number | undefined) => void): Promise<"nube" | "pc" | "no"> {
+  if (await invoke<boolean>("voice_cloud").catch(() => false)) return "nube";
+  if (await invoke<boolean>("voice_speech_status")) return "pc";
+  if (!(await askYesNo("Alfred puede leerte sus respuestas con una voz de este PC, gratis y sin internet. La primera vez hay que descargarla (unos 150 MB).\n\n¿Descargarla ahora?"))) return "no";
+  onInstall?.(0);
+  const off = await listen<{ percent: number }>("voice_speech_install", (e) => onInstall?.(e.payload.percent)).catch(() => undefined);
+  try {
+    await invoke("voice_speech_install");
+  } finally {
+    off?.();
+    onInstall?.(undefined);
+  }
+  return "pc";
+}
+
 /** Lee un texto en voz alta, pidiendo cada trozo mientras suena el anterior. */
-export async function speakText(text: string): Promise<void> {
+export async function speakText(text: string, onInstall?: (percent: number | undefined) => void): Promise<void> {
   stopSpeaking();
   const mine = turn;
-  const parts = chunks(speakable(text));
+  const voice = await readyVoice(onInstall);
+  if (voice === "no" || mine !== turn) return;
+  // La voz de este PC tarda más en preparar cada trozo: más cortos, para que empiece antes.
+  const parts = voice === "pc" ? chunks(speakable(text), 80, 300) : chunks(speakable(text));
   const ask = (i: number) => {
     const p = i < parts.length ? invoke<string>("voice_speak", { text: parts[i] }) : undefined;
     p?.catch(() => undefined); // el fallo se ve al llegar a ese trozo
@@ -83,32 +104,24 @@ export async function speakText(text: string): Promise<void> {
     const audio = await next;
     if (mine !== turn) return;
     next = ask(i + 1);
-    await play(`data:audio/mpeg;base64,${audio}`);
+    await play(audioSrc(audio));
     if (mine !== turn) return;
   }
 }
 
-/** Botón «Escuchar» de las respuestas: si hay voz, qué se está leyendo y qué falló. */
+/** Botón «Escuchar» de las respuestas: qué se está leyendo y qué falló. */
 export function useSpeaker() {
-  const [available, setAvailable] = useState(false);
+  const [installing, setInstalling] = useState<number>();
   const [speaking, setSpeaking] = useState<string>();
   const [error, setError] = useState<{ text: string; why: string }>();
-  useEffect(() => {
-    const look = () => void invoke<boolean>("voice_cloud").then(setAvailable).catch(() => setAvailable(false));
-    look();
-    window.addEventListener(VOICE_CHANGED, look);
-    return () => {
-      window.removeEventListener(VOICE_CHANGED, look);
-      stopSpeaking();
-    };
-  }, []);
+  useEffect(() => stopSpeaking, []);
   const toggle = useCallback(
     async (text: string) => {
       setError(undefined);
       if (speaking === text) return stopSpeaking();
       setSpeaking(text);
       try {
-        await speakText(text);
+        await speakText(text, setInstalling);
       } catch (e) {
         setError({ text, why: String(e instanceof Error ? e.message : e) });
       } finally {
@@ -117,5 +130,5 @@ export function useSpeaker() {
     },
     [speaking],
   );
-  return { available, speaking, error, toggle };
+  return { installing, speaking, error, toggle };
 }

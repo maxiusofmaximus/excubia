@@ -3,7 +3,7 @@ fn main() {
     tauri_build::build()
 }
 
-/// El dictado (whisper.cpp) necesita el runtime de Visual C++, que un Windows recién instalado no trae. Su
+/// La voz de este PC (dictado y lectura) necesita el runtime de Visual C++, que un Windows recién instalado no trae. Su
 /// licencia permite llevarlo junto a la aplicación: se copia del Visual Studio con el que se compila a
 /// `resources/vcrt/` (no va al repositorio) y el instalador lo incluye.
 fn vc_runtime() {

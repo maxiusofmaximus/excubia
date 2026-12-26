@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyLive, liveText, liveUrl, pcmBase64, readLive } from "./live";
-import { chunks, speakable } from "./speech";
+import { audioSrc, chunks, speakable } from "./speech";
 
 describe("leer en voz alta", () => {
   it("quita las marcas, el código y las direcciones", () => {
@@ -40,4 +40,9 @@ describe("dictado en vivo", () => {
     expect([u.searchParams.get("token"), u.searchParams.get("model_id"), u.searchParams.get("audio_format")]).toEqual(["p&1", "scribe_v3_live", "pcm_16000"]);
     expect([...atob(pcmBase64(new Float32Array([0, 1, -2])))].map((c) => c.charCodeAt(0))).toEqual([0, 0, 0xff, 0x7f, 0x01, 0x80]);
   });
+});
+
+it("reconoce si el audio es de ElevenLabs (MP3) o de este PC (WAV)", () => {
+  expect(audioSrc(btoa("RIFF1234WAVE"))).toMatch(/^data:audio\/wav;/);
+  expect(audioSrc(btoa("ID3abc"))).toMatch(/^data:audio\/mpeg;/);
 });

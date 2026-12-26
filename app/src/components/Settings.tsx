@@ -3,6 +3,7 @@ import { askYesNo } from "@/lib/confirm";
 import { invoke } from "@tauri-apps/api/core";
 import { cn } from "@/lib/utils";
 import { Engines } from "@/components/Engines";
+import { VoiceSettings } from "@/components/VoicePicker";
 import { InstalledList } from "@/components/Installed";
 import { PALETTES, applyPalette, currentPalette, type PaletteId } from "@/lib/palette";
 
@@ -41,6 +42,7 @@ export function Settings() {
       </div>
       <AboutYou />
       <Judge />
+      <VoiceSettings />
       <Notices />
       <div>
         <h2 className="comic-title text-lg">Aspecto</h2>

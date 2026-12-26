@@ -72,7 +72,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (message != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// Dictado: se graba aquí y se pasa a texto en el PC (whisper.cpp local, la voz no sale de casa).
+  /// Dictado: se graba aquí y se pasa a texto en el PC (motor local; la voz no sale de casa).
   final AudioRecorder _rec = AudioRecorder();
   final List<int> _pcm = [];
   StreamSubscription<List<int>>? _recSub;

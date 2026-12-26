@@ -4,7 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ExternalLink, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { speakText, VOICE_CHANGED } from "@/lib/speech";
+import { VoicePicker } from "@/components/VoicePicker";
 
 export interface Integration {
   id: string;
@@ -131,41 +131,6 @@ function VoiceSignIn({ onDone }: { onDone: (list: Integration[]) => void }) {
   );
 }
 
-/** Con qué voz lee Alfred. Al cargar comprueba también que la clave sirve. */
-function VoicePicker() {
-  const [voices, setVoices] = useState<{ id: string; nombre: string }[]>();
-  const [chosen, setChosen] = useState("");
-  const [error, setError] = useState("");
-  useEffect(() => {
-    invoke<{ voces: { id: string; nombre: string }[]; elegida: string }>("voice_list")
-      .then((v) => {
-        setVoices(v.voces);
-        setChosen(v.elegida);
-      })
-      .catch((e) => setError(String(e)));
-  }, []);
-  const attempt = (work: Promise<unknown>) => {
-    setError("");
-    work.catch((e) => setError(String(e instanceof Error ? e.message : e)));
-  };
-  return (
-    <div className="space-y-2 border-t pt-3 text-xs">
-      {voices ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <label htmlFor="voz" className="font-semibold">Voz de Alfred</label>
-          <select id="voz" value={chosen} className="min-w-0 border-2 border-foreground bg-background px-2 py-1 text-sm"
-            onChange={(e) => { setChosen(e.target.value); attempt(invoke("voice_choose", { id: e.target.value })); }}>
-            {!voices.some((v) => v.id === chosen) && <option value={chosen}>La de siempre</option>}
-            {voices.map((v) => <option key={v.id} value={v.id}>{v.nombre}</option>)}
-          </select>
-          <button className="font-semibold underline" onClick={() => attempt(speakText("Hola, soy Alfred. Así sonarán mis respuestas."))}>Probar</button>
-        </div>
-      ) : !error && <p className="text-muted-foreground">Comprobando la clave…</p>}
-      {error && <p role="alert" className="text-state-blocked">{error}</p>}
-    </div>
-  );
-}
-
 function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[]) => void }) {
   const [key, setKey] = useState("");
   const [editing, setEditing] = useState(false);
@@ -174,7 +139,6 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
     setError("");
     try {
       onChange(await invoke<Integration[]>(cmd, args));
-      window.dispatchEvent(new Event(VOICE_CHANGED));
       return true;
     } catch (e) {
       setError(String(e));
@@ -215,7 +179,7 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
         <div className="space-y-2 border-t pt-3">
           {askKey ? (
             <>
-              {i.voz && <VoiceSignIn onDone={(list) => { onChange(list); window.dispatchEvent(new Event(VOICE_CHANGED)); setEditing(false); }} />}
+              {i.voz && <VoiceSignIn onDone={(list) => { onChange(list); setEditing(false); }} />}
               <p className="text-xs text-muted-foreground">
                 {i.voz ? "O con una clave API, que solo tiene los permisos que tú marques. " : i.clave.necesaria ? "Necesita tu clave. " : "Clave opcional. "}
                 {i.clave.para}{" "}
@@ -249,7 +213,7 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
           )}
         </div>
       )}
-      {i.voz && i.activa && i.conClave && !editing && <VoicePicker />}
+      {i.voz && i.activa && i.conClave && !editing && <div className="border-t pt-3"><VoicePicker /></div>}
       {status && <p className={cn("text-xs", status.bad ? "text-state-blocked" : "text-muted-foreground")}>{status.text}</p>}
       {error && <p className="border-l-4 border-destructive px-3 text-xs">{error}</p>}
     </div>

@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-/// Frecuencia del dictado: la que espera whisper.cpp en el PC.
+/// Frecuencia del dictado: la que espera el motor de dictado del PC.
 const dictationRate = 16000;
 
 /// WAV PCM 16 bits mono a partir de las muestras PCM16 (little-endian) que da la grabadora.

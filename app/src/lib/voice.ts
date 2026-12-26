@@ -5,7 +5,7 @@ import { askYesNo } from "@/lib/confirm";
 import { startLive, type Live } from "@/lib/live";
 import { stopSpeaking } from "@/lib/speech";
 
-/** WAV PCM 16 bits mono con las muestras dadas (lo que espera whisper.cpp). */
+/** WAV PCM 16 bits mono con las muestras dadas (lo que espera el motor de dictado). */
 export function encodeWav(samples: Float32Array, rate: number): Uint8Array {
   const out = new DataView(new ArrayBuffer(44 + samples.length * 2));
   const text = (at: number, s: string) => [...s].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
@@ -63,6 +63,9 @@ export function micError(e: unknown): Extract<DictationState, { kind: "error" }>
 
 /** Dictado: pulsar para hablar y otra vez para terminar. En este PC, o en vivo con ElevenLabs si está activo
  * (`onLive` recibe lo que se lleva dicho; al terminar llega entero por `onText`). */
+/** Si ya se ofreció cambiar al dictado nuevo. */
+const OFFERED = "excubia:dictado-nuevo-ofrecido";
+
 export function useDictation(onText: (text: string) => void, onLive: (text: string) => void) {
   const [state, setState] = useState<DictationState>({ kind: "idle" });
   const rec = useRef<{ media: MediaRecorder; stream: MediaStream; chunks: Blob[]; timer: number; live?: Live } | null>(null);
@@ -77,19 +80,29 @@ export function useDictation(onText: (text: string) => void, onLive: (text: stri
   const start = useCallback(async () => {
     stopSpeaking(); // que el micrófono no oiga a Alfred
     const cloud = await invoke<boolean>("voice_cloud").catch(() => false);
-    const ready = cloud || (await invoke<boolean>("voice_status").catch(() => false));
-    if (!ready) {
-      const ok = await askYesNo("El dictado se hace en este PC, sin enviar tu voz a internet. La primera vez hay que descargarlo (unos 200 MB).\n\n¿Descargarlo ahora?");
-      if (!ok) return;
-      setState({ kind: "installing", percent: 0 });
-      try {
-        await invoke("voice_install");
-      } catch (e) {
-        return setState({ kind: "error", message: `No se pudo instalar el dictado: ${String(e)}` });
+    const local = cloud ? "listo" : await invoke<string>("voice_status").catch(() => "falta");
+    // Con el dictado anterior se ofrece el nuevo una sola vez; si no lo quiere, sigue con el que tiene.
+    const offered = localStorage.getItem(OFFERED) === "si";
+    if (local === "falta" || (local === "anterior" && !offered)) {
+      const ok = await askYesNo(
+        local === "anterior"
+          ? "Hay un dictado nuevo que entiende mejor el español, también sin enviar tu voz a internet. Hay que descargarlo una vez (unos 700 MB) y sustituye al actual.\n\n¿Descargarlo ahora?"
+          : "El dictado se hace en este PC, sin enviar tu voz a internet. La primera vez hay que descargarlo (unos 700 MB).\n\n¿Descargarlo ahora?",
+      );
+      if (!ok && local === "falta") return;
+      if (!ok) localStorage.setItem(OFFERED, "si");
+      if (ok) {
+        setState({ kind: "installing", percent: 0 });
+        try {
+          await invoke("voice_install");
+        } catch (e) {
+          return setState({ kind: "error", message: `No se pudo instalar el dictado: ${String(e)}` });
+        }
       }
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+      if (!cloud) void invoke("voice_prepare").catch(() => undefined);
       const media = new MediaRecorder(stream);
       const chunks: Blob[] = [];
       media.ondataavailable = (e) => e.data.size && chunks.push(e.data);

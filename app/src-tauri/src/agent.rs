@@ -123,7 +123,7 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let (hub, mut to_agent) = Hub::with_store(data_dir.join("conversacion.jsonl"));
     let hub = Arc::new(hub);
-    // Dictado del celular: con ElevenLabs si la persona lo activó; si no, con el de este PC (whisper.cpp local).
+    // Dictado del celular: con ElevenLabs si la persona lo activó; si no, con el de este PC (local).
     let voice_dir = data_dir.clone();
     let voice_hub = Arc::downgrade(&hub);
     hub.set_transcriber(Arc::new(move |wav: &[u8]| {
@@ -481,7 +481,7 @@ fn dictate(dir: &std::path::Path, cloud: bool, wav: &[u8], lang: &str) -> Result
     if !cloud {
         return crate::voice::transcribe(dir, wav, lang);
     }
-    crate::elevenlabs::transcribe(dir, wav, lang).or_else(|why| if crate::voice::ready(dir) { crate::voice::transcribe(dir, wav, lang) } else { Err(why) })
+    crate::elevenlabs::transcribe(dir, wav, lang).or_else(|why| if crate::voice::usable(dir) { crate::voice::transcribe(dir, wav, lang) } else { Err(why) })
 }
 
 /// Lo que habla con ElevenLabs: solo si la persona lo activó, y fuera del hilo de la ventana.
@@ -509,13 +509,28 @@ pub async fn voice_live_token(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 pub async fn voice_speak(app: AppHandle, text: String) -> Result<String, String> {
     use base64::Engine;
-    with_voice(&app, move |dir| crate::elevenlabs::speak(&dir, &text)).await.map(|a| base64::engine::general_purpose::STANDARD.encode(a))
+    let dir = data_dir(&app)?;
+    let cloud = hub(&app.state::<AgentState>())?.integration_ready(crate::elevenlabs::ID);
+    let audio = tauri::async_runtime::spawn_blocking(move || {
+        let local = || crate::voice::speak(&dir, &text, crate::voice::voice(&dir));
+        if !cloud {
+            return local();
+        }
+        crate::elevenlabs::speak(&dir, &text).or_else(|why| if crate::voice::speech_ready(&dir) { local() } else { Err(why) })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(base64::engine::general_purpose::STANDARD.encode(audio))
 }
 
 /// Las voces de la cuenta y la elegida.
 #[tauri::command]
 pub async fn voice_list(app: AppHandle) -> Result<serde_json::Value, String> {
-    with_voice(&app, |dir| Ok(json!({ "voces": crate::elevenlabs::voices(&dir)?, "elegida": crate::elevenlabs::voice(&dir) }))).await
+    if hub(&app.state::<AgentState>())?.integration_ready(crate::elevenlabs::ID) {
+        return with_voice(&app, |dir| Ok(json!({ "nube": true, "voces": crate::elevenlabs::voices(&dir)?, "elegida": crate::elevenlabs::voice(&dir) }))).await;
+    }
+    let voices: Vec<_> = (0..crate::voice::VOICES).map(|v| json!({ "id": v.to_string(), "nombre": format!("Voz {}", v + 1) })).collect();
+    Ok(json!({ "nube": false, "voces": voices, "elegida": crate::voice::voice(&data_dir(&app)?).to_string() }))
 }
 
 /// Entrar con la cuenta de ElevenLabs en el navegador; al volver queda activa.
@@ -530,17 +545,45 @@ pub async fn voice_signin(app: AppHandle) -> Result<Vec<serde_json::Value>, Stri
 }
 
 #[tauri::command]
-pub fn voice_choose(app: AppHandle, id: String) -> Result<(), String> {
-    crate::elevenlabs::choose_voice(&data_dir(&app)?, &id)
+pub fn voice_choose(app: AppHandle, state: State<'_, AgentState>, id: String) -> Result<(), String> {
+    let dir = data_dir(&app)?;
+    if hub(&state)?.integration_ready(crate::elevenlabs::ID) { crate::elevenlabs::choose_voice(&dir, &id) } else { crate::voice::choose_voice(&dir, &id) }
 }
 
 /// Si el dictado está instalado en este PC.
 #[tauri::command]
-pub fn voice_status(app: AppHandle) -> Result<bool, String> {
-    Ok(crate::voice::ready(&data_dir(&app)?))
+pub fn voice_status(app: AppHandle) -> Result<&'static str, String> {
+    let dir = data_dir(&app)?;
+    Ok(if crate::voice::ready(&dir) { "listo" } else if crate::voice::usable(&dir) { "anterior" } else { "falta" })
 }
 
-/// Descarga el dictado (programa y modelo, ~200 MB, con hash comprobado). Avisa del progreso con «voice_install».
+/// Al empezar a grabar: carga ya el dictado de este PC, para que el texto salga al terminar de hablar.
+#[tauri::command]
+pub async fn voice_prepare(app: AppHandle) -> Result<(), String> {
+    let dir = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || crate::voice::prepare(&dir)).await.map_err(|e| e.to_string())
+}
+
+/// Si la voz de este PC está descargada.
+#[tauri::command]
+pub fn voice_speech_status(app: AppHandle) -> Result<bool, String> {
+    Ok(crate::voice::speech_ready(&data_dir(&app)?))
+}
+
+/// Descarga la voz de este PC (~130 MB, con hash comprobado). Avisa del progreso con «voice_speech_install».
+#[tauri::command]
+pub async fn voice_speech_install(app: AppHandle) -> Result<(), String> {
+    let dir = data_dir(&app)?;
+    let runtime = app.path().resource_dir().map_err(|e| e.to_string())?.join("vcrt");
+    let window = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::voice::install_speech(&dir, &runtime, |pct| {
+        let _ = window.emit("voice_speech_install", json!({ "percent": pct }));
+    }))
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Descarga el dictado (programa y modelo, ~700 MB, con hash comprobado). Avisa del progreso con «voice_install».
 #[tauri::command]
 pub async fn voice_install(app: AppHandle) -> Result<(), String> {
     let dir = data_dir(&app)?;

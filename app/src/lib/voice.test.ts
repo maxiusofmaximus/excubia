@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { encodeWav, micError } from "./voice";
 
-describe("dictado: WAV para whisper.cpp", () => {
+describe("dictado: WAV para el motor local", () => {
   it("cabecera RIFF/WAVE PCM 16 bits mono a 16 kHz y muestras recortadas", () => {
     const wav = encodeWav(new Float32Array([0, 1, -1, 2]), 16000);
     const v = new DataView(wav.buffer);
