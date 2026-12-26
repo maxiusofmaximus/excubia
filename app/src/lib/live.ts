@@ -48,6 +48,22 @@ const WORKLET = `registerProcessor("excubia-mic", class extends AudioWorkletProc
   }
 });`;
 
+/** El micrófono en décimas de segundo a 16 kHz. Devuelve cómo cerrarlo. */
+export function micSamples(stream: MediaStream, onFrame: (samples: Float32Array) => void, onFail: () => void): () => void {
+  const ctx = new AudioContext({ sampleRate: RATE });
+  const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
+  void ctx.audioWorklet
+    .addModule(url)
+    .then(() => {
+      const node = new AudioWorkletNode(ctx, "excubia-mic", { numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
+      node.port.onmessage = (e: MessageEvent<Float32Array>) => onFrame(e.data);
+      ctx.createMediaStreamSource(stream).connect(node);
+    })
+    .catch(onFail)
+    .finally(() => URL.revokeObjectURL(url));
+  return () => void ctx.close().catch(() => undefined);
+}
+
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export interface Live {

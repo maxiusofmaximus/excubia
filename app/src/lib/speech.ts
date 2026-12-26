@@ -71,7 +71,7 @@ const play = (src: string) =>
 export const audioSrc = (base64: string) => `data:audio/${base64.startsWith("UklGR") ? "wav" : "mpeg"};base64,${base64}`;
 
 /** Deja lista la voz: ElevenLabs, o la de este PC (la primera vez pregunta y la descarga). «no» si no la quiso. */
-async function readyVoice(onInstall?: (percent: number | undefined) => void): Promise<"nube" | "pc" | "no"> {
+export async function readyVoice(onInstall?: (percent: number | undefined) => void): Promise<"nube" | "pc" | "no"> {
   if (await invoke<boolean>("voice_cloud").catch(() => false)) return "nube";
   if (await invoke<boolean>("voice_speech_status")) return "pc";
   if (!(await askYesNo("Alfred puede leerte sus respuestas con una voz de este PC, gratis y sin internet. La primera vez hay que descargarla (unos 150 MB).\n\n¿Descargarla ahora?"))) return "no";

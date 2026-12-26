@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { askYesNo } from "@/lib/confirm";
@@ -61,44 +61,58 @@ export function micError(e: unknown): Extract<DictationState, { kind: "error" }>
   return { kind: "error", privacy: true, message: "Windows no deja que las aplicaciones usen el micrófono. Actívalo en sus ajustes y vuelve a probar." };
 }
 
-/** Dictado: pulsar para hablar y otra vez para terminar. En este PC, o en vivo con ElevenLabs si está activo
- * (`onLive` recibe lo que se lleva dicho; al terminar llega entero por `onText`). */
 /** Si ya se ofreció cambiar al dictado nuevo. */
 const OFFERED = "excubia:dictado-nuevo-ofrecido";
 
+/** Deja listo el dictado: ElevenLabs, o el de este PC (la primera vez pregunta y lo descarga). undefined si no lo quiso. */
+export async function readyDictation(onInstall: (percent: number) => void): Promise<"nube" | "pc" | undefined> {
+  if (await invoke<boolean>("voice_cloud").catch(() => false)) return "nube";
+  const local = await invoke<string>("voice_status").catch(() => "falta");
+  // Con el dictado anterior se ofrece el nuevo una sola vez; si no lo quiere, sigue con el que tiene.
+  if (local === "listo" || (local === "anterior" && localStorage.getItem(OFFERED) === "si")) return "pc";
+  const ok = await askYesNo(
+    local === "anterior"
+      ? "Hay un dictado nuevo que entiende mejor el español, también sin enviar tu voz a internet. Hay que descargarlo una vez (unos 700 MB) y sustituye al actual.\n\n¿Descargarlo ahora?"
+      : "El dictado se hace en este PC, sin enviar tu voz a internet. La primera vez hay que descargarlo (unos 700 MB).\n\n¿Descargarlo ahora?",
+  );
+  if (!ok) {
+    if (local === "falta") return undefined;
+    localStorage.setItem(OFFERED, "si");
+    return "pc";
+  }
+  onInstall(0);
+  const off = await listen<{ percent: number }>("voice_install", (e) => onInstall(e.payload.percent)).catch(() => undefined);
+  try {
+    await invoke("voice_install");
+  } catch (e) {
+    throw new Error(`No se pudo instalar el dictado: ${String(e)}`);
+  } finally {
+    off?.();
+  }
+  return "pc";
+}
+
+/** Pasa a texto lo grabado (16 kHz mono). */
+export const transcribe = async (samples: Float32Array) =>
+  (await invoke<string>("voice_transcribe", { data: toBase64(encodeWav(samples, 16000)), lang: "es" })).trim();
+
+/** Dictado: pulsar para hablar y otra vez para terminar. En este PC, o en vivo con ElevenLabs si está activo
+ * (`onLive` recibe lo que se lleva dicho; al terminar llega entero por `onText`). */
 export function useDictation(onText: (text: string) => void, onLive: (text: string) => void) {
   const [state, setState] = useState<DictationState>({ kind: "idle" });
   const rec = useRef<{ media: MediaRecorder; stream: MediaStream; chunks: Blob[]; timer: number; live?: Live } | null>(null);
   const heard = useRef(onLive);
   heard.current = onLive;
 
-  useEffect(() => {
-    const off = listen<{ percent: number }>("voice_install", (e) => setState({ kind: "installing", percent: e.payload.percent })).catch(() => undefined);
-    return () => void off.then((f) => f?.());
-  }, []);
-
   const start = useCallback(async () => {
     stopSpeaking(); // que el micrófono no oiga a Alfred
-    const cloud = await invoke<boolean>("voice_cloud").catch(() => false);
-    const local = cloud ? "listo" : await invoke<string>("voice_status").catch(() => "falta");
-    // Con el dictado anterior se ofrece el nuevo una sola vez; si no lo quiere, sigue con el que tiene.
-    const offered = localStorage.getItem(OFFERED) === "si";
-    if (local === "falta" || (local === "anterior" && !offered)) {
-      const ok = await askYesNo(
-        local === "anterior"
-          ? "Hay un dictado nuevo que entiende mejor el español, también sin enviar tu voz a internet. Hay que descargarlo una vez (unos 700 MB) y sustituye al actual.\n\n¿Descargarlo ahora?"
-          : "El dictado se hace en este PC, sin enviar tu voz a internet. La primera vez hay que descargarlo (unos 700 MB).\n\n¿Descargarlo ahora?",
-      );
-      if (!ok && local === "falta") return;
-      if (!ok) localStorage.setItem(OFFERED, "si");
-      if (ok) {
-        setState({ kind: "installing", percent: 0 });
-        try {
-          await invoke("voice_install");
-        } catch (e) {
-          return setState({ kind: "error", message: `No se pudo instalar el dictado: ${String(e)}` });
-        }
-      }
+    let cloud: boolean;
+    try {
+      const where = await readyDictation((percent) => setState({ kind: "installing", percent }));
+      if (!where) return setState({ kind: "idle" });
+      cloud = where === "nube";
+    } catch (e) {
+      return setState({ kind: "error", message: String(e instanceof Error ? e.message : e) });
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
@@ -137,9 +151,9 @@ export function useDictation(onText: (text: string) => void, onLive: (text: stri
     try {
       const samples = await to16k(new Blob(r.chunks, { type: r.media.mimeType }));
       if (samples.length < 16000 * 0.4) return setState({ kind: "idle" }); // menos de medio segundo: nada que dictar
-      const text = await invoke<string>("voice_transcribe", { data: toBase64(encodeWav(samples, 16000)), lang: "es" });
-      if (text.trim()) onText(text.trim());
-      setState(text.trim() ? { kind: "idle" } : { kind: "error", message: "No entendí nada. Prueba a hablar más cerca del micrófono." });
+      const text = await transcribe(samples);
+      if (text) onText(text);
+      setState(text ? { kind: "idle" } : { kind: "error", message: "No entendí nada. Prueba a hablar más cerca del micrófono." });
     } catch (e) {
       setState({ kind: "error", message: String(e) });
     }

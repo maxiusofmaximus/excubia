@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Archive, ArrowDown, ArrowUp, FolderOpen, Loader2, MessageCircle, Mic, Paperclip, Square } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, FolderOpen, Loader2, MessageCircle, AudioLines, Mic, Paperclip, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Nav, type Screen } from "@/components/Nav";
 import { Thread } from "@/components/Thread";
@@ -30,6 +30,8 @@ import { MakeProject, ProjectBoard } from "@/components/ProjectBoard";
 import { DEMO_FOLDER } from "@/lib/demo";
 import { checkMissingText, retryText, needsReview, reviewWarning } from "@/lib/session";
 import { useAttachments, withAttachments } from "@/lib/attachments";
+import { TalkBar } from "@/components/TalkBar";
+import { useTalk } from "@/lib/talk";
 import { useDictation } from "@/lib/voice";
 import { AttachmentChips } from "@/components/Attachments";
 
@@ -102,21 +104,33 @@ export default function App() {
     }
   };
 
-  const submit = async () => {
-    if ((!text.trim() && att.items.length === 0) || (!folder && !(general && !conversationId))) return;
-    if (needsEngine) return;
+  /** Manda un mensaje. false si no se pudo: falta carpeta o motor, o la persona prefirió no hacerlo. */
+  const sendText = async (message: string): Promise<boolean> => {
+    if (needsEngine || (!folder && !(general && !conversationId))) return false;
     // Dos conversaciones cambiando la misma carpeta a la vez pueden pisarse los archivos. Sin carpeta no hay qué pisar.
     const same = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
     const other = isGeneral ? undefined : conversations.find((c) => c.running && c.id !== conversationId && same(c.folder, folder));
     // En un repositorio git no hace falta avisar: la segunda conversación trabaja en su propia copia.
     const git = other ? await invoke<boolean>("folder_is_git", { folder }).catch(() => false) : false;
-    if (other && !git && !(await askYesNo(`Alfred ya está trabajando en esta carpeta en «${other.title}». Si las dos conversaciones cambian los mismos archivos, una puede pisar el trabajo de la otra.\n\n¿Enviar igualmente?`))) return;
-    void prompt(withAttachments(text.trim() || "Te adjunto esto.", att.items.map((a) => a.path)), general && !conversationId ? "" : folder);
+    if (other && !git && !(await askYesNo(`Alfred ya está trabajando en esta carpeta en «${other.title}». Si las dos conversaciones cambian los mismos archivos, una puede pisar el trabajo de la otra.\n\n¿Enviar igualmente?`))) return false;
+    void prompt(message, general && !conversationId ? "" : folder);
+    return true;
+  };
+  const submit = async () => {
+    if (!text.trim() && att.items.length === 0) return;
+    if (!(await sendText(withAttachments(text.trim() || "Te adjunto esto.", att.items.map((a) => a.path))))) return;
     setText("");
     att.clear();
   };
 
   const busy = session.status === "working" || session.status === "blocked";
+  const talk = useTalk({ thread: session.thread, approvals: session.approvals.length, busy, failed: session.status === "failed", send: sendText });
+  // Al salir de la conversación se cuelga: el micrófono no se queda abierto donde no lo ves.
+  const talkingIn = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (talk.on && (screen !== "chat" || (talkingIn.current && talkingIn.current !== conversationId))) talk.end();
+    talkingIn.current = conversationId;
+  }, [screen, conversationId, talk.on, talk.end]);
   const lastText = retryText(session.thread);
   // Reintentar = volver a pedir lo que quedó sin respuesta, en la misma carpeta.
   const retry = () => {
@@ -348,6 +362,7 @@ export default function App() {
                     <ArrowDown className="size-3.5" /> Ir al final
                   </button>
                 )}
+              <TalkBar talk={talk} onMicSettings={dictation.openSettings} />
               {dict.kind !== "idle" && (
                 <p role="status" className={`mb-2 flex items-center gap-2 text-sm ${dict.kind === "error" ? "text-destructive" : "text-muted-foreground"}`}>
                   {dict.kind === "installing" && <>Descargando el dictado (solo la primera vez)… {dict.percent}%</>}
@@ -365,14 +380,20 @@ export default function App() {
               )}
               <div className="composer flex items-end gap-3 py-2.5 pr-4 pl-7">
                 <button onClick={() => void att.pick()} aria-label="Adjuntar archivos" title="Adjuntar archivos (también puedes pegarlos o arrastrarlos)"
-                  className="mb-1 shrink-0 text-muted-foreground hover:text-foreground">
+                  className="mb-1 shrink-0 text-muted-foreground hover:text-[var(--on-pale)]">
                   <Paperclip className="size-5" />
                 </button>
-                <button onClick={() => void dictation.toggle()} disabled={dict.kind === "installing" || dict.kind === "transcribing"}
+                <button onClick={() => void dictation.toggle()} disabled={talk.on || dict.kind === "installing" || dict.kind === "transcribing"}
                   aria-label={dict.kind === "recording" ? "Terminar de dictar" : "Dictar"} aria-pressed={dict.kind === "recording"}
                   title={dict.kind === "recording" ? "Terminar de dictar" : "Dictar"}
-                  className={`mb-1 shrink-0 disabled:opacity-50 ${dict.kind === "recording" ? "text-destructive" : "text-muted-foreground hover:text-foreground"}`}>
+                  className={`mb-1 shrink-0 disabled:opacity-50 ${dict.kind === "recording" ? "text-destructive" : "text-muted-foreground hover:text-[var(--on-pale)]"}`}>
                   <Mic className="size-5" />
+                </button>
+                <button onClick={() => (talk.on ? talk.end() : void talk.start())} disabled={dict.kind !== "idle" && dict.kind !== "error"}
+                  aria-label={talk.on ? "Terminar la conversación hablada" : "Hablar con Alfred"} aria-pressed={talk.on}
+                  title={talk.on ? "Terminar la conversación hablada" : "Hablar con Alfred: te escucha y te contesta en voz alta"}
+                  className={`mb-1 shrink-0 disabled:opacity-50 ${talk.on ? "text-destructive" : "text-muted-foreground hover:text-[var(--on-pale)]"}`}>
+                  <AudioLines className="size-5" />
                 </button>
                 <textarea
                   onPaste={att.onPaste}

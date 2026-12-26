@@ -192,10 +192,15 @@ fn json_of(r: reqwest::blocking::Response) -> Result<Value, String> {
     serde_json::from_str(&text).map_err(|_| "No entendí la respuesta de ElevenLabs.".to_owned())
 }
 
+/// Una petición sin cuerpo tiene que decir que mide cero: si no, ElevenLabs la rechaza (411).
+fn empty_post(r: reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder {
+    r.header("content-length", "0").body("")
+}
+
 /// Un pase de un solo uso para que la ventana transcriba en vivo sin ver la clave.
 pub fn live_token(data_dir: &Path) -> Result<String, String> {
     let v = match way()? {
-        Way::Key(k) => json_of(send(&k, client(15)?.post(format!("{API}/v1/single-use-token/realtime_scribe"))).map_err(|e| e.1)?)?,
+        Way::Key(k) => json_of(send(&k, empty_post(client(15)?.post(format!("{API}/v1/single-use-token/realtime_scribe")))).map_err(|e| e.1)?)?,
         Way::Account => run_cli(data_dir, &["tokens", "single-use", "create", "--token-type", "realtime_scribe"]).map_err(|e| e.1)?,
     };
     v["token"].as_str().map(str::to_owned).ok_or_else(|| "ElevenLabs no dio el pase para dictar.".into())
