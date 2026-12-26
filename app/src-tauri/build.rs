@@ -11,7 +11,7 @@ fn vc_runtime() {
         ("Microsoft.VC143.CRT", "msvcp140.dll"),
         ("Microsoft.VC143.CRT", "vcruntime140.dll"),
         ("Microsoft.VC143.CRT", "vcruntime140_1.dll"),
-        ("Microsoft.VC143.OpenMP", "vcomp140.dll"),
+        ("Microsoft.VC143.CRT", "msvcp140_1.dll"),
     ];
     let out = std::path::Path::new("resources").join("vcrt");
     if DLLS.iter().all(|(_, f)| out.join(f).is_file()) {

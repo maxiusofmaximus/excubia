@@ -39,7 +39,7 @@ pub fn dir(data_dir: &Path) -> PathBuf {
 }
 
 /// El runtime de Visual C++ que necesita el motor (un Windows limpio no lo trae; va en el instalador).
-pub const VC_RUNTIME: [&str; 4] = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll"];
+pub const VC_RUNTIME: [&str; 4] = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140_1.dll"];
 
 fn engine_ready(base: &Path) -> bool {
     let e = base.join("motor");
@@ -77,6 +77,12 @@ fn command(base: &Path, exe: &Path) -> Command {
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // sin abrir una consola
+        // Si al motor le falta una pieza, que falle: sin esto, Windows lo deja parado hasta que alguien cierre un aviso.
+        // SAFETY: solo cambia una opción del proceso, que heredan los programas que abre.
+        unsafe {
+            use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetErrorMode};
+            SetErrorMode(SEM_FAILCRITICALERRORS);
+        }
     }
     cmd
 }
@@ -184,10 +190,15 @@ pub fn heard(output: &str) -> String {
         .join(" ")
 }
 
+/// Por qué falló un programa: su última línea o, si no llegó a decir nada, cómo terminó.
+fn why(output: &str, status: std::process::ExitStatus) -> String {
+    output.lines().rfind(|l| !l.trim().is_empty()).map_or_else(|| format!("el motor de voz no arrancó ({status})"), |l| l.trim().to_owned())
+}
+
 fn result(out: std::process::Output) -> Result<String, String> {
     let all = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     if !out.status.success() {
-        return Err(format!("El dictado falló: {}", all.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("").trim()));
+        return Err(format!("El dictado falló: {}", why(&all, out.status)));
     }
     Ok(heard(&all))
 }
@@ -334,7 +345,7 @@ pub fn speak(data_dir: &Path, text: &str, voice: u8) -> Result<Vec<u8>, String> 
     match (out, audio) {
         (Ok(o), Ok(a)) if o.status.success() && a.len() > 44 => Ok(a),
         (Err(e), _) => Err(format!("No se pudo leer en voz alta: {e}")),
-        (Ok(o), _) => Err(format!("No se pudo leer en voz alta: {}", String::from_utf8_lossy(&o.stderr).lines().rfind(|l| !l.trim().is_empty()).unwrap_or("").trim())),
+        (Ok(o), _) => Err(format!("No se pudo leer en voz alta: {}", why(&String::from_utf8_lossy(&o.stderr), o.status))),
     }
 }
 
@@ -523,6 +534,14 @@ mod tests {
         assert!((55 * 32_000..56 * 32_000).contains(&p[0].len()));
         assert_eq!(p.concat(), pcm);
         assert_eq!(parts(&pcm[..32_000]).len(), 1);
+    }
+
+    #[test]
+    fn el_instalador_lleva_todo_el_runtime() {
+        let bundled = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/vcrt");
+        for f in VC_RUNTIME {
+            assert!(bundled.join(f).is_file(), "falta {f}");
+        }
     }
 
     #[test]
