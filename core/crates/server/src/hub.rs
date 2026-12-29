@@ -8,7 +8,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
 
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc};
@@ -100,6 +101,9 @@ pub struct Hub {
     transcriber: Mutex<Option<Transcriber>>,
     /// Claves de las integraciones (las guarda la app de escritorio en el almacén de Windows).
     secrets: Mutex<Option<Secrets>>,
+    /// Los historiales ya leídos, con el tamaño y la fecha que tenía su archivo: la lista de conversaciones, los
+    /// proyectos y los gastos los piden todos a cada cambio. Si el archivo cambió, se vuelve a leer.
+    read: Mutex<HashMap<String, (u64, SystemTime, Arc<Vec<Value>>)>>,
 }
 
 /// Da la clave guardada de una integración, si hay.
@@ -422,7 +426,7 @@ impl Hub {
     pub fn new() -> (Self, mpsc::UnboundedReceiver<Value>) {
         let (events, _) = broadcast::channel(1024);
         let (inbound, rx) = mpsc::unbounded_channel();
-        (Self { events, inbound, state: Mutex::default(), dir: None, seq: AtomicU64::new(0), transcriber: Mutex::default(), secrets: Mutex::default() }, rx)
+        (Self { events, inbound, state: Mutex::default(), dir: None, seq: AtomicU64::new(0), transcriber: Mutex::default(), secrets: Mutex::default(), read: Mutex::default() }, rx)
     }
 
     /// Como `new`, pero guarda las conversaciones en `conversaciones/` junto a `legacy` y las recupera al
@@ -773,21 +777,34 @@ impl Hub {
     }
 
     /// La conversación guardada (sin su ficha), para quien la abre.
-    pub fn history(&self, id: &str) -> Result<Vec<Value>, HubError> {
+    pub fn history(&self, id: &str) -> Result<Arc<Vec<Value>>, HubError> {
         if !self.lock().conversations.contains_key(id) {
             return Err(HubError::NoConversation);
         }
-        let Some(path) = self.file(id) else { return Ok(Vec::new()) };
+        let Some(path) = self.file(id) else { return Ok(Arc::default()) };
+        // La marca se toma antes de leer: si alguien escribe entre medias, la próxima vez no coincide y se relee.
+        let mark = std::fs::metadata(&path).ok().and_then(|m| Some((m.len(), m.modified().ok()?)));
+        if let Some((len, at)) = mark {
+            if let Some((l, a, events)) = self.read.lock().unwrap_or_else(PoisonError::into_inner).get(id) {
+                if (*l, *a) == (len, at) {
+                    return Ok(events.clone());
+                }
+            }
+        }
         let text = std::fs::read_to_string(path).unwrap_or_default();
         let mut events: Vec<Value> = text.lines().skip(1).filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|e| !is_noise(kind(e))).collect();
         let over = events.len().saturating_sub(HISTORY_LIMIT);
         events.drain(..over);
+        let events = Arc::new(events);
+        if let Some((len, at)) = mark {
+            self.read.lock().unwrap_or_else(PoisonError::into_inner).insert(id.to_owned(), (len, at, events.clone()));
+        }
         Ok(events)
     }
 
     /// La conversación para quien la abre en pantalla: la guardada y, si el juez la está revisando ahora, ese aviso al final.
     pub fn history_view(&self, id: &str) -> Result<Vec<Value>, HubError> {
-        let mut events = self.history(id)?;
+        let mut events = self.history(id)?.to_vec();
         events.extend(self.lock().judging.get(id).cloned());
         Ok(events)
     }
@@ -813,7 +830,7 @@ impl Hub {
             // Cuándo acabó y lo que costó este turno (el motor solo da el acumulado de la sesión).
             event["at"] = json!(now());
             if event.get("costUsd").and_then(Value::as_f64).is_some() {
-                let mut history = self.history(c).unwrap_or_default();
+                let mut history = self.history(c).unwrap_or_default().to_vec();
                 history.push(event.clone());
                 if let Some((_, turn)) = turn_costs(&history).last() {
                     event["turnUsd"] = json!((turn * 1e6).round() / 1e6);
@@ -1552,7 +1569,7 @@ impl Hub {
     pub fn archive(&self, conversation: &str) -> Result<(), HubError> {
         // Su copia separada se quita; lo hecho allí queda guardado en su rama (no se pierde).
         if !self.lock().running.contains(conversation) {
-            if let Some(c) = self.history(conversation).ok().as_deref().and_then(active_copy) {
+            if let Some(c) = self.history(conversation).ok().and_then(|h| active_copy(&h)) {
                 let (path, root, branch) = (str_of(&c, "path"), str_of(&c, "root"), str_of(&c, "branch"));
                 let _ = worktree::save(Path::new(&path), "Excubia: trabajo sin traer (conversación archivada)");
                 let _ = worktree::remove(Path::new(&root), Path::new(&path), &branch, false);
@@ -1712,6 +1729,16 @@ mod tests {
             e["conversationId"] = json!(cid);
             hub.publish(e);
         }
+    }
+
+    #[test]
+    fn el_historial_se_lee_una_vez_y_se_relee_si_el_archivo_cambia() {
+        let (hub, _rx) = Hub::with_store(temp_store("leido"));
+        let id = hub.send("hola", None, Some(r"D:\p\casa"), "escritorio").unwrap();
+        let first = hub.history(&id).unwrap();
+        assert!(Arc::ptr_eq(&first, &hub.history(&id).unwrap()), "sin cambios no se vuelve a leer");
+        reply(&hub, &id, &[json!({ "type": "text", "text": "Listo." })]);
+        assert_eq!(hub.history(&id).unwrap().len(), first.len() + 1);
     }
 
     #[test]
@@ -2046,7 +2073,7 @@ mod tests {
         // Sesión nueva (el motor empezó de cero): su primer turno es su total.
         hub.prompt("tres", Some(&id), None, "pc").unwrap();
         reply(&hub, &id, &[json!({ "type": "done", "sessionId": "s2", "costUsd": 0.05 })]);
-        let last = hub.history(&id).unwrap().into_iter().rev().find(|e| e["type"] == "done").unwrap();
+        let last = hub.history(&id).unwrap().iter().rev().find(|e| e["type"] == "done").unwrap().clone();
         assert_eq!(last["turnUsd"], json!(0.05));
         assert!(last["at"].as_u64().is_some());
         let c = hub.costs(Some(&id));
@@ -2416,7 +2443,7 @@ mod tests {
         assert_eq!(sent["project"]["plan"], true, "un proyecto nuevo empieza en modo plan");
         assert!(sent["text"].as_str().unwrap().contains("modo plan"));
         // En la conversación se ve corto, con tus palabras; las instrucciones completas son para Alfred.
-        let shown = hub.history(&cid).unwrap().into_iter().rev().find(|e| e["type"] == "user").unwrap();
+        let shown = hub.history(&cid).unwrap().iter().rev().find(|e| e["type"] == "user").unwrap().clone();
         assert_eq!(shown["text"], "Convertí esto en un proyecto. Objetivo: «Quiero una tienda para vender mis cuadros»");
         hub.publish(json!({ "type": "task", "titulo": "Catálogo", "estado": "pendiente", "conversationId": cid }));
         hub.publish(json!({ "type": "task", "titulo": "Pagos", "estado": "pendiente", "conversationId": cid }));

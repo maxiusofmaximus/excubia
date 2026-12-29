@@ -1,3 +1,4 @@
+import { memo, useCallback, useRef } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -27,7 +28,16 @@ export function userText(text: string): string {
 
 // Texto de Alfred con formato (negritas, listas, tablas, código). Las rutas de archivo entre `comillas`
 // se pueden pulsar para verlas dentro de Excubia.
+// Componer el formato es lo más caro de una conversación larga: solo se repite si cambia el texto, no a cada
+// tecla. Quien lo usa pasa una función nueva cada vez, así que la de dentro es siempre la misma y llama a la última.
 export function Md({ text, onOpenFile, inline = false }: { text: string; onOpenFile?: (path: string) => void; inline?: boolean }) {
+  const latest = useRef(onOpenFile);
+  latest.current = onOpenFile;
+  const openLatest = useCallback((path: string) => latest.current?.(path), []);
+  return <Formatted text={text} inline={inline} onOpenFile={onOpenFile && openLatest} />;
+}
+
+const Formatted = memo(function Formatted({ text, onOpenFile, inline }: { text: string; onOpenFile?: (path: string) => void; inline: boolean }) {
   return (
     <div className={inline ? "md md-inline" : "md"}>
       <Markdown
@@ -64,4 +74,4 @@ export function Md({ text, onOpenFile, inline = false }: { text: string; onOpenF
       </Markdown>
     </div>
   );
-}
+});

@@ -68,6 +68,7 @@ export function Thread({ entries, status, onOpenFile, onFix, judging }: { entrie
     else items.push({ i, tools: [e] });
   });
   const voice = useSpeaker();
+  const lastAgent = entries.reduce((at, e, i) => (e.kind === "agent" ? i : at), -1);
   let firstOfRun = true;
   return (
     <div className="space-y-4">
@@ -102,7 +103,7 @@ export function Thread({ entries, status, onOpenFile, onFix, judging }: { entrie
         }
         const first = firstOfRun;
         firstOfRun = false;
-        const isLast = !entries.slice(i + 1).some((x) => x.kind === "agent");
+        const isLast = i === lastAgent;
         return (
           <div key={i} className={`msg-new flex max-w-[88%] gap-3 ${first ? "msg-agent-first" : ""}`}>
             {first ? <AlfredFace status={isLast ? status : "idle"} /> : <div className="w-10 shrink-0" />}

@@ -10,7 +10,7 @@ fn hidden(cmd: &mut std::process::Command) -> &mut std::process::Command {
 }
 
 /// Si la regla ya existe (no necesita permisos).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn firewall_ok() -> bool {
     #[cfg(windows)]
     {
@@ -23,7 +23,7 @@ pub fn firewall_ok() -> bool {
 }
 
 /// Crea la regla con una ventana de permisos de Windows (UAC). Devuelve si quedó creada.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn firewall_allow() -> Result<bool, String> {
     #[cfg(windows)]
     {
@@ -45,7 +45,7 @@ pub fn firewall_allow() -> Result<bool, String> {
 
 /// Redes en las que Windows está como «pública»: ahí la regla no deja entrar al móvil (pasa, por ejemplo,
 /// cuando Windows olvida el perfil del Wi-Fi tras un apagado inesperado).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn public_networks() -> Vec<String> {
     #[cfg(windows)]
     {
@@ -63,7 +63,7 @@ pub fn public_networks() -> Vec<String> {
 }
 
 /// Abre la página de Windows donde se elige si la red es privada.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_network_settings() -> Result<(), String> {
     #[cfg(windows)]
     {

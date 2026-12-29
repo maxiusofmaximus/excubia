@@ -140,8 +140,10 @@ export function Engines({ only, onReady }: { only?: string; onReady?: () => void
   // Cuenta o clave nueva: el motor se reinicia al quedar libre y vuelve a listar sus modelos.
   const renew = (engine: string) => {
     if (engine === "claude") return;
-    void invoke("agent_send", { message: { type: "engine_refresh", engine } }).catch(() => undefined);
-    void invoke("agent_send", { message: { type: "list_models", engine } }).catch(() => undefined);
+    // En este orden: las órdenes ya no comparten hilo y podrían cruzarse.
+    void invoke("agent_send", { message: { type: "engine_refresh", engine } })
+      .then(() => invoke("agent_send", { message: { type: "list_models", engine } }))
+      .catch(() => undefined);
   };
 
   // Un motor quedó conectado: si el que está en uso no tiene cuenta, Alfred pasa a usar este (si no, el usuario nuevo

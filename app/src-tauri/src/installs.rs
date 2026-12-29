@@ -73,7 +73,7 @@ pub fn uninstall_args(gestor: &str, donde: &str, paquetes: &[String]) -> Option<
 }
 
 /// Lo instalado, lo más reciente primero, con si Excubia sabe quitarlo.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn installs_list(app: AppHandle) -> Result<Vec<Value>, String> {
     let mut all = read(&file(&app)?);
     for v in all.iter_mut() {

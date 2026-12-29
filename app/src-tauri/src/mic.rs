@@ -46,7 +46,7 @@ pub fn grant(window: &tauri::WebviewWindow) {
 pub fn grant(_window: &tauri::WebviewWindow) {}
 
 /// Abre «Privacidad › Micrófono» de Windows, para que el usuario no tenga que buscarlo.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mic_settings() -> Result<(), String> {
     #[cfg(windows)]
     {

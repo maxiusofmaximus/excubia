@@ -7,16 +7,37 @@ export function networkWarning(paired: number, publicNets: string[]): string | u
   return `El celular no puede conectarse: Windows tiene la red ${names} como pública y Excubia solo acepta al celular en redes privadas. Si es la red de tu casa, márcala como privada.`;
 }
 
+const MINUTE = 60_000;
+
+/** Preguntar por las redes lanza un programa de Windows: solo con un celular emparejado y la ventana a la vista;
+ *  cada cinco minutos, o cada minuto mientras el aviso está puesto, para quitarlo pronto. */
+export function shouldAsk(paired: number, hidden: boolean, warned: boolean, sinceLast: number): boolean {
+  return paired > 0 && !hidden && sinceLast >= (warned ? MINUTE / 6 : 5 * MINUTE);
+}
+
 // Aviso arriba cuando hay un celular emparejado y la red quedó como pública (Windows a veces la cambia sola).
 export function NetworkWarning() {
   const [text, setText] = useState<string>();
   useEffect(() => {
-    const check = () =>
-      Promise.all([invoke<unknown[]>("mobile_devices"), invoke<string[]>("public_networks")])
-        .then(([d, nets]) => setText(networkWarning(d.length, nets)))
-        .catch(() => setText(undefined));
+    let last = -Infinity;
+    let warned = false;
+    const show = (t?: string) => {
+      warned = t !== undefined;
+      setText(t);
+    };
+    const check = async () => {
+      try {
+        const paired = (await invoke<unknown[]>("mobile_devices")).length;
+        if (paired === 0) return show();
+        if (!shouldAsk(paired, document.hidden, warned, performance.now() - last)) return;
+        last = performance.now();
+        show(networkWarning(paired, await invoke<string[]>("public_networks")));
+      } catch {
+        show();
+      }
+    };
     void check();
-    const t = setInterval(check, 60_000);
+    const t = setInterval(check, MINUTE);
     window.addEventListener("focus", check);
     return () => {
       clearInterval(t);

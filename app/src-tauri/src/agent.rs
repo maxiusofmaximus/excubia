@@ -235,10 +235,13 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let movil_dir = data_dir.join("movil");
     let has_devices = std::fs::read_to_string(movil_dir.join("dispositivos.json")).is_ok_and(|t| t.contains("device_id"));
     let _ = state.movil_dir.set(movil_dir);
-    if has_devices && crate::firewall::firewall_ok() {
+    if has_devices {
         let app2 = app.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = ensure_server(&app2.state::<AgentState>()).await;
+            // Preguntar a Windows lanza un programa: fuera del arranque de la ventana.
+            if tauri::async_runtime::spawn_blocking(crate::firewall::firewall_ok).await.unwrap_or(false) {
+                let _ = ensure_server(&app2.state::<AgentState>()).await;
+            }
         });
     }
 
@@ -252,7 +255,7 @@ fn hub(state: &State<'_, AgentState>) -> Result<Arc<Hub>, String> {
 }
 
 /// Lo que pide la ventana: mensajes y respuestas pasan por el hub, como los del móvil.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agent_send(state: State<'_, AgentState>, message: Value) -> Result<(), String> {
     let hub = hub(&state)?;
     match message.get("type").and_then(Value::as_str) {
@@ -330,7 +333,7 @@ pub async fn engine_install(app: AppHandle, engine: String) -> Result<(), String
 }
 
 /// Conectar la cuenta de un motor: abre su inicio de sesión en el navegador.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn engine_login(app: AppHandle, state: State<'_, AgentState>, engine: String) -> Result<(), String> {
     let exe = crate::engines::find(&data_dir(&app)?, &engine).ok_or("Primero instala ese motor.")?;
     let hub = hub(&state)?;
@@ -498,7 +501,7 @@ async fn with_voice<T: Send + 'static>(app: &AppHandle, work: impl FnOnce(std::p
 }
 
 /// Si la voz va con ElevenLabs (activa y con clave).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn voice_cloud(state: State<'_, AgentState>) -> Result<bool, String> {
     Ok(hub(&state)?.integration_ready(crate::elevenlabs::ID))
 }
@@ -548,14 +551,14 @@ pub async fn voice_signin(app: AppHandle) -> Result<Vec<serde_json::Value>, Stri
     Ok(with_accounts(hub.integrations()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn voice_choose(app: AppHandle, state: State<'_, AgentState>, id: String) -> Result<(), String> {
     let dir = data_dir(&app)?;
     if hub(&state)?.integration_ready(crate::elevenlabs::ID) { crate::elevenlabs::choose_voice(&dir, &id) } else { crate::voice::choose_voice(&dir, &id) }
 }
 
 /// Si el dictado está instalado en este PC.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn voice_status(app: AppHandle) -> Result<&'static str, String> {
     let dir = data_dir(&app)?;
     Ok(if crate::voice::ready(&dir) { "listo" } else if crate::voice::usable(&dir) { "anterior" } else { "falta" })
@@ -569,7 +572,7 @@ pub async fn voice_prepare(app: AppHandle) -> Result<(), String> {
 }
 
 /// Si la voz de este PC está descargada.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn voice_speech_status(app: AppHandle) -> Result<bool, String> {
     Ok(crate::voice::speech_ready(&data_dir(&app)?))
 }
@@ -613,7 +616,7 @@ pub async fn voice_transcribe(app: AppHandle, data: String, lang: Option<String>
 }
 
 /// Un adjunto pegado (por ejemplo una captura): llega en base64 y se guarda en `adjuntos/`.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn attachment_save(state: State<'_, AgentState>, name: String, data: String) -> Result<Value, String> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|_| "El adjunto llegó dañado.".to_owned())?;
@@ -622,7 +625,7 @@ pub fn attachment_save(state: State<'_, AgentState>, name: String, data: String)
 }
 
 /// Un adjunto elegido con el clip o arrastrado a la ventana: se copia a `adjuntos/` (el original no se toca).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn attachment_import(state: State<'_, AgentState>, path: String) -> Result<Value, String> {
     let src = std::path::Path::new(&path);
     if src.is_dir() {
@@ -640,19 +643,19 @@ pub fn attachment_import(state: State<'_, AgentState>, path: String) -> Result<V
 }
 
 /// Todas las conversaciones (la más reciente primero), con sus decisiones pendientes.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn conversations_list(state: State<'_, AgentState>) -> Result<Vec<Value>, String> {
     Ok(hub(&state)?.conversations())
 }
 
 /// Lo ocurrido en una conversación, para abrirla.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn conversation_history(state: State<'_, AgentState>, id: String) -> Result<Vec<Value>, String> {
     hub(&state)?.history_view(&id).map_err(|e| e.to_string())
 }
 
 /// Parar una conversación.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn conversation_stop(state: State<'_, AgentState>, id: String) -> Result<(), String> {
     hub(&state)?.stop(Some(&id)).map_err(|e| e.to_string())
 }
@@ -664,25 +667,25 @@ pub fn last_folder(state: State<'_, AgentState>) -> Option<String> {
 }
 
 /// Los proyectos con su objetivo, tablero y avance.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn projects_list(state: State<'_, AgentState>) -> Result<Vec<Value>, String> {
     Ok(hub(&state)?.projects())
 }
 
 /// Convertir una conversación en proyecto, con el objetivo en palabras de la persona.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_create(state: State<'_, AgentState>, conversation_id: String, goal: Option<String>) -> Result<(), String> {
     hub(&state)?.make_project(&conversation_id, goal.as_deref(), "escritorio").map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Cambiar el objetivo de un proyecto.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_goal(state: State<'_, AgentState>, folder: String, goal: String) -> Result<(), String> {
     hub(&state)?.set_goal(&folder, &goal).map_err(|e| e.to_string())
 }
 
 /// Lo que gastan los motores: último turno y total de la conversación, hoy, este mes y las últimas ejecuciones.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn costs_summary(state: State<'_, AgentState>, conversation_id: Option<String>) -> Result<serde_json::Value, String> {
     Ok(hub(&state)?.costs(conversation_id.as_deref()))
 }
@@ -695,13 +698,13 @@ pub fn set_utc_offset(state: State<'_, AgentState>, secs: i64) -> Result<(), Str
 }
 
 /// Lo que Alfred sabe de ti (país, ciudad, moneda, idioma, notas). Con `profile`, lo cambia.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn profile(state: State<'_, AgentState>, profile: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
     Ok(hub(&state)?.profile(profile.as_ref()))
 }
 
 /// Las integraciones (catálogo, cuáles están activas, si tienen clave y cómo fue la última conexión).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn integrations(state: State<'_, AgentState>) -> Result<Vec<serde_json::Value>, String> {
     Ok(with_accounts(hub(&state)?.integrations()))
 }
@@ -764,7 +767,7 @@ pub async fn integration_signin(app: tauri::AppHandle, state: State<'_, AgentSta
 }
 
 /// Activar o desactivar una integración. Vale desde el siguiente mensaje.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn integration_set(state: State<'_, AgentState>, id: String, on: bool) -> Result<Vec<serde_json::Value>, String> {
     let hub = hub(&state)?;
     if !hub.set_integration(&id, on) {
@@ -790,67 +793,67 @@ pub async fn integration_key(app: AppHandle, state: State<'_, AgentState>, id: S
 }
 
 /// Pasar una conversación a «Sin carpeta» (para hablar; Alfred ya no cambia archivos en ella).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn conversation_general(state: State<'_, AgentState>, conversation_id: String) -> Result<(), String> {
     hub(&state)?.make_general(&conversation_id).map_err(|e| e.to_string())
 }
 
 /// Seguir una conversación sin carpeta en la carpeta elegida.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn conversation_continue_in(state: State<'_, AgentState>, conversation_id: String, folder: String) -> Result<(), String> {
     hub(&state)?.continue_in(&conversation_id, &folder).map_err(|e| e.to_string())
 }
 
 /// Archivar una conversación (sale de la lista; su archivo se guarda).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn conversation_archive(state: State<'_, AgentState>, conversation_id: String) -> Result<(), String> {
     hub(&state)?.archive(&conversation_id).map_err(|e| e.to_string())
 }
 
 /// Traer a la carpeta lo que Alfred hizo en su copia separada. `false`: chocaba; Alfred lo resuelve en su copia.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn conversation_bring_copy(state: State<'_, AgentState>, conversation_id: String) -> Result<bool, String> {
     hub(&state)?.bring_copy(&conversation_id, "escritorio").map_err(|e| e.to_string())
 }
 
 /// Si la carpeta es un repositorio git (entonces dos conversaciones a la vez trabajan en copias separadas).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn folder_is_git(folder: String) -> bool {
     excubia_server::worktree::repo_root(Path::new(&folder)).is_some()
 }
 
 /// Retirar lo que espera en cola sin mandárselo a Alfred.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn conversation_queue_clear(state: State<'_, AgentState>, conversation_id: String) -> Result<(), String> {
     hub(&state)?.clear_queue(&conversation_id, "escritorio").map_err(|e| e.to_string())
 }
 
 /// Quitar un proyecto: archiva sus conversaciones; la carpeta no se toca.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_remove(state: State<'_, AgentState>, folder: String) -> Result<usize, String> {
     hub(&state)?.remove_project(&folder).map_err(|e| e.to_string())
 }
 
 /// Aprobar el plan de un proyecto; con conversación, Alfred empieza allí.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_approve_plan(state: State<'_, AgentState>, folder: String, conversation_id: Option<String>) -> Result<(), String> {
     hub(&state)?.approve_plan(&folder, conversation_id.as_deref(), "escritorio").map_err(|e| e.to_string())
 }
 
 /// Mandar ya a Alfred las respuestas guardadas de una conversación.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn decisions_send(state: State<'_, AgentState>, conversation_id: String) -> Result<(), String> {
     hub(&state)?.send_answers(&conversation_id, "escritorio").map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Responder una decisión pendiente: se guarda y Alfred la recibe con las demás. Devuelve si ya se le mandaron.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn decision_answer(state: State<'_, AgentState>, conversation_id: String, id: String, text: String) -> Result<bool, String> {
     hub(&state)?.decide(&conversation_id, &id, text.trim(), "escritorio").map_err(|e| e.to_string())
 }
 
 /// Quitar una decisión que sobra, sin mandarle nada a Alfred.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn decision_dismiss(state: State<'_, AgentState>, conversation_id: String, id: String) -> Result<(), String> {
     hub(&state)?.dismiss(&conversation_id, &id, "escritorio").map_err(|e| e.to_string())
 }
@@ -899,7 +902,7 @@ fn open_error(full: &Path, kind: std::io::ErrorKind) -> String {
 }
 
 /// Una foto que Alfred enseñó, lista para pintarla.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn photo_read(state: State<'_, AgentState>, file: String) -> Result<String, String> {
     use base64::Engine;
     let (bytes, mime) = hub(&state)?.photo(&file).ok_or("Esa foto ya no está en el PC.")?;
@@ -907,7 +910,7 @@ pub fn photo_read(state: State<'_, AgentState>, file: String) -> Result<String, 
 }
 
 /// Ruta relativa al proyecto que se mira, o absoluta; solo dentro de carpetas concedidas, nunca claves.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_file_read(state: State<'_, AgentState>, path: String, conversation_id: Option<String>) -> Result<Value, String> {
     let hub = hub(&state)?;
     let full = resolve_file(&hub, &path, conversation_id.as_deref())?;
@@ -929,7 +932,7 @@ pub fn project_file_read(state: State<'_, AgentState>, path: String, conversatio
 
 /// Dirección de la vista previa de un archivo (una página web del proyecto), servida en 127.0.0.1 desde su
 /// carpeta concedida: así cargan sus estilos, scripts e imágenes.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn preview_url(state: State<'_, AgentState>, path: String, conversation_id: Option<String>) -> Result<String, String> {
     let hub = hub(&state)?;
     let full = resolve_file(&hub, &path, conversation_id.as_deref())?;
@@ -943,7 +946,7 @@ pub fn preview_url(state: State<'_, AgentState>, path: String, conversation_id: 
 }
 
 /// La conversación hasta ahora (al abrir o recargar la ventana).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agent_snapshot(state: State<'_, AgentState>) -> Result<Vec<Value>, String> {
     Ok(hub(&state)?.subscribe().0)
 }
@@ -966,13 +969,13 @@ async fn ensure_server(state: &AgentState) -> Result<ServerHandle, String> {
 }
 
 /** Si hay una credencial de Claude guardada en Excubia (si no, se usa la sesión de Claude Code del PC). */
-#[tauri::command]
+#[tauri::command(async)]
 pub fn claude_status() -> bool {
     crate::claude_auth::load().is_some()
 }
 
 /** Guarda el token o la clave que pega la persona y reinicia el agente para que la use. */
-#[tauri::command]
+#[tauri::command(async)]
 pub fn claude_connect(state: State<'_, AgentState>, text: String) -> Result<(), String> {
     let credential = crate::claude_auth::Credential::parse(&text)?;
     crate::claude_auth::save(&credential)?;
@@ -980,14 +983,14 @@ pub fn claude_connect(state: State<'_, AgentState>, text: String) -> Result<(), 
     hub(&state)?.send_raw(json!({ "type": "__reiniciar" })).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn claude_disconnect(state: State<'_, AgentState>) -> Result<(), String> {
     crate::claude_auth::clear()?;
     hub(&state)?.send_raw(json!({ "type": "__reiniciar" })).map_err(|e| e.to_string())
 }
 
 /** Abre una consola con el inicio de sesión del motor (`claude setup-token`): al final muestra el token. */
-#[tauri::command]
+#[tauri::command(async)]
 pub fn claude_login(app: AppHandle, state: State<'_, AgentState>) -> Result<(), String> {
     close_login(&state); // una sola ventana: si ya había una, la nueva la sustituye
     // El motor descargado (app instalada) o, en desarrollo, el `claude` del PATH.
@@ -1049,12 +1052,12 @@ pub async fn mobile_pair(state: State<'_, AgentState>) -> Result<excubia_server:
     ensure_server(&state).await?.arm_pairing()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mobile_devices(state: State<'_, AgentState>) -> Result<Vec<excubia_server::DeviceInfo>, String> {
     Ok(state.server.get().map(ServerHandle::devices).unwrap_or_default())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn mobile_revoke(state: State<'_, AgentState>, device_id: String) -> Result<bool, String> {
     state.server.get().ok_or("el servidor del móvil no está activo")?.revoke(&device_id)
 }
@@ -1070,6 +1073,22 @@ mod tests {
     }
 
     use super::*;
+
+    /// Una orden sin `async` corre en el hilo de la ventana y la congela mientras dura. Solo se libran las que
+    /// cambian o leen un ajuste al momento y tienen que respetar su orden.
+    #[test]
+    fn ninguna_orden_lenta_corre_en_el_hilo_de_la_ventana() {
+        let quick = ["agent_model", "agent_engine", "agent_mode", "agent_judge", "agent_notify", "set_utc_offset", "last_folder"];
+        let sources = [include_str!("agent.rs"), include_str!("firewall.rs"), include_str!("installs.rs"), include_str!("mic.rs")];
+        let mark = concat!("#[tauri::", "command]");
+        for source in sources {
+            let lines: Vec<&str> = source.lines().map(str::trim).collect();
+            for pair in lines.windows(2).filter(|p| p[0] == mark) {
+                let sync = pair[1].strip_prefix("pub fn ").and_then(|r| r.split('(').next());
+                assert!(sync.is_none_or(|name| quick.contains(&name)), "congela la ventana: {}", pair[1]);
+            }
+        }
+    }
 
     #[test]
     fn script_points_at_repo_agent() {
