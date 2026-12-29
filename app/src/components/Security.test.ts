@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrange, type Program, signature, unseen } from "./Security";
+import { arrange, type Program, signature, title, unseen } from "./Security";
 
 const p = (o: Partial<Program>): Program => ({ id: "x", nombre: "a.exe", ruta: "C:\\a.exe", descripcion: "", empresa: "", firma: "Valid", firmante: "A", desde: 0, en_marcha: 0, lo_abrio: [], arranca: [], conexiones: [], windows: false, nivel: "normal", motivos: [], ...o });
 const start = [{ tipo: "tarea", nombre: "Actualizador", orden: "" }];
@@ -23,6 +23,12 @@ describe("Seguridad", () => {
     expect(signature({ ruta: "", firma: "Valid", firmante: "Marketing LLC" })).toBe("Firmado por Marketing LLC");
     expect(signature({ ruta: "", firma: "HashMismatch", firmante: "X" })).toBe("Firma no válida");
     expect(signature({ ruta: "C:\\Windows\\wscript.exe", firma: "Valid", firmante: "Microsoft Windows", lanzador: true })).not.toContain("Microsoft");
+  });
+
+  it("lo que un programa dice ser no tapa su nombre si hay algo que mirar", () => {
+    const says = { nombre: "x.exe", descripcion: "Microsoft Windows" };
+    expect(title(p(says))).toBe("Microsoft Windows");
+    expect([title(p({ ...says, nivel: "atencion" })), title(p({ ...says, firma: "NotSigned" })), title(p({ ...says, lanzador: true }))]).toEqual(["x.exe", "x.exe", "x.exe"]);
   });
 
   it("el menú cuenta solo lo no visto", () => {

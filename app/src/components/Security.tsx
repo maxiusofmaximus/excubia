@@ -47,6 +47,9 @@ export function arrange(programs: Program[], filter: Filter, query: string): { l
   };
 }
 
+/** La descripción la escribe el propio programa: solo se enseña como nombre si va firmada y no hay nada que mirar. */
+export const title = (p: Pick<Program, "nombre" | "descripcion" | "firma" | "nivel" | "lanzador">) => (p.descripcion && p.firma === "Valid" && p.nivel === "normal" && !p.lanzador ? p.descripcion : p.nombre);
+
 /** Quién lo firma, sin dar a entender que una firma lo hace bueno. */
 export function signature(p: Pick<Program, "firma" | "firmante" | "lanzador" | "ruta">): string {
   if (p.lanzador) return `Orden que lanza ${p.ruta.split("\\").pop()}: la firma de ese programa no dice nada de la orden`;
@@ -73,8 +76,8 @@ function Row({ p, onAsk, onKnown }: { p: Program; onAsk: (p: Program) => void; o
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted">
         <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold">{p.descripcion || p.nombre}</span>
-          <span className="block truncate text-xs text-muted-foreground">{flagged ? p.motivos[0] : [p.descripcion && p.nombre, signature(p)].filter(Boolean).join(" · ")}</span>
+          <span className="block truncate text-sm font-semibold">{title(p)}</span>
+          <span className="block truncate text-xs text-muted-foreground">{flagged ? p.motivos[0] : [title(p) !== p.nombre && p.nombre, signature(p)].filter(Boolean).join(" · ")}</span>
         </span>
         {p.nivel === "atencion" && !p.conocido && <span className="shrink-0 bg-destructive px-1.5 py-0.5 text-xs font-bold text-white">Atención</span>}
         {p.conocido && <span className="shrink-0 text-xs text-muted-foreground">Lo conoces</span>}
@@ -85,6 +88,7 @@ function Row({ p, onAsk, onKnown }: { p: Program; onAsk: (p: Program) => void; o
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
             <dt className="text-muted-foreground">Archivo</dt><dd className="font-mono break-all">{p.ruta}</dd>
             <dt className="text-muted-foreground">Firma</dt><dd>{signature(p)}</dd>
+            {p.descripcion && !p.lanzador && <><dt className="text-muted-foreground">Dice ser</dt><dd>{p.descripcion}</dd></>}
             {p.desde > 0 && <><dt className="text-muted-foreground">En tu PC desde</dt><dd>{date(p.desde)}</dd></>}
             <dt className="text-muted-foreground">Ahora</dt><dd>{p.en_marcha > 0 ? `Abierto${p.lo_abrio.length ? `, lo abrió ${p.lo_abrio.join(", ")}` : ""}` : "Cerrado"}</dd>
             {p.arranca.map((a, k) => <div key={k} className="contents"><dt className="text-muted-foreground">{START[a.tipo] ?? a.tipo}</dt><dd className="break-all">{a.nombre}<span className="block font-mono text-muted-foreground">{a.orden}</span></dd></div>)}
