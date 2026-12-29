@@ -42,3 +42,12 @@ describe("simpleCall", () => {
     expect(driveNote("mcp__google_drive__share_file", { code: 'const p = "anyoneWithLink"; await tools.google_drive.share_file({ permissionId: p })' })).toContain("cualquiera");
   });
 });
+
+describe("recortar el resultado", () => {
+  it("no impide leer la llamada; otra cosa detrás, sí", () => {
+    const call = 'const r = await tools.github_excubia.activar_pages({owner:"yo", repo:"web", tipo:"workflow"});';
+    expect(simpleCall(call + " return JSON.stringify(r).slice(0, 1500);")).toEqual({ tool: "mcp__github_excubia__activar_pages", input: { owner: "yo", repo: "web", tipo: "workflow" } });
+    expect(simpleCall(call + " return fetch(r).slice(0, 5);")).toBeUndefined();
+    expect(simpleCall(call + " return r.slice(otra(), 5);")).toBeUndefined();
+  });
+});

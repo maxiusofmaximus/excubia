@@ -101,7 +101,7 @@ export function simpleCall(code: string): { tool: string; input: Record<string, 
     const [input, end] = literal(code, at + m[0].length, known);
     if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
     // Después, como mucho, devolver el resultado o el error: nada que repita la llamada o haga otra cosa.
-    const tail = code.slice(end).replace(/\b(?:String|JSON\.stringify)\(([^()`]*)\)/g, "$1");
+    const tail = code.slice(end).replace(/\b(?:String|JSON\.stringify)\(([^()`]*)\)/g, "$1").replace(/\.slice\(\s*\d+\s*(?:,\s*\d+\s*)?\)/g, "");
     if (/\b(?:tools|new|await|yield|import)\b|=/.test(tail)) return undefined;
     const plainEnd = /^\s*\)\s*;?\s*(?:return\s+[^;()`]+;?\s*)?$/;
     const tryEnd = /^\s*\)\s*;?\s*(?:return\s+[^;()`]+;?\s*)?\}\s*catch\s*(?:\(\s*[\w$]+\s*\)\s*)?\{\s*(?:return\s+[^;()`]+;?\s*)?\}\s*;?\s*$/;
