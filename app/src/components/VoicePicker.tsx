@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { readyVoice, setVoiceSpeed, speakText, SPEEDS, voiceSpeed } from "@/lib/speech";
+import { localVoice, readyVoice, setVoiceSpeed, speakText, SPEEDS, voiceSpeed } from "@/lib/speech";
 
 type Voices = { nube: boolean; voces: { id: string; nombre: string }[]; elegida: string };
 
@@ -24,6 +24,15 @@ export function VoicePicker() {
   const chooseAloud = async (on: boolean) => {
     if (on && (await readyVoice(setInstalling)) === "no") return;
     setAloud(await invoke<boolean>("voice_summary", { on }));
+    if (!on) return;
+    const hello = "Así te contaré cómo quedó cada petición.";
+    try {
+      await speakText(hello);
+    } catch (why) {
+      // ElevenLabs no puede (sin créditos, sin internet): con la voz de este PC, Alfred habla igual.
+      if ((await localVoice(setInstalling)) === "no") throw why;
+      await speakText(hello);
+    }
   };
   return (
     <div className="space-y-2 text-xs">

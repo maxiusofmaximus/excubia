@@ -150,7 +150,7 @@ export default function App() {
 
   const busy = session.status === "working" || session.status === "blocked";
   const talk = useTalk({ thread: session.thread, approvals: session.approvals.length, busy, failed: session.status === "failed", send: sendText });
-  useAloud(talk.on);
+  const aloud = useAloud(talk.on);
   // Al salir de la conversación se cuelga: el micrófono no se queda abierto donde no lo ves.
   const talkingIn = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -388,6 +388,11 @@ export default function App() {
                     <ArrowDown className="size-3.5" /> Ir al final
                   </button>
                 )}
+              {aloud.error && (
+                <p role="alert" className="mb-2 text-xs text-destructive">
+                  No pude contarte en voz alta cómo quedó: {aloud.error} <button onClick={aloud.clear} className="underline">Cerrar</button>
+                </p>
+              )}
               <TalkBar talk={talk} onMicSettings={dictation.openSettings} />
               {dict.kind !== "idle" && (
                 <p role="status" className={`mb-2 flex items-center gap-2 text-sm ${dict.kind === "error" ? "text-destructive" : "text-muted-foreground"}`}>

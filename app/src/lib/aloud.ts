@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { speakText } from "@/lib/speech";
@@ -31,8 +31,10 @@ export class Aloud {
   }
 }
 
-/** Al terminar una petición, Alfred cuenta en voz alta cómo quedó, si está activado. `quiet`: ya se habla con él. */
-export function useAloud(quiet: boolean) {
+/** Al terminar una petición, Alfred cuenta en voz alta cómo quedó, si está activado. `quiet`: ya se habla con él.
+ *  Devuelve por qué no pudo hablar la última vez, si falló. */
+export function useAloud(quiet: boolean): { error?: string; clear: () => void } {
+  const [error, setError] = useState<string>();
   const silent = useRef(quiet);
   silent.current = quiet;
   useEffect(() => {
@@ -41,9 +43,14 @@ export function useAloud(quiet: boolean) {
       const text = state.on(e.payload);
       if (!text || silent.current) return;
       void invoke<boolean>("voice_summary", { on: null })
-        .then((on) => (on && !silent.current ? speakText(text) : undefined))
-        .catch((err) => console.error("resumen hablado:", err));
+        .then((on) => {
+          if (!on || silent.current) return;
+          setError(undefined);
+          return speakText(text);
+        })
+        .catch((err) => setError(String(err instanceof Error ? err.message : err)));
     });
     return () => void off.then((f) => f());
   }, []);
+  return { error, clear: () => setError(undefined) };
 }
