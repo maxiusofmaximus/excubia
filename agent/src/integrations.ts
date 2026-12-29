@@ -56,11 +56,11 @@ export function executeCalls(code: string): string[] | undefined {
 }
 
 /**
- * Un programa de Opencode que solo descarga páginas públicas (`fetch` sin método ni cuerpo, sin integraciones ni nada
+ * Un programa de Opencode que solo descarga páginas públicas (`fetch` sin método, así que tampoco lleva cuerpo; sin integraciones ni nada
  * del PC): es lo mismo que WebFetch, que no pide permiso. Lo de la red de casa o lo que no se entiende, no.
  */
 export function onlyDownloads(code: string): boolean {
-  if (/\b(tools|require|import|process|eval|Function|globalThis|constructor|Deno|Bun|WebSocket|XMLHttpRequest|EventSource|sendBeacon|method|body|authorization|cookie)\b/i.test(code)) return false;
+  if (/\b(tools|require|import|process|eval|Function|globalThis|constructor|Deno|Bun|WebSocket|XMLHttpRequest|EventSource|sendBeacon|method|authorization|cookie)\b/i.test(code)) return false;
   if (/\\[ux]|\[\s*(["'`])[^\]]*\1\s*\+/.test(code)) return false; // nombres escondidos («["met"+"hod"]», «\u006d…»)
   if (/\b(localhost|0\.0\.0\.0|127\.|10\.\d|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)|\[::|\bhttp:\/\/|\bfile:/i.test(code)) return false;
   const uses = code.match(/\bfetch\b/g)?.length ?? 0;

@@ -38,7 +38,8 @@ export function opencodeSpec(): AcpSpec {
   const own = managed("EXCUBIA_OPENCODE");
   // Todo pregunta (y así pasa por la política de Excubia). También en cada agente: sus reglas van detrás de las
   // globales y la última que coincide gana; «build» deja, por defecto, actuar fuera de la carpeta.
-  const ask = [{ action: "*", resource: "*", effect: "ask" }];
+  // Su herramienta de preguntas, no: salía como una tarjeta con código. Alfred pregunta con líneas DECISIÓN.
+  const ask = [{ action: "*", resource: "*", effect: "ask" }, { action: "question", resource: "*", effect: "deny" }];
   const env = { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permissions: ask, agents: { build: { permissions: ask }, general: { permissions: ask }, explore: { permissions: ask } } }) };
   if (own) return { name: "Opencode", command: own, args: ["acp"], env };
   return {

@@ -135,3 +135,9 @@ describe("programas de Opencode que Excubia no lee herramienta por herramienta",
     expect(decide("execute", { code: "return 1" }, "D:\\p", { mode: "libre" }).kind).toBe("allow");
   });
 });
+
+describe("programas que devuelven el texto de una página", () => {
+  it("un campo «body» en la respuesta no es enviar nada", () => {
+    expect(onlyDownloads('const u = await fetch("https://x.github.io/"); return { status: u.status, body: await u.text() };')).toBe(true);
+  });
+});
