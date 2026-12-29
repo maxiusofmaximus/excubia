@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { callHeaders, callWithConfirm, toolCall, type Question } from "./confirm.ts";
 import { callDocumentTool, DOCUMENT_TOOLS } from "./documents.ts";
 import { callGmailPlus, GMAIL_PLUS_TOOLS } from "./gmailplus.ts";
+import { callGithubUp, GITHUB_UP_TOOLS } from "./githubup.ts";
 import { callOneDrive, ONEDRIVE_TOOLS } from "./onedrive.ts";
 import { callTool as callOutlook, OUTLOOK_TOOLS } from "./outlook.ts";
 import { freshHeaders, guard, guardedUrl, isPass, wakeHeaders } from "./keys.ts";
@@ -68,6 +69,7 @@ export const SERVICES: Record<string, Service> = {
   excubia: { tools: PROBLEM_TOOLS, call: async (_n, a, _t, ctx) => (problemSink?.(ctx.conversationId ?? "principal", String(a.que ?? ""), String(a.porque ?? "")), "Aviso entregado. Para aquí hasta que la persona responda."), needsToken: false },
   outlook: { tools: OUTLOOK_TOOLS, call: mailCall("outlook"), needsToken: true },
   onedrive: { tools: ONEDRIVE_TOOLS, call: (n, a, t) => callOneDrive(n, a, t), needsToken: true },
+  github_excubia: { tools: GITHUB_UP_TOOLS, call: (n, a, t) => callGithubUp(n, a, t), needsToken: true },
   documentos: { tools: DOCUMENT_TOOLS, call: (n, a) => callDocumentTool(n, a), needsToken: false },
   gmail_excubia: { tools: GMAIL_PLUS_TOOLS, call: mailCall("gmail_excubia"), needsToken: true },
   recordatorios: { tools: REMINDER_TOOLS, call: (n, a, _t, ctx) => callReminderTool(n, a, ctx), needsToken: false },
@@ -235,7 +237,7 @@ let local: Promise<{ url: string }> | undefined;
 /** Añade Documentos y pasa las direcciones «excubia://…» a las del servidor local (que arranca la primera vez). */
 export async function localIntegrations(list: Integration[] | undefined, conversationId?: string, engine?: string): Promise<Integration[]> {
   const mine = (list ?? []).map((i) => guard(i));
-  const all = [...mine.filter((i) => !["documentos", "gmail_excubia", "recordatorios", "whatsapp", "fotos", "excubia"].includes(i.id)), DOCUMENTS];
+  const all = [...mine.filter((i) => !["documentos", "gmail_excubia", "recordatorios", "whatsapp", "fotos", "github_excubia", "excubia"].includes(i.id)), DOCUMENTS];
   // problema_avisar: Claude lo tiene dentro del agente; los demás motores, aquí, con el mismo nombre.
   const c = conversationId ? `?c=${encodeURIComponent(conversationId)}` : "";
   if (engine && engine !== "claude") all.push({ id: "excubia", url: `excubia://excubia${c}`, headers: {}, lectura: false, libres: ["problema_avisar"] });
@@ -248,6 +250,9 @@ export async function localIntegrations(list: Integration[] | undefined, convers
   // Con Gmail conectado, su complemento de Excubia (seguridad, adjuntos del PC, formato) va con la misma cuenta.
   const gmail = mine.find((i) => i.id === "gmail");
   if (gmail) all.push({ id: "gmail_excubia", url: `excubia://gmail_excubia${c}`, headers: gmail.headers, lectura: false, libres: ["search_mail", "check_message", "download_attachment", "list_scheduled"] });
+  // Con GitHub conectado, subir archivos del PC y activar Pages: el servidor oficial no lee el disco.
+  const github = mine.find((i) => i.id === "github_cambios");
+  if (github) all.push({ id: "github_excubia", url: "excubia://github_excubia", headers: { Authorization: github.headers.Authorization }, lectura: false, libres: [] });
   local ??= startServer();
   const base = (await local).url;
   // La conversación, para casar un correo con lo que la persona corrigió en su tarjeta.

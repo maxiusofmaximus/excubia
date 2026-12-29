@@ -66,6 +66,7 @@ function connectorAsk(c: { service: string; tool: string }, toolName: string, ac
     };
     what = sb[t] ?? `usar «${t}», que puede cambiar algo en tu Supabase`;
   }
+  else if (c.service === "github_excubia") what = t === "activar_pages" ? "activar GitHub Pages: publica la web de un repositorio de tu GitHub" : "subir archivos de tu PC a un repositorio de GitHub";
   else if (c.service === "github_cambios") {
     const gh: Record<string, string> = {
       issue_write: "crear o cambiar un issue en GitHub", add_issue_comment: "comentar en un issue de GitHub", create_repository: "crear un repositorio en tu GitHub",
@@ -96,7 +97,7 @@ function connectorAsk(c: { service: string; tool: string }, toolName: string, ac
   }
   if (c.service === "documentos") return { kind: "ask", reason: t === "word_crear" ? "Quiere crear un documento Word en tu PC a partir de otro." : t === "word_nuevo" ? "Quiere crear un documento Word nuevo en tu PC." : t === "excel_crear" ? "Quiere crear un libro de Excel en tu PC a partir de otro." : t === "excel_nuevo" ? "Quiere crear un libro de Excel nuevo en tu PC." : t === "pdf_crear" ? "Quiere crear un PDF en tu PC a partir de un documento." : `Quiere usar «${t}» con tus documentos.` };
   // En la nube, cada cambio puede costar dinero o tumbar algo: nunca «siempre».
-  const cloud = c.service === "vercel" || c.service === "aws" || c.service.endsWith("_cambios");
+  const cloud = c.service === "vercel" || c.service === "aws" || c.service === "github_excubia" || c.service.endsWith("_cambios");
   const always = !cloud && !/^(send|reply|forward|delete|trash|share|deploy|buy|create_project|pause|merge|request_access|publish|comment|update_file|upload_file$|unshare)/.test(t.replace(/^notion-(calendar-)?/, ""));
   return { kind: "ask", reason: `Quiere ${what} (${account}).`, ...(always ? { rule: `tool:${toolName}` } : {}) };
 }
