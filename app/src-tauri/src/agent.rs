@@ -528,12 +528,12 @@ pub async fn voice_live_token(app: AppHandle) -> Result<String, String> {
     with_voice(&app, |dir| crate::elevenlabs::live_token(&dir)).await
 }
 
-/// Lee un trozo de texto en voz alta: MP3 en base64.
+/// Lee un trozo de texto en voz alta: audio en base64. `local`: con la voz de este PC aunque haya ElevenLabs.
 #[tauri::command]
-pub async fn voice_speak(app: AppHandle, text: String) -> Result<String, String> {
+pub async fn voice_speak(app: AppHandle, text: String, local: Option<bool>) -> Result<String, String> {
     use base64::Engine;
     let dir = data_dir(&app)?;
-    let cloud = hub(&app.state::<AgentState>())?.integration_ready(crate::elevenlabs::ID);
+    let cloud = local != Some(true) && hub(&app.state::<AgentState>())?.integration_ready(crate::elevenlabs::ID);
     let audio = tauri::async_runtime::spawn_blocking(move || {
         let local = || crate::voice::speak_local(&dir, &text);
         if !cloud {
@@ -588,7 +588,13 @@ pub async fn voice_prepare(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || crate::voice::prepare(&dir)).await.map_err(|e| e.to_string())
 }
 
-/// Si la voz de este PC está descargada.
+/// La persona no quiso la descarga: se queda la voz de Windows. Falso si no hay ninguna en español.
+#[tauri::command(async)]
+pub fn voice_speech_decline(app: AppHandle) -> Result<bool, String> {
+    crate::voice::use_windows_voice(&data_dir(&app)?)
+}
+
+/// Si la voz elegida de este PC puede hablar ya.
 #[tauri::command(async)]
 pub fn voice_speech_status(app: AppHandle) -> Result<bool, String> {
     Ok(crate::voice::can_speak(&data_dir(&app)?))

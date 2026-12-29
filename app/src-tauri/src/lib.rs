@@ -90,6 +90,7 @@ pub fn run() {
             agent::voice_status,
             agent::voice_prepare,
             agent::voice_speech_status,
+            agent::voice_speech_decline,
             agent::voice_speech_install,
             agent::voice_install,
             agent::voice_transcribe,

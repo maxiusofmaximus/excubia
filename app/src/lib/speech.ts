@@ -97,7 +97,8 @@ export async function readyVoice(onInstall?: (percent: number | undefined) => vo
 /** La voz de este PC: si falta, pregunta y la descarga. Con ella, si ElevenLabs falla, Alfred habla igual. */
 export async function localVoice(onInstall?: (percent: number | undefined) => void): Promise<"pc" | "no"> {
   if (await invoke<boolean>("voice_speech_status")) return "pc";
-  if (!(await askYesNo("Alfred puede leerte sus respuestas con una voz de este PC, gratis y sin internet. La primera vez hay que descargarla (unos 150 MB).\n\n¿Descargarla ahora?"))) return "no";
+  if (!(await askYesNo("Alfred puede hablarte con una voz natural en este PC, gratis y sin internet. La primera vez hay que descargarla (unos 150 MB).\n\n¿Descargarla ahora? Si no, usará la voz de Windows, que suena más robótica.")))
+    return (await invoke<boolean>("voice_speech_decline")) ? "pc" : "no";
   onInstall?.(0);
   const off = await listen<{ percent: number }>("voice_speech_install", (e) => onInstall?.(e.payload.percent)).catch(() => undefined);
   try {
@@ -109,16 +110,16 @@ export async function localVoice(onInstall?: (percent: number | undefined) => vo
   return "pc";
 }
 
-/** Lee un texto en voz alta, pidiendo cada trozo mientras suena el anterior. */
-export async function speakText(text: string, onInstall?: (percent: number | undefined) => void): Promise<void> {
+/** Lee un texto en voz alta, pidiendo cada trozo mientras suena el anterior. Con `using` no pregunta nada: habla con esa voz. */
+export async function speakText(text: string, onInstall?: (percent: number | undefined) => void, using?: "nube" | "pc"): Promise<void> {
   stopSpeaking();
   const mine = turn;
-  const voice = await readyVoice(onInstall);
+  const voice = using ?? (await readyVoice(onInstall));
   if (voice === "no" || mine !== turn) return;
   // La voz de este PC tarda más en preparar cada trozo: más cortos, para que empiece antes.
   const parts = voice === "pc" ? chunks(speakable(text), 80, 300) : chunks(speakable(text));
   const ask = (i: number) => {
-    const p = i < parts.length ? invoke<string>("voice_speak", { text: parts[i] }) : undefined;
+    const p = i < parts.length ? invoke<string>("voice_speak", { text: parts[i], local: using === "pc" }) : undefined;
     p?.catch(() => undefined); // el fallo se ve al llegar a ese trozo
     return p;
   };

@@ -1,5 +1,27 @@
-import { describe, expect, it } from "vitest";
-import { Aloud } from "./aloud";
+import { describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { Aloud, sayAloud } from "./aloud";
+import { speakText } from "./speech";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("./speech", () => ({ speakText: vi.fn() }));
+
+describe("con qué voz se dice", () => {
+  it("si ElevenLabs falla, avisa y habla la de este PC", async () => {
+    vi.mocked(invoke).mockResolvedValue(true);
+    vi.mocked(speakText).mockReset().mockRejectedValueOnce("sin créditos").mockResolvedValue();
+    const warn = vi.fn();
+    await sayAloud("Hecho.", warn);
+    expect(warn).toHaveBeenCalledWith("sin créditos");
+    expect(vi.mocked(speakText).mock.calls.map((c) => c[2])).toEqual(["nube", "pc"]);
+  });
+  it("sin ElevenLabs, la de este PC a la primera", async () => {
+    vi.mocked(invoke).mockResolvedValue(false);
+    vi.mocked(speakText).mockReset().mockResolvedValue();
+    await sayAloud("Hecho.", vi.fn());
+    expect(vi.mocked(speakText).mock.calls.map((c) => c[2])).toEqual(["pc"]);
+  });
+});
 
 const c = "c1";
 describe("resumen hablado", () => {

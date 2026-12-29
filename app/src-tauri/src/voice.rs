@@ -349,7 +349,7 @@ pub fn speak(data_dir: &Path, text: &str, voice: u8) -> Result<Vec<u8>, String> 
     }
 }
 
-/// Con qué lee este PC: una voz de Windows (de fábrica) o una de las que se descargan (0 a 9).
+/// Con qué lee este PC: una de las naturales, que se descargan (0 a 9; de fábrica, la primera), o una de Windows.
 #[derive(Debug, PartialEq)]
 pub enum Voice {
     Windows(String),
@@ -374,13 +374,21 @@ impl Voice {
     }
 }
 
-/// La voz de este PC: la que eligió la persona; si no eligió, la de Windows en español; sin ella, la que se descarga.
+/// La voz de este PC: la que eligió la persona; si no eligió, la primera de las naturales.
 pub fn voice(data_dir: &Path) -> Voice {
-    let windows = crate::winvoice::voices();
-    let chosen = std::fs::read_to_string(dir(data_dir).join("voz-elegida.txt")).ok().and_then(|id| Voice::parse(id.trim(), &windows));
-    chosen
-        .or_else(|| crate::winvoice::pick(&windows, &crate::winvoice::region()).map(|v| Voice::Windows(v.name.clone())))
-        .unwrap_or(Voice::Model(0))
+    let id = std::fs::read_to_string(dir(data_dir).join("voz-elegida.txt")).unwrap_or_default();
+    Voice::parse(id.trim(), &crate::winvoice::voices()).unwrap_or(Voice::Model(0))
+}
+
+/// La voz de Windows en español que toca a esta persona, si hay alguna.
+fn windows_voice() -> Option<String> {
+    crate::winvoice::pick(&crate::winvoice::voices(), &crate::winvoice::region()).map(|v| v.name.clone())
+}
+
+/// La persona no quiso descargar la natural: queda elegida la de Windows. Falso si este Windows no tiene en español.
+pub fn use_windows_voice(data_dir: &Path) -> Result<bool, String> {
+    let Some(name) = windows_voice() else { return Ok(false) };
+    choose_voice(data_dir, &Voice::Windows(name).id()).map(|()| true)
 }
 
 /// Si la voz elegida puede hablar ya, sin descargar nada.
@@ -388,22 +396,25 @@ pub fn can_speak(data_dir: &Path) -> bool {
     matches!(voice(data_dir), Voice::Windows(_)) || speech_ready(data_dir)
 }
 
-/// Lee un texto con la voz de este PC.
+/// Lee un texto con la voz de este PC. Si la natural aún no está descargada, con la de Windows, para no quedarse mudo.
 pub fn speak_local(data_dir: &Path, text: &str) -> Result<Vec<u8>, String> {
     match voice(data_dir) {
         Voice::Windows(name) => crate::winvoice::speak(&name, text),
-        Voice::Model(v) => speak(data_dir, text, v),
+        Voice::Model(v) => match windows_voice() {
+            Some(name) if !speech_ready(data_dir) => crate::winvoice::speak(&name, text),
+            _ => speak(data_dir, text, v),
+        },
     }
 }
 
-/// Las voces de este PC, con su nombre: primero las de Windows.
+/// Las voces de este PC, con su nombre: primero las naturales.
 pub fn voice_names(data_dir: &Path) -> Vec<(String, String)> {
     let extra = if speech_ready(data_dir) { "" } else { " (se descarga)" };
     let windows = crate::winvoice::voices().into_iter().map(|v| {
         let short = v.name.trim_start_matches("Microsoft ").to_owned();
         (Voice::Windows(v.name).id(), format!("{short}, de Windows ({})", v.language))
     });
-    windows.chain((0..VOICES).map(|v| (v.to_string(), format!("Voz {}{extra}", v + 1)))).collect()
+    (0..VOICES).map(|v| (v.to_string(), format!("Voz {}{extra}", v + 1))).chain(windows).collect()
 }
 
 pub fn choose_voice(data_dir: &Path, id: &str) -> Result<(), String> {
@@ -604,6 +615,21 @@ mod tests {
     }
 
     /// Con los modelos de verdad: `EXCUBIA_VOZ` es una carpeta de datos con la voz instalada.
+    #[test]
+    fn de_fabrica_la_natural_y_sin_descarga_la_de_windows() {
+        let data = std::env::temp_dir().join(format!("excubia-voz-prueba-{}", std::process::id()));
+        assert_eq!(voice(&data), Voice::Model(0));
+        assert!(!can_speak(&data), "la natural aún no está descargada");
+        // Con una voz de Windows en español, habla ya; y si no se quiere la descarga, queda elegida.
+        if let Some(name) = windows_voice() {
+            assert!(speak_local(&data, "Hola.").unwrap().starts_with(b"RIFF"));
+            assert!(use_windows_voice(&data).unwrap());
+            assert_eq!(voice(&data), Voice::Windows(name));
+            assert!(can_speak(&data));
+            let _ = std::fs::remove_dir_all(&data);
+        }
+    }
+
     #[test]
     #[ignore = "necesita la voz instalada"]
     fn habla_y_se_entiende() {

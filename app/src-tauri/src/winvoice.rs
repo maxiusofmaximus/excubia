@@ -1,4 +1,4 @@
-//! Las voces de Windows (las del Narrador): gratis, sin internet y sin descargar nada. Es la voz de fábrica de Alfred.
+//! Las voces de Windows (las del Narrador): gratis, sin internet y sin descargar nada. Son la reserva: de fábrica se usa la natural, que se descarga.
 
 pub struct Voice {
     pub name: String,

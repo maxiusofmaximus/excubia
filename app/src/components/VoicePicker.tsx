@@ -18,7 +18,10 @@ export function VoicePicker() {
   }, []);
   const attempt = (work: Promise<unknown>) => {
     setError("");
-    work.catch((e) => setError(String(e instanceof Error ? e.message : e)));
+    work.catch((e) => setError(String(e instanceof Error ? e.message : e)))
+      // La descarga (o no quererla) cambia los nombres y la elegida.
+      .then(() => (list?.nube ? undefined : invoke<Voices>("voice_list").then(setList)))
+      .catch(() => undefined);
   };
   // Al activarlo se deja lista la voz: si no, la descarga se pediría al acabar una petición, sin nadie delante.
   const chooseAloud = async (on: boolean) => {
@@ -77,7 +80,7 @@ export function VoiceSettings() {
     <div>
       <h2 className="comic-title text-lg">Voz</h2>
       <p className="mt-1 mb-3 max-w-3xl text-sm text-muted-foreground">
-        El dictado y la lectura en voz alta se hacen en este PC, gratis y sin enviar nada a internet. Alfred habla con la voz de Windows; las numeradas suenan más naturales y se descargan una vez. Si activas ElevenLabs en Integraciones, se usa su voz.
+        El dictado y la lectura en voz alta se hacen en este PC, gratis y sin enviar nada a internet. Las voces numeradas son las naturales y se descargan una vez; las de Windows no necesitan descarga, pero suenan más robóticas. Si activas ElevenLabs en Integraciones, se usa su voz.
       </p>
       <VoicePicker />
       <p className="mt-3 max-w-3xl text-xs text-muted-foreground">
