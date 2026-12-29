@@ -10,6 +10,11 @@ describe("leer en voz alta", () => {
   it("lee las tablas por filas y no toca los nombres con guion bajo", () => {
     expect(speakable("| Plan | Precio |\n|---|---|\n| Uno | 5 € |\nusa mi_archivo_final")).toBe("Plan, Precio.\nUno, 5 €.\nusa mi_archivo_final");
   });
+  it("de una ruta dice el nombre, y se calla los códigos y los dibujos", () => {
+    expect(speakable("Está en `C:\\Users\\ana\\Mis cosas\\informe.pdf` y en src/lib/voz.ts.")).toBe("Está en informe.pdf y en voz.ts.");
+    expect(speakable("Subido (c9d76a9) ✅ a las 10")).toBe("Subido a las 10");
+    expect(speakable("Unos 80 km/h el 24/12/2026, con y/o sin él: 1234567")).toBe("Unos 80 km/h el 24/12/2026, con y/o sin él: 1234567");
+  });
   it("parte por frases sin perder nada", () => {
     const text = "Una frase corta. ".repeat(80).trim();
     const parts = chunks(text);

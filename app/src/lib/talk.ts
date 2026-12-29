@@ -66,12 +66,19 @@ export class TurnDetector {
   }
 }
 
-/** Lo que Alfred dice de una respuesta larga: el principio, por frases enteras; el resto se lee en pantalla. */
+/** La pregunta con la que termina una respuesta («¿Lo publico?»), si la hay y es corta. */
+export function lastQuestion(text: string): string {
+  const line = text.trim().split("\n").pop() ?? "";
+  return /(?:^|(?<=[.!?…:]\s))[^.!?…]*(?:\?["»*_)]*\s*[^.!?…]*)*\?["»*_)]*$/.exec(line.slice(-300))?.[0].trim() ?? "";
+}
+
+/** Lo que Alfred dice de una respuesta larga: el principio, por frases enteras, y su pregunta final; el resto se lee en pantalla. */
 export function spoken(text: string, max = 700): string {
   if (text.length <= max) return text;
   const cut = text.slice(0, max);
   const at = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf(".\n"), cut.lastIndexOf("? "), cut.lastIndexOf("! "), cut.lastIndexOf("\n\n"));
-  return `${cut.slice(0, at > max / 3 ? at + 1 : cut.lastIndexOf(" "))}\n\nLo demás lo tienes en pantalla.`;
+  const question = lastQuestion(text);
+  return `${cut.slice(0, at > max / 3 ? at + 1 : cut.lastIndexOf(" "))}\n\nLo demás lo tienes en pantalla.${question && `\n\n${question}`}`;
 }
 
 export type TalkState =

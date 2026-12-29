@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { speakText } from "@/lib/speech";
+import { setVoiceSpeed, speakText, SPEEDS, voiceSpeed } from "@/lib/speech";
 
 type Voices = { nube: boolean; voces: { id: string; nombre: string }[]; elegida: string };
 
@@ -10,6 +10,7 @@ export function VoicePicker() {
   const [list, setList] = useState<Voices>();
   const [installing, setInstalling] = useState<number>();
   const [error, setError] = useState("");
+  const [speed, setSpeed] = useState(voiceSpeed);
   useEffect(() => {
     invoke<Voices>("voice_list").then(setList).catch((e) => setError(String(e)));
   }, []);
@@ -26,6 +27,11 @@ export function VoicePicker() {
             onChange={(e) => { setList({ ...list, elegida: e.target.value }); attempt(invoke("voice_choose", { id: e.target.value })); }}>
             {!list.voces.some((v) => v.id === list.elegida) && <option value={list.elegida}>La de siempre</option>}
             {list.voces.map((v) => <option key={v.id} value={v.id}>{v.nombre}</option>)}
+          </select>
+          <label htmlFor="velocidad" className="font-semibold">Velocidad</label>
+          <select id="velocidad" value={speed} className="border-2 border-foreground bg-background px-2 py-1 text-sm"
+            onChange={(e) => { const v = Number(e.target.value); setSpeed(v); setVoiceSpeed(v); }}>
+            {SPEEDS.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
           </select>
           <button className="font-semibold underline" disabled={installing !== undefined} onClick={() => attempt(speakText("Hola, soy Alfred. Así sonarán mis respuestas.", setInstalling))}>Probar</button>
           {installing !== undefined && <span role="status">Descargando la voz… {installing} %</span>}

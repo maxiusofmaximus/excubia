@@ -3,13 +3,21 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { askYesNo } from "@/lib/confirm";
 
-/** Lo que se lee en voz alta de una respuesta: sin marcas, sin código y sin direcciones. */
+const lastPart = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+// Una ruta es lo que empieza por unidad, ~ o punto, o acaba en un archivo: «y/o», «km/h» y las fechas se leen tal cual.
+const PATH = /^(?:[a-z]:[\\/]|~[\\/]|\.{1,2}[\\/]).+|^[^\s\\/]+(?:[\\/][^\s\\/]+)*[\\/][^\s\\/]+\.[a-z][a-z0-9]{0,4}$/i;
+
+/** Lo que se lee en voz alta de una respuesta: sin marcas, sin código ni direcciones; de una ruta, solo el nombre. */
 export function speakable(md: string): string {
   return md
     .replace(/```[\s\S]*?(```|$)/g, "\nAquí hay un bloque de código.\n")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/https?:\/\/\S+/g, "el enlace")
+    .replace(/`([^`\n]+)`/g, (_, code: string) => (PATH.test(code.trim()) ? lastPart(code.trim()) : code))
+    .replace(/[^\s()"'«»,;*|]*[\\/][^\s()"'«»,;*|]*[^\s()"'«»,;:.!?*|]/g, (word) => (PATH.test(word) ? lastPart(word) : word))
+    .replace(/\s*\(?\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b\)?/g, "") // códigos de commit y huellas
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "")
     .replace(/^[ \t]*\|?[ \t:|-]*-{3,}[ \t:|-]*$/gm, "") // rayas y separadores de tabla
     .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, row: string) => row.split("|").map((c) => c.trim()).filter(Boolean).join(", ") + ".")
     .replace(/^ {0,3}#{1,6}[ \t]+(.*?)[.:]?[ \t]*$/gm, "$1.")
@@ -55,9 +63,19 @@ export function stopSpeaking() {
   halt?.();
 }
 
+const SPEED = "excubia.voz.velocidad";
+export const SPEEDS: Array<[number, string]> = [[0.85, "Lenta"], [1, "Normal"], [1.2, "Rápida"], [1.4, "Muy rápida"]];
+/** A qué velocidad lee Alfred. */
+export function voiceSpeed(): number {
+  const v = Number(localStorage.getItem(SPEED));
+  return SPEEDS.some(([s]) => s === v) ? v : 1;
+}
+export const setVoiceSpeed = (v: number) => localStorage.setItem(SPEED, String(v));
+
 const play = (src: string) =>
   new Promise<void>((done, fail) => {
     const audio = new Audio(src);
+    audio.playbackRate = voiceSpeed();
     halt = () => {
       audio.pause();
       done();

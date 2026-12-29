@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spoken, TurnDetector, type Heard } from "./talk";
+import { lastQuestion, spoken, TurnDetector, type Heard } from "./talk";
 
 const N = 1600;
 /** Una décima de segundo de ruido con ese volumen. */
@@ -40,6 +40,9 @@ describe("turnos de voz", () => {
 describe("lo que dice en voz alta", () => {
   it("lee entera una respuesta corta y resume una larga por frases", () => {
     expect(spoken("Listo.")).toBe("Listo.");
+    // Si no, en el modo conversación nadie sabría que Alfred espera una respuesta.
+    expect(spoken(`${"Una frase. ".repeat(100)}\n\nEstá todo listo. ¿Lo publico?`)).toMatch(/en pantalla\.\n\n¿Lo publico\?$/);
+    expect(lastQuestion("¿Qué pasó? Nada grave.")).toBe("");
     const long = spoken("Esta es una frase cualquiera. ".repeat(60));
     expect(long.length).toBeLessThan(760);
     expect(long).toMatch(/cualquiera\.\n\nLo demás lo tienes en pantalla\.$/);
