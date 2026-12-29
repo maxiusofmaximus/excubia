@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ExternalLink, KeyRound } from "lucide-react";
@@ -58,9 +58,13 @@ function SignIn({ i, run }: { i: Integration; run: (cmd: string, args: Record<st
   const connected = !!i.cuenta && !i.faltaClave;
   /** Un token pegado antes de que este servicio se conectara con la cuenta: sigue valiendo. */
   const pasted = i.conClave && !i.cuenta;
+  // Se puede volver a pulsar mientras espera (se cerró la pestaña…): solo cuenta el último intento.
+  const attempt = useRef(0);
   const connect = async () => {
+    const mine = ++attempt.current;
     setWaiting(true);
     const ok = await run("integration_signin", simple ? { id: i.id } : { id: i.id, clientId, clientSecret: secret });
+    if (mine !== attempt.current) return;
     setWaiting(false);
     if (!ok) return;
     setClientId("");
@@ -98,11 +102,11 @@ function SignIn({ i, run }: { i: Integration; run: (cmd: string, args: Record<st
         <input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder={i.clave!.pista} aria-label={`ID de cliente de ${i.nombre}`} autoComplete="off" spellCheck={false} className={input} />
         {!microsoft && <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Secreto del cliente" aria-label={`Secreto del cliente de ${i.nombre}`} autoComplete="off" spellCheck={false} className={input} />}
         </>}
-        <Button type="submit" disabled={waiting || (!simple && (!clientId.trim() || (!microsoft && !secret.trim())))}>
-          <KeyRound /> {waiting ? `Esperando a ${who}…` : `Entrar con ${who}`}
+        <Button type="submit" disabled={(!simple && (!clientId.trim() || (!microsoft && !secret.trim())))}>
+          <KeyRound /> {waiting ? `Volver a abrir ${who}` : `Entrar con ${who}`}
         </Button>
       </form>
-      {waiting && <p className="text-xs text-muted-foreground">Se abrió tu navegador: elige la cuenta y da el permiso. Tienes diez minutos.</p>}
+      {waiting && <p role="status" className="text-xs text-muted-foreground">Esperando a {who}. Se abrió tu navegador: elige la cuenta y da el permiso. Tienes media hora; si cerraste la página, vuelve a abrirla con el botón.</p>}
     </>
   );
 }
@@ -125,7 +129,7 @@ function VoiceSignIn({ onDone }: { onDone: (list: Integration[]) => void }) {
     <div className="space-y-2 pb-2 text-xs text-muted-foreground">
       <p>Pulsa el botón y autoriza en tu navegador; no hay que copiar nada. Excubia usa el programa oficial de ElevenLabs (9 MB, lo descarga la primera vez), que pide permisos amplios sobre tu cuenta; Excubia solo lo usa para oír y hablar.</p>
       <Button onClick={() => void enter()} disabled={waiting}><KeyRound /> {waiting ? "Esperando a ElevenLabs…" : "Entrar con ElevenLabs"}</Button>
-      {waiting && <p>Se abrirá tu navegador. Tienes diez minutos.</p>}
+      {waiting && <p>Se abrirá tu navegador. Tienes media hora.</p>}
       {error && <p role="alert" className="text-state-blocked">{error}</p>}
     </div>
   );
@@ -141,7 +145,7 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
       onChange(await invoke<Integration[]>(cmd, args));
       return true;
     } catch (e) {
-      setError(String(e));
+      setError(String(e)); // vacío: lo sustituyó otro intento
       return false;
     }
   };

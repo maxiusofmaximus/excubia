@@ -121,7 +121,7 @@ fn session_open(v: &Value) -> bool {
     v["schemes"].as_array().is_some_and(|s| s.iter().any(|x| x["logged_in"] == true))
 }
 
-/// Entrar con la cuenta: prepara el CLI, abre el navegador y espera (diez minutos).
+/// Entrar con la cuenta: prepara el CLI, abre el navegador y espera (media hora).
 pub fn sign_in(data_dir: &Path) -> Result<(), String> {
     install_cli(data_dir)?;
     if logged_in(data_dir) {
@@ -130,14 +130,14 @@ pub fn sign_in(data_dir: &Path) -> Result<(), String> {
         return crate::integration_keys::store(ID, mark);
     }
     let mut child = command(data_dir, &["auth", "login"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("No se pudo abrir el inicio de sesión: {e}"))?;
-    let until = Instant::now() + Duration::from_secs(600);
+    let until = Instant::now() + Duration::from_secs(30 * 60);
     loop {
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(_) => break,
             None if Instant::now() > until => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("No llegó la respuesta de ElevenLabs en diez minutos. Vuelve a intentarlo.".into());
+                return Err("No llegó la respuesta de ElevenLabs en media hora. Vuelve a intentarlo.".into());
             }
             None => std::thread::sleep(Duration::from_millis(300)),
         }

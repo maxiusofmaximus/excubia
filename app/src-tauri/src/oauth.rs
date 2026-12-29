@@ -11,7 +11,22 @@ use std::net::TcpListener;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const WAIT: Duration = Duration::from_secs(600);
+/// Lo que se espera a que la persona termine en el navegador: crear la cuenta o recibir un código por correo tarda.
+const WAIT: Duration = Duration::from_secs(30 * 60);
+
+/// El intento de conexión en curso de cada integración: si la persona vuelve a pulsar, el anterior se retira.
+static ATTEMPTS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+
+fn new_attempt(id: &str) -> u64 {
+    let mut all = ATTEMPTS.lock().unwrap_or_else(|e| e.into_inner());
+    let n = all.get_or_insert_default().entry(id.to_owned()).or_default();
+    *n += 1;
+    *n
+}
+
+fn is_current(id: &str, attempt: u64) -> bool {
+    ATTEMPTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|a| a.get(id)) == Some(&attempt)
+}
 
 /// Con quién se entra y qué se pide.
 pub struct Provider {
@@ -321,12 +336,14 @@ fn check_client(p: &Provider, client_id: &str, client_secret: &str) -> Result<()
     Ok(())
 }
 
-/// Entrar: abre el navegador, espera la respuesta (diez minutos) y guarda el permiso. Devuelve la cuenta.
+/// Entrar: abre el navegador, espera la respuesta (media hora) y guarda el permiso. Devuelve la cuenta.
+/// Si otro intento de la misma integración lo sustituye, el error va vacío: no hay nada que contar.
 pub fn connect(p: &'static Provider, id: &str, client_id: &str, client_secret: &str, open: impl FnOnce(&str)) -> Result<String, String> {
     let (client_id, client_secret) = (client_id.trim(), client_secret.trim());
     if !p.registers() {
         check_client(p, client_id, client_secret)?;
     }
+    let attempt = new_attempt(id);
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let redirect = format!("http://127.0.0.1:{}", listener.local_addr().map_err(|e| e.to_string())?.port());
     let (redirect, registered) = match p.register {
@@ -363,8 +380,11 @@ pub fn connect(p: &'static Provider, id: &str, client_id: &str, client_secret: &
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let until = Instant::now() + WAIT;
     let params = loop {
+        if !is_current(id, attempt) {
+            return Err(String::new());
+        }
         if Instant::now() > until {
-            return Err(format!("No llegó la respuesta de {} en diez minutos. Vuelve a intentarlo.", p.name));
+            return Err(format!("No llegó la respuesta de {} en media hora. Vuelve a intentarlo.", p.name));
         }
         let Ok((mut stream, _)) = listener.accept() else {
             std::thread::sleep(Duration::from_millis(200));
@@ -495,6 +515,17 @@ mod tests {
         assert!(o.scopes.contains("Mail.") && !o.scopes.contains("Files."));
         assert!(d.scopes.contains("Files.ReadWrite") && !d.scopes.contains("Mail."));
         assert_eq!((d.name, d.token, d.needs_secret), (o.name, o.token, false));
+    }
+
+    #[test]
+    fn volver_a_pulsar_retira_el_intento_anterior() {
+        let first = new_attempt("prueba-intentos");
+        assert!(is_current("prueba-intentos", first));
+        let second = new_attempt("prueba-intentos");
+        assert!(!is_current("prueba-intentos", first));
+        assert!(is_current("prueba-intentos", second));
+        new_attempt("prueba-otra");
+        assert!(is_current("prueba-intentos", second));
     }
 
     #[test]
