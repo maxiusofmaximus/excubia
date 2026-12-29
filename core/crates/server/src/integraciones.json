@@ -2,6 +2,7 @@
   {
     "id": "context7",
     "nombre": "Context7",
+    "categoria": "Código y nube",
     "que": "Documentación al día de librerías y frameworks",
     "detalle": "Antes de escribir código, Alfred consulta la documentación actual de la librería en vez de fiarse de lo que recuerda.",
     "url": "https://mcp.context7.com/mcp",
@@ -13,6 +14,7 @@
   {
     "id": "github",
     "nombre": "GitHub",
+    "categoria": "Código y nube",
     "que": "Tus repositorios, issues y pull requests",
     "detalle": "Alfred lee repositorios, issues, pull requests y el estado de las acciones. Crear o cambiar algo (un issue, un archivo, un repositorio) siempre te pide permiso con una tarjeta.",
     "url": "https://api.githubcopilot.com/mcp/",
@@ -29,6 +31,7 @@
   {
     "id": "supabase",
     "nombre": "Supabase",
+    "categoria": "Código y nube",
     "que": "Tus proyectos de Supabase: tablas, registros y avisos",
     "detalle": "Alfred mira el esquema, consulta datos, lee los registros y los avisos de seguridad. Las consultas van por una conexión de solo lectura. Crear proyectos o tablas, o cambiar algo, siempre te pide permiso con una tarjeta que dice en qué proyecto.",
     "url": "https://mcp.supabase.com/mcp?read_only=true",
@@ -45,6 +48,7 @@
   {
     "id": "huggingface",
     "nombre": "Hugging Face",
+    "categoria": "IA y voz",
     "que": "Modelos, datasets y Spaces de Hugging Face",
     "detalle": "Alfred busca y lee modelos, datasets, Spaces y su documentación. Si alguna herramienta de tu cuenta crea o cambia algo, te pregunta antes.",
     "url": "https://huggingface.co/mcp",
@@ -57,6 +61,7 @@
   {
     "id": "gmail",
     "nombre": "Gmail",
+    "categoria": "Correo y agenda",
     "que": "Leer, buscar y redactar correos con la cuenta que elijas",
     "detalle": "Alfred busca y lee tus correos, y prepara borradores. Enviar, responder, reenviar, borrar o cambiar etiquetas siempre te pide permiso con una tarjeta que dice a quién va y qué dice. Es el servidor oficial de Google para Gmail.",
     "url": "https://gmailmcp.googleapis.com/mcp/v1",
@@ -69,6 +74,7 @@
   {
     "id": "google_drive",
     "nombre": "Google Drive",
+    "categoria": "Documentos",
     "que": "Buscar y leer tus archivos de Drive, y crear nuevos",
     "detalle": "Alfred busca y lee los archivos de tu Drive. Crear, copiar, cambiar, compartir o mandar a la papelera siempre te pide permiso con una tarjeta, y Google solo le deja cambiar los archivos que creó él. Es el servidor oficial de Google para Drive.",
     "url": "https://drivemcp.googleapis.com/mcp/v1",
@@ -99,6 +105,7 @@
   {
     "id": "outlook",
     "nombre": "Outlook",
+    "categoria": "Correo y agenda",
     "que": "Leer, buscar y redactar correos de Outlook o Hotmail",
     "detalle": "Alfred busca y lee tus correos, y prepara borradores. Enviar, responder, reenviar, mover o borrar siempre te pide permiso con una tarjeta que dice a quién va y qué dice. Va por Microsoft Graph desde tu PC, sin servidores de terceros.",
     "url": "excubia://outlook",
@@ -111,6 +118,7 @@
   {
     "id": "onedrive",
     "nombre": "OneDrive",
+    "categoria": "Documentos",
     "que": "Buscar y leer tus archivos de OneDrive, y crear o subir nuevos",
     "detalle": "Alfred busca, lee y descarga los archivos de tu OneDrive. Crear, subir, cambiar, compartir o mandar a la papelera siempre te pide permiso con una tarjeta. Va por Microsoft Graph desde tu PC, sin servidores de terceros.",
     "url": "excubia://onedrive",
@@ -131,6 +139,7 @@
   {
     "id": "google_calendar",
     "nombre": "Google Calendar",
+    "categoria": "Correo y agenda",
     "que": "Ver tu agenda, buscar huecos y crear eventos",
     "detalle": "Alfred consulta tus calendarios y propone huecos libres. Crear, cambiar, borrar o responder un evento siempre te pide permiso con una tarjeta. Es el servidor oficial de Google para Calendar.",
     "url": "https://calendarmcp.googleapis.com/mcp/v1",
@@ -143,6 +152,7 @@
   {
     "id": "notion",
     "nombre": "Notion",
+    "categoria": "Documentos",
     "que": "Buscar y leer tus páginas y bases de datos, y crear nuevas",
     "detalle": "Alfred busca y lee lo que tienes en Notion. Crear, cambiar, mover, borrar o comentar siempre te pide permiso con una tarjeta. Es el servidor oficial de Notion.",
     "url": "https://mcp.notion.com/mcp",
@@ -155,6 +165,7 @@
   {
     "id": "canva",
     "nombre": "Canva",
+    "categoria": "Documentos",
     "que": "Buscar tus diseños de Canva y crear carteles, presentaciones y publicaciones",
     "detalle": "Alfred busca y lee tus diseños, carpetas y comentarios de Canva. Crear, cambiar, exportar, comentar o publicar siempre te pide permiso con una tarjeta. Es el servidor oficial de Canva.",
     "url": "https://mcp.canva.com/mcp",
@@ -167,6 +178,7 @@
   {
     "id": "vercel",
     "nombre": "Vercel",
+    "categoria": "Código y nube",
     "que": "Tus proyectos, despliegues, registros y dominios de Vercel",
     "detalle": "Alfred consulta tus proyectos, el estado de cada despliegue, sus errores y sus visitas. Desplegar, cambiar, comprar o leer variables de entorno siempre te pide permiso con una tarjeta. Es el servidor oficial de Vercel.",
     "url": "https://mcp.vercel.com/",
@@ -179,6 +191,7 @@
   {
     "id": "aws",
     "nombre": "AWS y Amplify",
+    "categoria": "Código y nube",
     "que": "Tu cuenta de AWS, incluido Amplify Gen 3",
     "detalle": "Alfred consulta la documentación y las guías oficiales de AWS (Amplify incluido) sin preguntar. Todo lo que toca tu cuenta, también mirar, pasa por una tarjeta. Solo puede hacer lo que tu usuario de AWS tenga permitido; lo que cree en AWS puede costarte dinero. Es el servidor oficial de AWS.",
     "url": "https://aws-mcp.us-east-1.api.aws/mcp",
@@ -191,6 +204,7 @@
   {
     "id": "elevenlabs",
     "nombre": "ElevenLabs",
+    "categoria": "IA y voz",
     "que": "Dictar con más precisión y escuchar a Alfred",
     "detalle": "Mientras hablas ves el texto, y cada respuesta de Alfred tiene un botón para escucharla. Con esto activo, tu voz y el texto que escuches se envían a ElevenLabs y gastan créditos de tu cuenta. Si lo desactivas, el dictado vuelve a hacerse en este PC.",
     "voz": true,

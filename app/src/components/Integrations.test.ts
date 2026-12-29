@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { engineNote, statusText } from "./Integrations";
+import { engineNote, initials, split, statusText } from "./Integrations";
 
 describe("estado de una integración", () => {
   it("desactivada o sin saber aún, no dice nada", () => {
@@ -20,5 +20,23 @@ describe("según el motor", () => {
     expect(engineNote("chatgpt")).toBeUndefined();
     expect(engineNote("antigravity")).toBeUndefined();
     expect(engineNote("otro")).toContain("todavía no ve");
+  });
+});
+
+describe("la lista", () => {
+  const one = (nombre: string, categoria: string, activa: boolean, extra = {}) => ({ nombre, que: "Tus cosas", categoria, activa, faltaClave: false, ...extra });
+  const list = [one("Notion", "Documentos", true), one("Gmail", "Correo y agenda", true, { estado: "needs-auth" }), one("Vercel", "Código y nube", false)];
+  const names = (r: { nombre: string }[]) => r.map((i) => i.nombre);
+  it("las activas arriba, y de ellas primero la que hay que arreglar", () => {
+    const r = split(list, "");
+    expect(names(r.connected)).toEqual(["Gmail", "Notion"]);
+    expect(names(r.explore)).toEqual(["Vercel"]);
+  });
+  it("busca sin tildes ni mayúsculas y por categoría", () => {
+    expect(names(split(list, "CODIGO ver").explore)).toEqual(["Vercel"]);
+    expect(split(list, "ver", "Documentos")).toEqual({ connected: [], explore: [] });
+  });
+  it("iniciales", () => {
+    expect(["Google Drive", "AWS y Amplify", "GitHub"].map(initials)).toEqual(["GD", "AW", "Gi"]);
   });
 });

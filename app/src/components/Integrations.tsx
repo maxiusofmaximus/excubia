@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, ExternalLink, KeyRound } from "lucide-react";
+import { Check, ExternalLink, KeyRound, Search, X } from "lucide-react";
+import { Dialog } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { VoicePicker } from "@/components/VoicePicker";
@@ -9,6 +10,7 @@ import { VoicePicker } from "@/components/VoicePicker";
 export interface Integration {
   id: string;
   nombre: string;
+  categoria: string;
   que: string;
   detalle: string;
   lectura: boolean;
@@ -36,6 +38,26 @@ export function statusText(i: Pick<Integration, "activa" | "faltaClave" | "estad
   if (i.estado === "failed") return { text: "No se pudo conectar en el último mensaje. Revisa la clave o vuelve a intentarlo más tarde.", bad: true };
   if (i.estado === "needs-auth") return { text: "El servicio no aceptó la clave. Pon una nueva.", bad: true };
   return undefined;
+}
+
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Dos letras para reconocerla de un vistazo. Sin logos: casi todas las marcas piden permiso por escrito para usarlos. */
+export function initials(name: string): string {
+  const words = name.split(/\s+/).filter((w) => /^\p{Lu}/u.test(w));
+  return words.length > 1 && !/^\p{Lu}{2}/u.test(name) ? words[0][0] + words[1][0] : name.slice(0, 2);
+}
+
+/** Lo que se ve con esa búsqueda y categoría: las activas (primero las que piden algo) y las que se pueden conectar. */
+export function split<T extends Pick<Integration, "nombre" | "que" | "categoria" | "activa" | "faltaClave" | "estado">>(list: T[], query: string, category?: string): { connected: T[]; explore: T[] } {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  const seen = list.filter((i) => {
+    const text = plain(`${i.nombre} ${i.que} ${i.categoria}`);
+    return (!category || i.categoria === category) && words.every((w) => text.includes(w));
+  });
+  const active = seen.filter((i) => i.activa);
+  const bad = (i: T) => statusText(i)?.bad === true;
+  return { connected: [...active.filter(bad), ...active.filter((i) => !bad(i))], explore: seen.filter((i) => !i.activa) };
 }
 
 /** Lo que cambia según el motor de Alfred: los cuatro ven todas las integraciones, con las mismas tarjetas. */
@@ -78,7 +100,7 @@ function SignIn({ i, run }: { i: Integration; run: (cmd: string, args: Record<st
         <button className="font-semibold underline" onClick={() => void run("integration_signin", { id: i.id, disconnect: true })}>Desconectar</button>
       </div>
     );
-  const input = "min-w-0 flex-1 border-2 border-foreground bg-background px-3 py-1.5 font-mono text-sm";
+  const input = "w-full border-2 border-foreground bg-background px-3 py-1.5 font-mono text-sm";
   return (
     <>
       <p className="text-xs text-muted-foreground">
@@ -135,7 +157,8 @@ function VoiceSignIn({ onDone }: { onDone: (list: Integration[]) => void }) {
   );
 }
 
-function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[]) => void }) {
+/** Todo lo de una integración (explicación, permisos, cuenta o clave): el contenido del panel. */
+function Detail({ i, onChange }: { i: Integration; onChange: (list: Integration[]) => void }) {
   const [key, setKey] = useState("");
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
@@ -159,23 +182,24 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
   const askKey = i.clave && (editing || !i.conClave);
 
   return (
-    <div className={cn("space-y-3 border-2 bg-card p-5", i.activa ? "border-foreground shadow-[var(--comic-shadow)]" : "border-border")}>
-      <div className="flex items-start gap-4">
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-bold">{i.nombre}</h3>
-            <span className="border px-1.5 text-[11px] font-semibold text-muted-foreground">{i.voz ? "Voz" : i.lectura && !i.cambios ? "Solo lectura" : "Pregunta antes de cambiar algo"}</span>
-            {i.activa && <span className="flex items-center gap-1 text-xs font-semibold text-state-done"><Check className="size-3" /> Activa</span>}
-          </div>
-          <p className="text-sm">{i.que}</p>
-          <p className="text-sm text-muted-foreground">{i.detalle}</p>
+    <div className="space-y-4">
+      <div className="flex items-start gap-3">
+        <Tile i={i} />
+        <div className="min-w-0 flex-1">
+          <Dialog.Title className="text-lg font-bold">{i.nombre}</Dialog.Title>
+          <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            {i.activa && <span className="flex items-center gap-1 font-semibold text-state-done"><Check className="size-3" /> Activa</span>}
+            <span>{i.voz ? "Voz" : i.lectura && !i.cambios ? "Solo lectura" : "Pregunta antes de cambiar algo"}</span>
+          </p>
         </div>
-        {i.activa ? (
-          <Button variant="outline" onClick={() => void run("integration_set", { id: i.id, on: false })}>Desactivar</Button>
-        ) : i.faltaClave ? null : (
-          <Button onClick={() => void run("integration_set", { id: i.id, on: true })}>Activar</Button>
-        )}
       </div>
+      <Dialog.Description className="text-sm text-muted-foreground">{i.detalle}</Dialog.Description>
+      {status && <p className={cn("text-sm", status.bad ? "font-semibold text-state-blocked" : "text-muted-foreground")}>{status.text}</p>}
+      {i.activa ? (
+        <Button variant="outline" onClick={() => void run("integration_set", { id: i.id, on: false })}>Desactivar</Button>
+      ) : i.faltaClave ? null : (
+        <Button onClick={() => void run("integration_set", { id: i.id, on: true })}>Activar</Button>
+      )}
 
       {i.clave?.tipo ? (
         <div className="space-y-2 border-t pt-3"><SignIn i={i} run={run} /></div>
@@ -191,7 +215,7 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
                   Dónde la consigo <ExternalLink className="size-3" />
                 </button>
               </p>
-              <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void saveKey(); }}>
+              <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void saveKey(); }}>
                 <input
                   type="password"
                   value={key}
@@ -200,7 +224,7 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
                   aria-label={`Clave de ${i.nombre}`}
                   autoComplete="off"
                   spellCheck={false}
-                  className="min-w-0 flex-1 border-2 border-foreground bg-background px-3 py-1.5 font-mono text-sm"
+                  className="w-full border-2 border-foreground bg-background px-3 py-1.5 font-mono text-sm"
                 />
                 <Button type="submit" disabled={!key.trim()}>
                   <KeyRound /> {i.activa || !i.clave.necesaria ? "Guardar" : "Guardar y activar"}
@@ -218,35 +242,114 @@ function Card({ i, onChange }: { i: Integration; onChange: (list: Integration[])
         </div>
       )}
       {i.voz && i.activa && i.conClave && !editing && <div className="border-t pt-3"><VoicePicker /></div>}
-      {status && <p className={cn("text-xs", status.bad ? "text-state-blocked" : "text-muted-foreground")}>{status.text}</p>}
+      {i.clave && !i.conClave && <p className="text-xs text-muted-foreground">Lo que pongas se guarda en el almacén de credenciales de Windows y solo se envía a {i.nombre}.</p>}
       {error && <p className="border-l-4 border-destructive px-3 text-xs">{error}</p>}
     </div>
   );
 }
+
+function Tile({ i }: { i: Integration }) {
+  return <span aria-hidden className="grid size-9 shrink-0 place-items-center bg-muted text-sm font-bold">{initials(i.nombre)}</span>;
+}
+
+/** Cuántas se dibujan de una vez al explorar: con cientos en el catálogo, el resto sale con «Ver más». */
+const PAGE = 60;
 
 // Servicios que Alfred puede consultar: catálogo revisado (servidores oficiales), la persona activa y pone su clave.
 export function Integrations() {
   const [list, setList] = useState<Integration[]>([]);
   const [engine, setEngine] = useState("claude");
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<string>();
+  const [openId, setOpenId] = useState<string>();
+  const [limit, setLimit] = useState(PAGE);
   useEffect(() => {
     invoke<Integration[]>("integrations").then(setList).catch((e) => setError(String(e)));
     invoke<string>("agent_engine", { engine: null }).then(setEngine).catch(() => undefined);
   }, []);
+  const { connected, explore } = split(list, query, category);
+  const categories = [...new Set(list.map((i) => i.categoria))];
+  const opened = list.find((i) => i.id === openId);
 
   return (
-    <section className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+    <section className="flex-1 overflow-y-auto px-6 py-5">
       <div className="mx-auto max-w-3xl space-y-5">
-        <h2 className="comic-title text-lg">Integraciones</h2>
-        <p className="text-sm text-muted-foreground">
-          Servicios que Alfred puede consultar por ti. Usan el servidor oficial de cada proveedor y tu propia cuenta; tus claves se
-          guardan en el almacén de credenciales de Windows y no salen de este PC salvo hacia ese servicio. Si una herramienta puede
-          crear o cambiar algo, Alfred te pregunta antes.
-        </p>
+        <div className="space-y-1">
+          <h2 className="comic-title text-lg">Integraciones</h2>
+          <p className="text-sm text-muted-foreground">Alfred siempre te pregunta antes de cambiar algo en tus cuentas.</p>
+        </div>
         {engineNote(engine) && <p className="border-l-4 border-state-blocked bg-card px-4 py-2 text-sm">{engineNote(engine)}</p>}
         {error && <p className="border-l-4 border-destructive bg-card px-4 py-2 text-sm">{error}</p>}
-        {list.map((i) => <Card key={i.id} i={i} onChange={setList} />)}
+
+        <div className="space-y-3">
+          <label className="flex items-center gap-2 border-2 border-border bg-card px-3 focus-within:border-foreground">
+            <Search className="size-4 text-muted-foreground" />
+            <input value={query} onChange={(e) => { setQuery(e.target.value); setLimit(PAGE); }} placeholder="Buscar" aria-label="Buscar una integración" spellCheck={false}
+              className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none" />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {[undefined, ...categories].map((c) => (
+              <button key={c ?? ""} aria-pressed={category === c} onClick={() => { setCategory(c); setLimit(PAGE); }}
+                className={cn("border px-2.5 py-1 text-xs font-semibold", category === c ? "border-foreground bg-muted" : "text-muted-foreground hover:text-foreground")}>{c ?? "Todas"}</button>
+            ))}
+          </div>
+        </div>
+
+        {connected.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold text-muted-foreground">Conectadas · {connected.length}</h3>
+            <ul className="divide-y border bg-card">
+              {connected.map((i) => {
+                const bad = statusText(i)?.bad;
+                return (
+                  <li key={i.id}>
+                    <button onClick={() => setOpenId(i.id)} className="flex w-full items-center gap-3 px-3 py-1.5 text-left hover:bg-muted">
+                      <Tile i={i} />
+                      <span className="shrink-0 text-sm font-semibold">{i.nombre}</span>
+                      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{i.que}</span>
+                      {bad ? <span className="text-xs font-semibold text-state-blocked underline">Arreglar</span>
+                        : <span role="img" aria-label="Activa" title="Activa" className="size-2 shrink-0 rounded-full bg-state-done" />}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
+        {explore.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold text-muted-foreground">Explorar · {explore.length}</h3>
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {explore.slice(0, limit).map((i) => (
+                <li key={i.id}>
+                  <button onClick={() => setOpenId(i.id)} className="flex h-full w-full items-center gap-3 border bg-card p-3 text-left hover:bg-muted">
+                    <Tile i={i} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold">{i.nombre}</span>
+                      <span className="line-clamp-2 text-xs text-muted-foreground">{i.que}</span>
+                    </span>
+                    <span className="text-xs font-semibold underline">Conectar</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {explore.length > limit && <Button variant="outline" onClick={() => setLimit((n) => n + PAGE)}>Ver más</Button>}
+          </div>
+        )}
+        {list.length > 0 && connected.length + explore.length === 0 && <p className="text-sm text-muted-foreground">No hay ninguna integración con eso.</p>}
       </div>
+
+      <Dialog.Root open={!!opened} onOpenChange={(o) => { if (!o) setOpenId(undefined); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
+          <Dialog.Content className="fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto border-l-2 border-foreground bg-card p-5 text-foreground outline-none">
+            <Dialog.Close aria-label="Cerrar" title="Cerrar" className="absolute top-4 right-4 p-1 text-muted-foreground hover:text-foreground"><X className="size-4" /></Dialog.Close>
+            {opened && <Detail key={opened.id} i={opened} onChange={setList} />}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </section>
   );
 }

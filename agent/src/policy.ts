@@ -566,6 +566,8 @@ export function commandPaths(command: string, folder: string, tempDirs: string[]
       all.push(p);
       const isRedirect = /^\d?>>?/.test(ws[i]) || /^\d?>>?$/.test(ws[i - 1] ?? "");
       if ((readOnly && !isRedirect) || inTemp(p) || isInside(folder, p)) continue;
+      // `& "C:\\Program Files\\…\\msedge.exe"`: el programa instalado que se ejecuta no es un sitio donde se escribe.
+      if (i === 1 && ws[0] === "&" && /^[a-z]:\\Program Files( \(x86\))?\\.+\.exe$/i.test(p)) continue;
       writesOutside.push(p);
     }
   }

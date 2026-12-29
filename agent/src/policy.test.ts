@@ -387,3 +387,12 @@ describe("webs alojadas en Vercel", () => {
     for (const command of ["vercel --prod", "npx vercel", "vercel alias set a satispage.vercel.app"]) expect(decide("PowerShell", { command }, "D:\\p").kind, command).toBe("ask");
   });
 });
+
+describe("ejecutar un programa instalado", () => {
+  it("no es escribir en su carpeta; lo que escribe fuera sí pregunta", () => {
+    const edge = "$edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'\n";
+    expect(decide("PowerShell", { command: edge + "$dom = & $edge --headless=new --dump-dom file:///D:/p/index.html 2>$null | Out-String" }, "D:\\p").kind).toBe("allow");
+    expect(decide("PowerShell", { command: edge + "& $edge --screenshot=x C:\\Users\\a\\foto.png" }, "D:\\p").kind).toBe("ask");
+    expect(decide("PowerShell", { command: "& 'C:\\Users\\a\\Downloads\\raro.exe'" }, "D:\\p").kind).toBe("ask");
+  });
+});
