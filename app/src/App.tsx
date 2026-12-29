@@ -16,7 +16,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { AlfredFace } from "@/components/Alfred";
 import { Folders, pickFolder } from "@/components/Folders";
 import { Mobile } from "@/components/Mobile";
-import { Integrations } from "@/components/Integrations";
+import { Integrations, loadIntegrations } from "@/components/Integrations";
 import { ModelSwitch } from "@/components/ModelSwitch";
 import { Settings } from "@/components/Settings";
 import { FileViewer } from "@/components/FileViewer";
@@ -85,6 +85,8 @@ export default function App() {
     if (dict.kind === "idle" || dict.kind === "error") written.current = undefined;
   }, [dict.kind]);
   // «Hoy» y las fechas del registro, en tu hora local.
+  // La lista de integraciones se pide ya, para que su pantalla salga llena a la primera.
+  useEffect(() => void loadIntegrations().catch(() => undefined), []);
   useEffect(() => void invoke("set_utc_offset", { secs: -new Date().getTimezoneOffset() * 60 }).catch(() => undefined), []);
 
   /** Archivo abierto en el visor (los que nombran Alfred o sus decisiones). */

@@ -4,11 +4,14 @@
 
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
+use std::sync::OnceLock;
 
 const CATALOG: &str = include_str!("integraciones.json");
 
-pub fn catalog() -> Vec<Value> {
-    serde_json::from_str(CATALOG).unwrap_or_default()
+/// Se lee una vez: la pantalla lo consulta por cada integración.
+pub fn catalog() -> &'static [Value] {
+    static READ: OnceLock<Vec<Value>> = OnceLock::new();
+    READ.get_or_init(|| serde_json::from_str(CATALOG).unwrap_or_default())
 }
 
 pub fn exists(id: &str) -> bool {
@@ -22,7 +25,8 @@ fn needs_key(i: &Value) -> bool {
 /// Lo que ve la persona: el catálogo con si está activa, si tiene clave y cómo fue la última conexión.
 pub fn view(on: &BTreeSet<String>, has_key: impl Fn(&str) -> bool, status: &HashMap<String, String>) -> Vec<Value> {
     catalog()
-        .into_iter()
+        .iter()
+        .cloned()
         .map(|mut i| {
             let id = i["id"].as_str().unwrap_or_default().to_owned();
             let key = has_key(&id);
@@ -42,9 +46,10 @@ pub fn view(on: &BTreeSet<String>, has_key: impl Fn(&str) -> bool, status: &Hash
 /// segunda conexión «{id}_cambios» con la misma clave: leer sigue por la de solo lectura y cambiar algo pasa por tarjeta.
 pub fn for_agent(on: &BTreeSet<String>, key: impl Fn(&str) -> Option<String>) -> Vec<Value> {
     catalog()
-        .into_iter()
+        .iter()
         // Las de voz (sin servidor de herramientas) las usa Excubia, no Alfred.
         .filter(|i| i["url"].is_string() && i["id"].as_str().is_some_and(|id| on.contains(id)))
+        .cloned()
         .flat_map(|i| {
             let changes = i["cambios"].is_object().then(|| {
                 let mut c = i.clone();
@@ -86,7 +91,7 @@ mod tests {
     fn el_catalogo_se_lee_y_cada_una_tiene_lo_necesario() {
         let c = catalog();
         assert!(c.len() >= 4);
-        for i in &c {
+        for i in c {
             assert!(i["voz"] == true || i["url"].as_str().is_some_and(|u| u.starts_with("https://") || u.starts_with("excubia://")), "{i}");
             assert!(i["nombre"].is_string() && i["que"].is_string() && i["detalle"].is_string(), "{i}");
         }

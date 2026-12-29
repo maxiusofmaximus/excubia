@@ -1,5 +1,19 @@
-import { describe, expect, it } from "vitest";
-import { engineNote, initials, split, statusText } from "./Integrations";
+import { describe, expect, it, vi } from "vitest";
+import { engineNote, initials, loadIntegrations, split, statusText } from "./Integrations";
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
+describe("pedir la lista", () => {
+  it("una respuesta que llega tarde no pisa a la más nueva", async () => {
+    let late = (_: unknown) => {};
+    invoke.mockReturnValueOnce(new Promise((r) => (late = r))).mockResolvedValueOnce([{ id: "nueva" }]);
+    const first = loadIntegrations();
+    await expect(loadIntegrations()).resolves.toEqual([{ id: "nueva" }]);
+    late([{ id: "vieja" }]);
+    await expect(first).resolves.toEqual([{ id: "nueva" }]);
+  });
+});
 
 describe("estado de una integración", () => {
   it("desactivada o sin saber aún, no dice nada", () => {

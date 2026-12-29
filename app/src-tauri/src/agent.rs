@@ -727,7 +727,9 @@ fn with_accounts(mut list: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
         }
         if let Some(p) = signin(&id) {
             i["clienteIncluido"] = serde_json::json!(p.builtin().is_some() || p.registers());
-            if let Some(c) = crate::oauth::account(&id) {
+            // Solo las que se usan o tienen algo guardado: no se busca en el almacén de Windows por todo el catálogo.
+            let used = i["activa"] == true || i["conClave"] == true;
+            if let Some(c) = used.then(|| crate::oauth::account(&id)).flatten() {
                 i["cuenta"] = serde_json::json!(c);
             }
         }

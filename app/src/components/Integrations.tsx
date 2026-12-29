@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, ExternalLink, KeyRound, Search, X } from "lucide-react";
+import { AudioLines, BookOpenText, BrainCircuit, CalendarDays, Check, Cloud, Database, ExternalLink, GitPullRequest, HardDrive, KeyRound, Mail, Mails, NotebookPen, Palette, Rocket, Search, Server, X, type LucideIcon } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -30,6 +30,22 @@ export interface Integration {
   clienteIncluido?: boolean;
 }
 
+/** La última lista vista: al volver a la pantalla se pinta ya, y se pone al día por detrás. */
+let known: Integration[] = [];
+let changes = 0;
+
+function remember(list: Integration[]): Integration[] {
+  changes++;
+  return (known = list);
+}
+
+/** Pide la lista. Si entre medias la persona cambió algo, vale lo que devolvió su cambio, no esta respuesta. */
+export async function loadIntegrations(): Promise<Integration[]> {
+  const asked = changes;
+  const list = await invoke<Integration[]>("integrations");
+  return asked === changes ? remember(list) : known;
+}
+
 /** Cómo fue la última vez que Alfred la usó, en palabras de la persona (nada si todavía no se sabe). */
 export function statusText(i: Pick<Integration, "activa" | "faltaClave" | "estado">): { text: string; bad: boolean } | undefined {
   if (!i.activa) return undefined;
@@ -42,7 +58,13 @@ export function statusText(i: Pick<Integration, "activa" | "faltaClave" | "estad
 
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-/** Dos letras para reconocerla de un vistazo. Sin logos: casi todas las marcas piden permiso por escrito para usarlos. */
+/** Un dibujo de lo que hace cada una. No son logos: casi todas las marcas ponen condiciones o piden permiso para usarlos. */
+export const ICONS: Record<string, LucideIcon> = {
+  context7: BookOpenText, github: GitPullRequest, supabase: Database, huggingface: BrainCircuit, gmail: Mail, google_drive: HardDrive, outlook: Mails,
+  onedrive: Cloud, google_calendar: CalendarDays, notion: NotebookPen, canva: Palette, vercel: Rocket, aws: Server, elevenlabs: AudioLines,
+};
+
+/** Dos letras, para la que aún no tenga dibujo. */
 export function initials(name: string): string {
   const words = name.split(/\s+/).filter((w) => /^\p{Lu}/u.test(w));
   return words.length > 1 && !/^\p{Lu}{2}/u.test(name) ? words[0][0] + words[1][0] : name.slice(0, 2);
@@ -249,7 +271,8 @@ function Detail({ i, onChange }: { i: Integration; onChange: (list: Integration[
 }
 
 function Tile({ i }: { i: Integration }) {
-  return <span aria-hidden className="grid size-9 shrink-0 place-items-center bg-muted text-sm font-bold">{initials(i.nombre)}</span>;
+  const Icon = ICONS[i.id];
+  return <span aria-hidden className="grid size-9 shrink-0 place-items-center bg-muted text-sm font-bold">{Icon ? <Icon className="size-5" /> : initials(i.nombre)}</span>;
 }
 
 /** Cuántas se dibujan de una vez al explorar: con cientos en el catálogo, el resto sale con «Ver más». */
@@ -257,7 +280,7 @@ const PAGE = 60;
 
 // Servicios que Alfred puede consultar: catálogo revisado (servidores oficiales), la persona activa y pone su clave.
 export function Integrations() {
-  const [list, setList] = useState<Integration[]>([]);
+  const [list, setList] = useState<Integration[]>(known);
   const [engine, setEngine] = useState("claude");
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -265,7 +288,7 @@ export function Integrations() {
   const [openId, setOpenId] = useState<string>();
   const [limit, setLimit] = useState(PAGE);
   useEffect(() => {
-    invoke<Integration[]>("integrations").then(setList).catch((e) => setError(String(e)));
+    loadIntegrations().then(setList).catch((e) => setError(String(e)));
     invoke<string>("agent_engine", { engine: null }).then(setEngine).catch(() => undefined);
   }, []);
   const { connected, explore } = split(list, query, category);
@@ -346,7 +369,7 @@ export function Integrations() {
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
           <Dialog.Content className="fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto border-l-2 border-foreground bg-card p-5 text-foreground outline-none">
             <Dialog.Close aria-label="Cerrar" title="Cerrar" className="absolute top-4 right-4 p-1 text-muted-foreground hover:text-foreground"><X className="size-4" /></Dialog.Close>
-            {opened && <Detail key={opened.id} i={opened} onChange={setList} />}
+            {opened && <Detail key={opened.id} i={opened} onChange={(l) => setList(remember(l))} />}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
