@@ -20,8 +20,9 @@ describe("Seguridad", () => {
   });
 
   it("la firma dice quién, nunca «seguro»", () => {
-    expect(signature({ firma: "Valid", firmante: "Marketing LLC" })).toBe("Firmado por Marketing LLC");
-    expect(signature({ firma: "HashMismatch", firmante: "X" })).toBe("Firma no válida");
+    expect(signature({ ruta: "", firma: "Valid", firmante: "Marketing LLC" })).toBe("Firmado por Marketing LLC");
+    expect(signature({ ruta: "", firma: "HashMismatch", firmante: "X" })).toBe("Firma no válida");
+    expect(signature({ ruta: "C:\\Windows\\wscript.exe", firma: "Valid", firmante: "Microsoft Windows", lanzador: true })).not.toContain("Microsoft");
   });
 
   it("el menú cuenta solo lo no visto", () => {

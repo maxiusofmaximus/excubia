@@ -22,6 +22,7 @@ export interface Program {
   nivel: "atencion" | "revisar" | "normal";
   motivos: string[];
   solo_admin?: boolean;
+  lanzador?: boolean;
   conocido?: boolean;
 }
 export interface News { cuando: number; titulo: string; detalle: string; programa: string; vista: boolean }
@@ -47,7 +48,8 @@ export function arrange(programs: Program[], filter: Filter, query: string): { l
 }
 
 /** Quién lo firma, sin dar a entender que una firma lo hace bueno. */
-export function signature(p: Pick<Program, "firma" | "firmante">): string {
+export function signature(p: Pick<Program, "firma" | "firmante" | "lanzador" | "ruta">): string {
+  if (p.lanzador) return `Orden que lanza ${p.ruta.split("\\").pop()}: la firma de ese programa no dice nada de la orden`;
   if (p.firma === "Valid") return `Firmado por ${p.firmante || "alguien sin nombre"}`;
   if (p.firma === "NotSigned") return "Sin firma";
   if (p.firma === "NoExiste") return "El archivo ya no existe: resto de algo desinstalado";

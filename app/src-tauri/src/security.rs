@@ -83,6 +83,9 @@ struct Program {
     windows: bool,
     nivel: Level,
     motivos: Vec<String>,
+    /// Es una orden que lanza un intérprete: la firma es del intérprete, no de lo que ejecuta.
+    #[serde(default)]
+    lanzador: bool,
     /// Solo se ve con permisos de administrador: es de la última revisión completa.
     #[serde(default)]
     solo_admin: bool,
@@ -410,7 +413,7 @@ fn build(raw: &Raw, files: &HashMap<String, File>, now: u64, root: &str) -> Vec<
         let own = a.t == "wmi" || (HOSTS.contains(&base(&ruta).as_str()) && !args.is_empty());
         let key = if own { format!("orden:{}", a.c.to_lowercase()) } else { ruta.to_lowercase() };
         let label = clean(if a.d.is_empty() { a.n.rsplit('\\').next().unwrap_or(&a.n) } else { &a.d }, 120);
-        let e = all.entry(key).or_insert_with(|| Program { nombre: if own { label.clone() } else { clean(ruta.rsplit('\\').next().unwrap_or(&ruta), 120) }, ruta, ..Default::default() });
+        let e = all.entry(key).or_insert_with(|| Program { nombre: if own { label.clone() } else { clean(ruta.rsplit('\\').next().unwrap_or(&ruta), 120) }, ruta, lanzador: own, ..Default::default() });
         e.arranca.push(Start { tipo: a.t.clone(), nombre: label, orden: redact(&a.c) });
     }
     let unknown = File { estado: "NoSeSabe".into(), ..Default::default() };
@@ -442,7 +445,12 @@ fn news(list: &[Program], installed: &[Installed], m: &mut Memory, now: u64, roo
     for p in list.iter().filter(|p| !p.arranca.is_empty()) {
         if m.vistos.insert(p.id.clone()) && !first && !(p.solo_admin && first_full) && !(p.windows && place(&p.ruta, root) == Place::Windows) {
             let how = match p.arranca[0].tipo.as_str() { "servicio" => "un servicio", "controlador" => "un controlador", "tarea" => "una tarea programada", "wmi" => "WMI", _ => "el inicio de sesión" };
-            let who = if p.firma == "Valid" { format!("Firmado por {}.", p.firmante) } else { "Sin firma válida.".into() };
+            let who = match p.motivos.first() {
+                Some(m) => m.clone(),
+                None if p.lanzador => format!("Lo lanza {}.", base(&p.ruta)),
+                None if p.firma == "Valid" => format!("Firmado por {}.", p.firmante),
+                None => "Sin firma válida.".into(),
+            };
             out.push(News { cuando: now, titulo: format!("{} ahora arranca solo", p.nombre), detalle: format!("Por {how}. {who}"), programa: p.id.clone(), vista: false });
         }
     }
@@ -737,6 +745,9 @@ mod tests {
         let mut list = vec![a.clone()];
         carry(&mut list, vec![hidden, Program { id: "viejo".into(), ..a.clone() }]);
         assert_eq!(list.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["a", "h"]);
+        // La firma de wscript no es la del guion que lanza.
+        let script = Program { id: "s".into(), nombre: "Ayuda".into(), lanzador: true, firma: "Valid".into(), firmante: "Microsoft Windows".into(), ruta: r"C:\Windows\System32\wscript.exe".into(), ..a.clone() };
+        assert!(news(&[script], &[], &mut m, NOW, ROOT)[0].detalle.ends_with("Lo lanza wscript.exe."));
         assert!(news(&[a], &[inst("Dos")], &mut m, NOW, ROOT).is_empty());
     }
 
