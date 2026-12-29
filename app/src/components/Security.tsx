@@ -62,7 +62,7 @@ export function signature(p: Pick<Program, "firma" | "firmante" | "lanzador" | "
 
 /** Lo que se le pide a Alfred: el nombre lo eligió el programa, así que va entre comillas, y él busca los datos con su herramienta. */
 export const question = (p: Pick<Program, "nombre" | "ruta">) =>
-  `Mira en Seguridad el programa «${p.nombre}» (${p.ruta}). Explícame en palabras sencillas qué es, quién lo hace, por qué está en mi PC y si debería preocuparme. Si hace falta, busca en internet. No cambies nada.`;
+  `Busca «${p.nombre}» (${p.ruta}) con programas_ver y explícame en palabras sencillas qué es, quién lo hace, por qué está en mi PC y si debería preocuparme. Si hace falta, busca en internet. No cambies nada.`;
 
 const START: Record<string, string> = { servicio: "Servicio", controlador: "Controlador", tarea: "Tarea programada", inicio: "Al iniciar sesión", wmi: "WMI" };
 const date = (s: number) => new Date(s * 1000).toLocaleString("es", { dateStyle: "medium", timeStyle: "short" });
