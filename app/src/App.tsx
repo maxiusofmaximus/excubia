@@ -208,6 +208,11 @@ export default function App() {
         onProject={(f) => { setProjectFolder(f); setScreen("project"); }} projectOf={projectOf} />
       <main className="flex min-w-0 flex-1 flex-col">
         <NetworkWarning />
+        {aloud.error && (
+          <p role="alert" className="mx-6 mt-3 text-xs text-destructive">
+            {aloud.error} <button onClick={aloud.clear} className="underline">Cerrar</button>
+          </p>
+        )}
         <header className="mx-6 mt-4 flex min-w-0 items-center gap-3">
           <div className="comic-slab flex min-w-0 flex-1 items-center gap-3 px-6 py-2.5" style={{ "--slab-bg": "var(--secondary)" } as React.CSSProperties}>
             <AlfredFace status={session.status} size={44} />
@@ -388,11 +393,6 @@ export default function App() {
                     <ArrowDown className="size-3.5" /> Ir al final
                   </button>
                 )}
-              {aloud.error && (
-                <p role="alert" className="mb-2 text-xs text-destructive">
-                  No pude contarte en voz alta cómo quedó: {aloud.error} <button onClick={aloud.clear} className="underline">Cerrar</button>
-                </p>
-              )}
               <TalkBar talk={talk} onMicSettings={dictation.openSettings} />
               {dict.kind !== "idle" && (
                 <p role="status" className={`mb-2 flex items-center gap-2 text-sm ${dict.kind === "error" ? "text-destructive" : "text-muted-foreground"}`}>

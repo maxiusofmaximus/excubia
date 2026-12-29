@@ -119,7 +119,7 @@ export async function speakText(text: string, onInstall?: (percent: number | und
   // La voz de este PC tarda más en preparar cada trozo: más cortos, para que empiece antes.
   const parts = voice === "pc" ? chunks(speakable(text), 80, 300) : chunks(speakable(text));
   const ask = (i: number) => {
-    const p = i < parts.length ? invoke<string>("voice_speak", { text: parts[i], local: using === "pc" }) : undefined;
+    const p = i < parts.length ? invoke<string>("voice_speak", { text: parts[i], local: using && using === "pc" }) : undefined;
     p?.catch(() => undefined); // el fallo se ve al llegar a ese trozo
     return p;
   };

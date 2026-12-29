@@ -12,7 +12,7 @@ describe("con qué voz se dice", () => {
     vi.mocked(speakText).mockReset().mockRejectedValueOnce("sin créditos").mockResolvedValue();
     const warn = vi.fn();
     await sayAloud("Hecho.", warn);
-    expect(warn).toHaveBeenCalledWith("sin créditos");
+    expect(warn).toHaveBeenCalledWith("ElevenLabs no pudo hablar y usé la voz de este PC. sin créditos");
     expect(vi.mocked(speakText).mock.calls.map((c) => c[2])).toEqual(["nube", "pc"]);
   });
   it("sin ElevenLabs, la de este PC a la primera", async () => {

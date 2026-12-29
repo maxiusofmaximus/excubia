@@ -31,27 +31,28 @@ export class Aloud {
   }
 }
 
+const reason = (why: unknown) => String(why instanceof Error ? why.message : why);
+
 /** Lo dice sin preguntar nada, que puede no haber nadie delante. Si ElevenLabs falla, avisa y sigue con la voz de este PC. */
-export async function sayAloud(text: string, warn: (why: unknown) => void): Promise<void> {
+export async function sayAloud(text: string, warn: (message: string) => void): Promise<void> {
   if (await invoke<boolean>("voice_cloud").catch(() => false)) {
     try {
       return await speakText(text, undefined, "nube");
     } catch (why) {
-      warn(why);
+      warn(`ElevenLabs no pudo hablar y usé la voz de este PC. ${reason(why)}`);
     }
   }
   await speakText(text, undefined, "pc");
 }
 
 /** Al terminar una petición, Alfred cuenta en voz alta cómo quedó, si está activado. `quiet`: ya se habla con él.
- *  Devuelve por qué no pudo hablar la última vez, si falló. */
+ *  Devuelve el aviso de la última vez, si algo falló. */
 export function useAloud(quiet: boolean): { error?: string; clear: () => void } {
   const [error, setError] = useState<string>();
   const silent = useRef(quiet);
   silent.current = quiet;
   useEffect(() => {
     const state = new Aloud();
-    const warn = (why: unknown) => setError(String(why instanceof Error ? why.message : why));
     const off = listen<AloudEvent>("agent", (e) => {
       const text = state.on(e.payload);
       if (!text || silent.current) return;
@@ -59,9 +60,9 @@ export function useAloud(quiet: boolean): { error?: string; clear: () => void } 
         .then((on) => {
           if (!on || silent.current) return;
           setError(undefined);
-          return sayAloud(text, warn);
+          return sayAloud(text, setError);
         })
-        .catch(warn);
+        .catch((why) => setError(`No pude contarte en voz alta cómo quedó. ${reason(why)}`));
     });
     return () => void off.then((f) => f());
   }, []);
