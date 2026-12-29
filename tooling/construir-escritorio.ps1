@@ -17,7 +17,7 @@ foreach ($p in @(@{ File = '.env.google'; Name = 'Google'; App = 'Gmail' }, @{ F
     }
 }
 
-$installer = Join-Path $root 'app\src-tauri\target\release\bundle\nsis\Excubia_3.2.0-alpha.1_x64-setup.exe'
+$installer = Join-Path $root 'app\src-tauri\target\release\bundle\nsis\Excubia_3.2.0-alpha.2_x64-setup.exe'
 $before = if (Test-Path $installer) { (Get-Item $installer).LastWriteTime } else { [datetime]::MinValue }
 
 # Ejecuta un paso, guarda su salida y, si falla, enseña lo que importa del error.
