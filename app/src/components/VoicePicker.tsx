@@ -77,7 +77,7 @@ export function VoiceSettings() {
     <div>
       <h2 className="comic-title text-lg">Voz</h2>
       <p className="mt-1 mb-3 max-w-3xl text-sm text-muted-foreground">
-        El dictado y la lectura en voz alta se hacen en este PC, gratis y sin enviar nada a internet. Si activas ElevenLabs en Integraciones, se usa su voz.
+        El dictado y la lectura en voz alta se hacen en este PC, gratis y sin enviar nada a internet. Alfred habla con la voz de Windows; las numeradas suenan más naturales y se descargan una vez. Si activas ElevenLabs en Integraciones, se usa su voz.
       </p>
       <VoicePicker />
       <p className="mt-3 max-w-3xl text-xs text-muted-foreground">

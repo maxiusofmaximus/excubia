@@ -11,6 +11,7 @@ mod oauth;
 mod security;
 mod mic;
 mod voice;
+mod winvoice;
 mod webview_fix;
 
 use tauri::menu::{Menu, MenuItem};

@@ -349,15 +349,67 @@ pub fn speak(data_dir: &Path, text: &str, voice: u8) -> Result<Vec<u8>, String> 
     }
 }
 
-/// La voz de este PC que eligió la persona.
-pub fn voice(data_dir: &Path) -> u8 {
-    std::fs::read_to_string(dir(data_dir).join("voz-elegida.txt")).ok().and_then(|v| v.trim().parse().ok()).filter(|v| *v < VOICES).unwrap_or(0)
+/// Con qué lee este PC: una voz de Windows (de fábrica) o una de las que se descargan (0 a 9).
+#[derive(Debug, PartialEq)]
+pub enum Voice {
+    Windows(String),
+    Model(u8),
+}
+
+const WINDOWS: &str = "windows:";
+
+impl Voice {
+    pub fn id(&self) -> String {
+        match self {
+            Voice::Windows(name) => format!("{WINDOWS}{name}"),
+            Voice::Model(v) => v.to_string(),
+        }
+    }
+
+    fn parse(id: &str, windows: &[crate::winvoice::Voice]) -> Option<Self> {
+        match id.strip_prefix(WINDOWS) {
+            Some(name) => windows.iter().any(|v| v.name == name).then(|| Voice::Windows(name.to_owned())),
+            None => id.parse().ok().filter(|v| *v < VOICES).map(Voice::Model),
+        }
+    }
+}
+
+/// La voz de este PC: la que eligió la persona; si no eligió, la de Windows en español; sin ella, la que se descarga.
+pub fn voice(data_dir: &Path) -> Voice {
+    let windows = crate::winvoice::voices();
+    let chosen = std::fs::read_to_string(dir(data_dir).join("voz-elegida.txt")).ok().and_then(|id| Voice::parse(id.trim(), &windows));
+    chosen
+        .or_else(|| crate::winvoice::pick(&windows, &crate::winvoice::region()).map(|v| Voice::Windows(v.name.clone())))
+        .unwrap_or(Voice::Model(0))
+}
+
+/// Si la voz elegida puede hablar ya, sin descargar nada.
+pub fn can_speak(data_dir: &Path) -> bool {
+    matches!(voice(data_dir), Voice::Windows(_)) || speech_ready(data_dir)
+}
+
+/// Lee un texto con la voz de este PC.
+pub fn speak_local(data_dir: &Path, text: &str) -> Result<Vec<u8>, String> {
+    match voice(data_dir) {
+        Voice::Windows(name) => crate::winvoice::speak(&name, text),
+        Voice::Model(v) => speak(data_dir, text, v),
+    }
+}
+
+/// Las voces de este PC, con su nombre: primero las de Windows.
+pub fn voice_names(data_dir: &Path) -> Vec<(String, String)> {
+    let extra = if speech_ready(data_dir) { "" } else { " (se descarga)" };
+    let windows = crate::winvoice::voices().into_iter().map(|v| {
+        let short = v.name.trim_start_matches("Microsoft ").to_owned();
+        (Voice::Windows(v.name).id(), format!("{short}, de Windows ({})", v.language))
+    });
+    windows.chain((0..VOICES).map(|v| (v.to_string(), format!("Voz {}{extra}", v + 1)))).collect()
 }
 
 pub fn choose_voice(data_dir: &Path, id: &str) -> Result<(), String> {
-    let v = id.parse::<u8>().ok().filter(|v| *v < VOICES).ok_or("Esa voz no existe.")?;
+    let v = Voice::parse(id, &crate::winvoice::voices()).ok_or("Esa voz no existe.")?;
     std::fs::create_dir_all(dir(data_dir)).map_err(|e| e.to_string())?;
-    std::fs::write(dir(data_dir).join("voz-elegida.txt"), v.to_string()).map_err(|e| e.to_string())
+    std::fs::write(dir(data_dir).join("voz-elegida.txt"), v.id()).map_err(|e| e.to_string())
 }
 
 /// Nombre de un archivo de paso que no choca con otro.

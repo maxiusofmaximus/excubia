@@ -535,11 +535,11 @@ pub async fn voice_speak(app: AppHandle, text: String) -> Result<String, String>
     let dir = data_dir(&app)?;
     let cloud = hub(&app.state::<AgentState>())?.integration_ready(crate::elevenlabs::ID);
     let audio = tauri::async_runtime::spawn_blocking(move || {
-        let local = || crate::voice::speak(&dir, &text, crate::voice::voice(&dir));
+        let local = || crate::voice::speak_local(&dir, &text);
         if !cloud {
             return local();
         }
-        crate::elevenlabs::speak(&dir, &text).or_else(|why| if crate::voice::speech_ready(&dir) { local() } else { Err(why) })
+        crate::elevenlabs::speak(&dir, &text).or_else(|why| if crate::voice::can_speak(&dir) { local() } else { Err(why) })
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -552,8 +552,9 @@ pub async fn voice_list(app: AppHandle) -> Result<serde_json::Value, String> {
     if hub(&app.state::<AgentState>())?.integration_ready(crate::elevenlabs::ID) {
         return with_voice(&app, |dir| Ok(json!({ "nube": true, "voces": crate::elevenlabs::voices(&dir)?, "elegida": crate::elevenlabs::voice(&dir) }))).await;
     }
-    let voices: Vec<_> = (0..crate::voice::VOICES).map(|v| json!({ "id": v.to_string(), "nombre": format!("Voz {}", v + 1) })).collect();
-    Ok(json!({ "nube": false, "voces": voices, "elegida": crate::voice::voice(&data_dir(&app)?).to_string() }))
+    let dir = data_dir(&app)?;
+    let voices: Vec<_> = crate::voice::voice_names(&dir).into_iter().map(|(id, name)| json!({ "id": id, "nombre": name })).collect();
+    Ok(json!({ "nube": false, "voces": voices, "elegida": crate::voice::voice(&dir).id() }))
 }
 
 /// Entrar con la cuenta de ElevenLabs en el navegador; al volver queda activa.
@@ -590,7 +591,7 @@ pub async fn voice_prepare(app: AppHandle) -> Result<(), String> {
 /// Si la voz de este PC está descargada.
 #[tauri::command(async)]
 pub fn voice_speech_status(app: AppHandle) -> Result<bool, String> {
-    Ok(crate::voice::speech_ready(&data_dir(&app)?))
+    Ok(crate::voice::can_speak(&data_dir(&app)?))
 }
 
 /// Descarga la voz de este PC (~130 MB, con hash comprobado). Avisa del progreso con «voice_speech_install».
