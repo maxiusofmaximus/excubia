@@ -101,6 +101,8 @@ pub struct Hub {
     transcriber: Mutex<Option<Transcriber>>,
     /// Claves de las integraciones (las guarda la app de escritorio en el almacén de Windows).
     secrets: Mutex<Option<Secrets>>,
+    /// Si hay clave guardada, sin renovarla por internet: para pintar la pantalla.
+    secret_check: Mutex<Option<SecretCheck>>,
     /// Los historiales ya leídos, con el tamaño y la fecha que tenía su archivo: la lista de conversaciones, los
     /// proyectos y los gastos los piden todos a cada cambio. Si el archivo cambió, se vuelve a leer.
     read: Mutex<HashMap<String, (u64, SystemTime, Arc<Vec<Value>>)>>,
@@ -108,6 +110,8 @@ pub struct Hub {
 
 /// Da la clave guardada de una integración, si hay.
 pub type Secrets = std::sync::Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+/// Dice si una integración tiene clave guardada, sin darla.
+pub type SecretCheck = std::sync::Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// Convierte un WAV en texto.
 pub type Transcriber = std::sync::Arc<dyn Fn(&[u8]) -> Result<String, String> + Send + Sync>;
@@ -426,7 +430,7 @@ impl Hub {
     pub fn new() -> (Self, mpsc::UnboundedReceiver<Value>) {
         let (events, _) = broadcast::channel(1024);
         let (inbound, rx) = mpsc::unbounded_channel();
-        (Self { events, inbound, state: Mutex::default(), dir: None, seq: AtomicU64::new(0), transcriber: Mutex::default(), secrets: Mutex::default(), read: Mutex::default() }, rx)
+        (Self { events, inbound, state: Mutex::default(), dir: None, seq: AtomicU64::new(0), transcriber: Mutex::default(), secrets: Mutex::default(), secret_check: Mutex::default(), read: Mutex::default() }, rx)
     }
 
     /// Como `new`, pero guarda las conversaciones en `conversaciones/` junto a `legacy` y las recupera al
@@ -613,6 +617,25 @@ impl Hub {
         *self.secrets.lock().unwrap_or_else(PoisonError::into_inner) = Some(f);
     }
 
+    pub fn set_secret_check(&self, f: SecretCheck) {
+        *self.secret_check.lock().unwrap_or_else(PoisonError::into_inner) = Some(f);
+    }
+
+    fn has_secret(&self, id: &str) -> bool {
+        let f = self.secret_check.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        f.map_or_else(|| self.secret(id).is_some(), |f| f(id))
+    }
+
+    /// Renueva a la vez los pases de las integraciones activas: así un turno espera por el más lento, no por la suma.
+    pub fn renew_integrations(&self) {
+        let on = self.lock().integrations.clone();
+        std::thread::scope(|s| {
+            for id in &on {
+                s.spawn(move || self.secret(id));
+            }
+        });
+    }
+
     fn secret(&self, id: &str) -> Option<String> {
         let f = self.secrets.lock().unwrap_or_else(PoisonError::into_inner).clone();
         f.and_then(|f| f(id))
@@ -641,7 +664,7 @@ impl Hub {
             let s = self.lock();
             (s.integrations.clone(), s.integration_status.clone())
         };
-        integrations::view(&on, |id| self.secret(id).is_some(), &status)
+        integrations::view(&on, |id| self.has_secret(id), &status)
     }
 
     /// Activa o desactiva una integración del catálogo y lo guarda. Vale desde el turno siguiente.
@@ -1200,6 +1223,7 @@ impl Hub {
             msg["decisions"] = json!(recent.iter().map(|d| json!({ "pregunta": d["pregunta"], "respuesta": d["respuesta"], "fecha": d["fecha"] })).collect::<Vec<_>>());
         }
         let on = self.lock().integrations.clone();
+        self.renew_integrations();
         let connected = integrations::for_agent(&on, |id| self.secret(id));
         if !connected.is_empty() {
             // Las integraciones activas, con su clave: solo viajan al agente (no se guardan ni se publican).
@@ -1729,6 +1753,29 @@ mod tests {
             e["conversationId"] = json!(cid);
             hub.publish(e);
         }
+    }
+
+    #[test]
+    fn la_lista_de_integraciones_no_renueva_pases_y_un_turno_los_renueva_a_la_vez() {
+        let (hub, _rx) = Hub::with_store(temp_store("pases"));
+        for id in ["github", "supabase", "vercel"] {
+            assert!(hub.set_integration(id, true));
+        }
+        // Solo se pasa si las tres coinciden: en fila, la primera esperaría para siempre.
+        let together = Arc::new(std::sync::Barrier::new(3));
+        let asked = Arc::new(AtomicU64::new(0));
+        let (b, n) = (together.clone(), asked.clone());
+        hub.set_secrets(Arc::new(move |_: &str| {
+            n.fetch_add(1, Ordering::Relaxed);
+            b.wait();
+            Some("pase".to_owned())
+        }));
+        hub.set_secret_check(Arc::new(|id: &str| id == "github"));
+        let list = hub.integrations();
+        assert_eq!(asked.load(Ordering::Relaxed), 0);
+        assert!(list.iter().all(|i| i["conClave"] == (i["id"] == "github")));
+        hub.renew_integrations();
+        assert_eq!(asked.load(Ordering::Relaxed), 3);
     }
 
     #[test]

@@ -132,6 +132,10 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     }));
     // Claves de las integraciones: del almacén de Windows, solo al armar cada turno.
     hub.set_secrets(Arc::new(|id: &str| if let Some(p) = signin(id) { crate::oauth::access_token(p, id) } else { crate::integration_keys::load(id) }));
+    hub.set_secret_check(Arc::new(|id: &str| if signin(id).is_some() { crate::oauth::connected(id) } else { crate::integration_keys::load(id).is_some() }));
+    // Los pases de las cuentas se renuevan ya, para que el primer mensaje no espere por ellos.
+    let early = hub.clone();
+    std::thread::spawn(move || early.renew_integrations());
     let preview_app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Ok(p) = excubia_server::preview::Preview::start().await {

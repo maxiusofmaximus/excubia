@@ -5,10 +5,10 @@
 use crate::integration_keys;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Lo que se espera a que la persona termine en el navegador: crear la cuenta o recibir un código por correo tarda.
@@ -248,6 +248,24 @@ fn pasted(raw: &str) -> Option<String> {
     (!raw.is_empty() && !raw.starts_with('{')).then(|| raw.to_owned())
 }
 
+/// Las que el servicio ya no acepta (la persona retiró el permiso o caducó): hay que volver a entrar.
+static DENIED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn set_denied(id: &str, denied: bool) {
+    let mut g = DENIED.lock().unwrap_or_else(|e| e.into_inner());
+    if denied { g.insert(id.to_owned()) } else { g.remove(id) };
+}
+
+/// El servicio dice que el permiso ya no vale; estar sin internet o que el servicio falle no cuenta.
+fn is_denied(answer: &Value) -> bool {
+    matches!(answer["error"].as_str(), Some("invalid_grant" | "invalid_client" | "unauthorized_client"))
+}
+
+/// Si hay una cuenta guardada que siga valiendo, sin preguntar por internet: la pantalla lo pide de todas a la vez.
+pub fn connected(id: &str) -> bool {
+    !DENIED.lock().unwrap_or_else(|e| e.into_inner()).contains(id) && integration_keys::load(id).is_some()
+}
+
 /// Con qué cuenta está conectada (para la pantalla), si lo está.
 pub fn account(id: &str) -> Option<String> {
     stored(id)?["cuenta"].as_str().map(str::to_owned)
@@ -424,6 +442,7 @@ pub fn connect(p: &'static Provider, id: &str, client_id: &str, client_secret: &
     let cuenta = email(p, access.to_owned())?;
     let blob = json!({ "cliente": client_id, "secreto": client_secret, "refresh": refresh, "cuenta": cuenta });
     integration_keys::store(id, &blob.to_string())?;
+    set_denied(id, false);
     let secs = tok["expires_in"].as_u64().unwrap_or(3600);
     cache(id, Some((access.to_owned(), Instant::now() + Duration::from_secs(secs.saturating_sub(120)))));
     Ok(cuenta)
@@ -434,9 +453,11 @@ pub fn access_token(p: &'static Provider, id: &str) -> Option<String> {
     if let Some(t) = cached(id) {
         return Some(t);
     }
-    // De una en una: si dos conexiones renuevan a la vez, el servicio cambia el permiso y la segunda lo perdería.
-    static RENEWING: Mutex<()> = Mutex::new(());
-    let _one = RENEWING.lock().unwrap_or_else(|e| e.into_inner());
+    // Cada cuenta, de una en una: si dos conexiones la renuevan a la vez, el servicio cambia el permiso y la segunda lo
+    // perdería. Cuentas distintas sí van a la vez: en fila, con catorce, eran más de diez segundos.
+    static RENEWING: Mutex<BTreeMap<String, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+    let mine = RENEWING.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_owned()).or_default().clone();
+    let _one = mine.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(t) = cached(id) {
         return Some(t);
     }
@@ -454,6 +475,7 @@ pub fn access_token(p: &'static Provider, id: &str) -> Option<String> {
     }
     body.extend(p.resource.map(|r| ("resource", r)));
     let tok = post(p.token, form(&body)).ok()?;
+    set_denied(id, is_denied(&tok));
     let access = tok["access_token"].as_str()?.to_owned();
     // Microsoft (y los de registro automático) cambia el permiso en cada renovación: se guarda el nuevo.
     if let Some(r) = tok["refresh_token"].as_str().filter(|r| Some(*r) != s["refresh"].as_str()) {
@@ -477,6 +499,7 @@ pub fn disconnect(p: &'static Provider, id: &str, shared: bool) -> Result<(), St
         }
     }
     cache(id, None);
+    set_denied(id, false);
     integration_keys::remove(id)
 }
 
@@ -547,6 +570,14 @@ mod tests {
         assert_eq!(pasted(" sbp_x ").as_deref(), Some("sbp_x"));
         assert!(pasted("{\"refresh\":\"r\"}").is_none() && pasted(" ").is_none());
         assert!(!SUPABASE.scopes.contains("secrets"));
+    }
+
+    #[test]
+    fn solo_un_permiso_rechazado_pide_volver_a_entrar() {
+        assert!(super::is_denied(&serde_json::json!({ "error": "invalid_grant" })));
+        for other in [serde_json::json!(null), serde_json::json!({ "error": "temporarily_unavailable" }), serde_json::json!({ "access_token": "x" })] {
+            assert!(!super::is_denied(&other), "{other}");
+        }
     }
 
     #[test]
