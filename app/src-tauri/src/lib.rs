@@ -121,6 +121,7 @@ pub fn run() {
             agent::conversation_bring_copy,
             agent::folder_is_git,
             agent::conversation_general,
+            agent::conversation_continue_in,
             agent::preview_url,
             agent::profile,
             agent::integrations,

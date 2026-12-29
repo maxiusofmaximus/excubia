@@ -346,7 +346,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
       const note = driveNote(toolName, input) ?? (await recipientNote(toolName, typeof input.code === "string" ? { to: codeAddresses(input.code) } : input, msg.integrations).catch(() => undefined));
       return note ? `${reason}\n${note}` : reason;
     };
-    const external = /^mcp__/.test(toolName) && !toolName.startsWith("mcp__excubia__");
+    // Un programa de Opencode («execute») puede usar integraciones o internet: se decide como ellas, con tarjeta si no solo lee.
+    const external = toolName === "execute" || (/^mcp__/.test(toolName) && !toolName.startsWith("mcp__excubia__"));
     if ((msg.project?.plan || msg.general) && !reads && !planAllows(toolName, input)) {
       // Sin carpeta, un comando fuera de la lista de lectura o una herramienta de una cuenta (enviar un correo) se
       // puede permitir a mano: la lista blanca crece solo con lo que la persona aprueba. Editar archivos, no.
@@ -356,6 +357,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
           emit({ type: "denied", tool: toolName, summary: summarize(input), reason: d.reason });
           return { behavior: "deny", message: `${d.reason} No lo intentes por otro camino; dilo en tu respuesta.` };
         }
+        if (toolName === "execute" && d.kind === "allow") return { behavior: "allow", updatedInput: input };
         const rule = d.kind === "ask" ? d.rule : shell ? commandRule(String(input.command ?? "")) : undefined;
         if (rule && !erases && allowedAlways(rule)) return { behavior: "allow", updatedInput: input };
         const why = d.kind === "ask" ? d.reason : "Alfred quiere ejecutar este comando en tu PC y Excubia no puede asegurar que solo mire. Si lo permites, se ejecuta tal cual.";
@@ -442,6 +444,14 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         const one = calls.length === 1 ? simpleCall(code) : undefined;
         for (const c of calls) if ((await canUseTool(c, one?.tool === c ? one.input : { code })).behavior !== "allow") { verdict = "deny"; break; }
         decidedCode.set(code, verdict);
+        return verdict;
+      }
+      // Los programas que no se pueden leer por herramientas también se piden una vez por cada una: una sola tarjeta.
+      if (tool === "execute" && typeof input.code === "string") {
+        const before = decidedCode.get(input.code);
+        if (before) return before;
+        const verdict = (await canUseTool(tool, input)).behavior === "allow" ? "allow" : "deny";
+        decidedCode.set(input.code, verdict);
         return verdict;
       }
       const named = integrationToolName(tool, (msg.integrations ?? []).map((i) => i.id));

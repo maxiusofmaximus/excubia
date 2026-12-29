@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decide, integrationTool } from "./policy.ts";
 import { acpServersFor, codexConfigFor, executeCalls, integrationStates, integrationsKey, mcpServersFor } from "./integrations.ts";
-import { integrationToolName } from "./integrations.ts";
+import { integrationToolName, onlyDownloads } from "./integrations.ts";
 
 const gh = { id: "github", url: "https://api.githubcopilot.com/mcp/", headers: { Authorization: "Bearer x", "X-MCP-Readonly": "true" }, lectura: true, libres: [] };
 const hf = { id: "huggingface", url: "https://huggingface.co/mcp", headers: {}, lectura: false, libres: ["hub_repo_details"] };
@@ -106,5 +106,32 @@ describe("Google Drive", () => {
     }
     expect(ask("share_file")).toMatchObject({ reason: expect.stringContaining("compartir un archivo de tu Drive") });
     expect(ask("create_file")).toHaveProperty("rule");
+  });
+});
+
+describe("programas de Opencode que Excubia no lee herramienta por herramienta", () => {
+  const down = 'const r = await fetch("https://api.github.com/users/x/repos", {headers: {"User-Agent": "alfred"}}); return await r.json();';
+  const mixed = 'const me = await tools.github.get_me({}); const r = await fetch("https://api.github.com/users/x"); return [me, r.status];';
+  it("bajar páginas públicas pasa, como WebFetch", () => {
+    expect(onlyDownloads(down)).toBe(true);
+    expect(decide("execute", { code: down }, "D:\\p").kind).toBe("allow");
+  });
+  it("enviar datos, la red de casa, lo escondido o las integraciones, no", () => {
+    for (const code of [
+      'await fetch("https://x.com", {method: "POST", body: "a"})',
+      'await fetch("https://x.com", {["met"+"hod"]: "POST"})',
+      'const f = fetch; await f("https://x.com")',
+      'await fetch("http://192.168.1.1/admin")',
+      'await fetch("https://localhost:3000")',
+      'require("fs"); await fetch("https://x.com")',
+      mixed,
+      "return 1",
+    ]) expect(onlyDownloads(code), code).toBe(false);
+  });
+  it("lo demás pregunta sin «Siempre», y con integraciones también en «Sin preguntar»", () => {
+    const d = decide("execute", { code: mixed }, "D:\\p");
+    expect(d.kind === "ask" && d.rule === undefined && d.reason.includes("integraciones")).toBe(true);
+    expect(decide("execute", { code: mixed }, "D:\\p", { mode: "libre" }).kind).toBe("ask");
+    expect(decide("execute", { code: "return 1" }, "D:\\p", { mode: "libre" }).kind).toBe("allow");
   });
 });

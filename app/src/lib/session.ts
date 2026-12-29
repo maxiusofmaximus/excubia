@@ -45,6 +45,7 @@ export type AgentEvent =
   | { type: "user"; text: string; origin?: string; folder?: string; carried?: number; answersCarried?: number }
   | { type: "queued"; text: string; origin?: string }
   | { type: "queue_cleared"; origin?: string }
+  | { type: "folder_changed"; folder: string }
   | { type: "worktree"; branch: string; root: string; cwd: string; path: string }
   | { type: "worktree_done"; merged?: boolean }
   | { type: "device_paired"; deviceId: string }
@@ -152,6 +153,8 @@ function reduceEvent(s0: Session, e: AgentEvent): Session {
       return { ...s, folder: e.folder ?? s.folder, /* La petición de carpeta puede llegar antes que el mensaje. */ status: s.approvals.length ? "blocked" : "working", engineError: undefined, check: undefined, problems: [], ready: e.answersCarried === undefined ? 0 : Math.max(0, s.ready - e.answersCarried), queued: e.carried === undefined ? [] : s.queued.slice(e.carried), copyBrought: false, started: false, thread: [...s.thread, { kind: "user", text: e.text, ...(e.origin === "juez" ? { auto: true } : {}) }] };
     case "queued":
       return { ...s, queued: [...s.queued, e.text] };
+    case "folder_changed":
+      return { ...s, folder: e.folder };
     case "worktree":
       return { ...s, copy: { branch: e.branch, root: e.root }, copyBrought: false };
     case "worktree_done":

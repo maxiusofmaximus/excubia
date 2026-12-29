@@ -56,6 +56,18 @@ export function executeCalls(code: string): string[] | undefined {
 }
 
 /**
+ * Un programa de Opencode que solo descarga páginas públicas (`fetch` sin método ni cuerpo, sin integraciones ni nada
+ * del PC): es lo mismo que WebFetch, que no pide permiso. Lo de la red de casa o lo que no se entiende, no.
+ */
+export function onlyDownloads(code: string): boolean {
+  if (/\b(tools|require|import|process|eval|Function|globalThis|constructor|Deno|Bun|WebSocket|XMLHttpRequest|EventSource|sendBeacon|method|body|authorization|cookie)\b/i.test(code)) return false;
+  if (/\\[ux]|\[\s*(["'`])[^\]]*\1\s*\+/.test(code)) return false; // nombres escondidos («["met"+"hod"]», «\u006d…»)
+  if (/\b(localhost|0\.0\.0\.0|127\.|10\.\d|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)|\[::|\bhttp:\/\/|\bfile:/i.test(code)) return false;
+  const uses = code.match(/\bfetch\b/g)?.length ?? 0;
+  return uses > 0 && uses === (code.match(/\bfetch\s*\(/g)?.length ?? 0) && /https:\/\//.test(code);
+}
+
+/**
  * Opencode nombra las herramientas MCP «servidor_herramienta» («gmail_excubia_create_draft»). Con el id de una
  * integración activa delante, se decide como «mcp__servidor__herramienta» (con su tarjeta); si no, como venía.
  * Sin esto, en «Sin preguntar» una herramienta así pasaba como desconocida, también enviar un correo.

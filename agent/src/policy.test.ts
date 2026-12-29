@@ -371,3 +371,19 @@ describe("isScript", () => {
     for (const command of ["npm install vite", "git commit -m 'if (x) { y }'", "Get-ChildItem | ForEach-Object { $_.Name }", "Get-ChildItem -Force C:\\a", "winget install Git.Git"]) expect(isScript(command)).toBe(false);
   });
 });
+
+describe("una barra pegada a un texto", () => {
+  it("no es la raíz del disco, pero escribir en la raíz sigue preguntando", () => {
+    const mira = "$items = ($t.tree | ForEach-Object { $_.path + '/' }) -join ', '\n$items | Set-Content (Join-Path $env:TEMP 'a.txt')";
+    expect(decide("PowerShell", { command: mira }, "D:\\p").kind).toBe("allow");
+    expect(decide("PowerShell", { command: "Copy-Item a.txt C:\\" }, "D:\\p").kind).toBe("ask");
+    expect(decide("PowerShell", { command: "Copy-Item a.txt /" }, "D:\\p").kind).toBe("ask");
+  });
+});
+
+describe("webs alojadas en Vercel", () => {
+  it("leerlas no es desplegar; desplegar sigue preguntando", () => {
+    expect(decide("PowerShell", { command: "Invoke-WebRequest -Uri 'https://satispage.vercel.app' -UseBasicParsing" }, "D:\\p").kind).toBe("allow");
+    for (const command of ["vercel --prod", "npx vercel", "vercel alias set a satispage.vercel.app"]) expect(decide("PowerShell", { command }, "D:\\p").kind, command).toBe("ask");
+  });
+});

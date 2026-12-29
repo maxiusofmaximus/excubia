@@ -389,6 +389,7 @@ fn hub_error(e: &HubError) -> Response {
         HubError::NoConversation => refuse(StatusCode::NOT_FOUND, "no_conversation"),
         HubError::NotPending => refuse(StatusCode::CONFLICT, "already_answered"),
         HubError::Busy => refuse(StatusCode::CONFLICT, "busy"),
+        HubError::HasFolder => refuse(StatusCode::CONFLICT, "has_folder"),
         HubError::AgentGone => refuse(StatusCode::SERVICE_UNAVAILABLE, "agent_gone"),
         HubError::NoProject => refuse(StatusCode::NOT_FOUND, "no_project"),
         HubError::Copy(m) => (StatusCode::CONFLICT, Json(json!({ "error": "copy", "message": m }))).into_response(),

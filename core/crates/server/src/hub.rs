@@ -23,6 +23,8 @@ pub enum HubError {
     NotPending,
     #[error("no hay carpeta: elige una para empezar la conversación")]
     NoFolder,
+    #[error("esa conversación ya tiene su carpeta")]
+    HasFolder,
     #[error("esa conversación no existe")]
     NoConversation,
     #[error("el agente no está disponible")]
@@ -184,7 +186,7 @@ fn moved_since_session(history: &[Value], engine: &str) -> bool {
         return true;
     }
     // Cambió de carpeta (copia) o el motor perdió la sesión: se sigue con un resumen.
-    last(&|e| matches!(kind(e), Some("worktree") | Some("worktree_done") | Some("session_lost"))).is_some_and(|moved| moved > session)
+    last(&|e| matches!(kind(e), Some("worktree") | Some("worktree_done") | Some("folder_changed") | Some("session_lost"))).is_some_and(|moved| moved > session)
 }
 
 /// El motor dice que ya no tiene esa sesión (cambio de motor, sesión borrada…).
@@ -703,6 +705,40 @@ impl Hub {
             }
         }
         let _ = self.events.send(json!({ "type": "conversation", "id": conversation, "general": true }));
+        Ok(())
+    }
+
+    /// Seguir una conversación «Sin carpeta» en una carpeta: Alfred ya puede trabajar allí. Su motor guarda la sesión por
+    /// carpeta, así que en el siguiente mensaje recibe un resumen de lo hablado.
+    pub fn continue_in(&self, conversation: &str, folder: &str) -> Result<(), HubError> {
+        let folder = folder.trim();
+        if folder.is_empty() || !std::path::Path::new(folder).is_dir() {
+            return Err(HubError::NoFolder);
+        }
+        {
+            let mut s = self.lock();
+            if s.running.contains(conversation) {
+                return Err(HubError::Busy);
+            }
+            let m = s.conversations.get_mut(conversation).ok_or(HubError::NoConversation)?;
+            if !m.general {
+                return Err(HubError::HasFolder);
+            }
+            m.general = false;
+            m.folder = folder.to_owned();
+        }
+        if let Some(path) = self.file(conversation) {
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            if let Some((first, rest)) = text.split_once('\n') {
+                if let Ok(mut meta) = serde_json::from_str::<Value>(first) {
+                    meta["general"] = json!(false);
+                    meta["folder"] = json!(folder);
+                    let _ = std::fs::write(&path, format!("{meta}\n{rest}"));
+                }
+            }
+        }
+        self.publish(json!({ "type": "folder_changed", "conversationId": conversation, "folder": folder }));
+        let _ = self.events.send(json!({ "type": "conversation", "id": conversation, "folder": folder, "general": false }));
         Ok(())
     }
 
@@ -2120,6 +2156,30 @@ mod tests {
         again.prompt("sigue", Some(&other), None, "escritorio").unwrap();
         let sent = rx.try_recv().unwrap();
         assert_eq!((sent["general"].clone(), sent["sessionId"].clone(), sent["folder"].clone()), (json!(true), json!("s9"), json!("D:\\propinas")));
+    }
+
+    #[test]
+    fn a_conversation_without_folder_can_continue_in_one() {
+        let path = temp_store("sigue-en-carpeta");
+        let target = path.with_file_name("sigue-destino");
+        std::fs::create_dir_all(&target).unwrap();
+        let target = target.to_string_lossy().into_owned();
+        let (hub, mut rx) = Hub::with_store(path.clone());
+        let id = hub.prompt("hazme un portafolio", None, None, "escritorio").unwrap();
+        let _ = rx.try_recv();
+        assert!(matches!(hub.continue_in(&id, &target), Err(HubError::Busy)));
+        reply(&hub, &id, &[json!({ "type": "session", "sessionId": "s1" }), json!({ "type": "text", "text": "¿Repo nuevo?" }), json!({ "type": "done" })]);
+        assert!(matches!(hub.continue_in(&id, "Z:\\no\\existe"), Err(HubError::NoFolder)));
+        hub.continue_in(&id, &target).unwrap();
+        assert!(matches!(hub.continue_in(&id, &target), Err(HubError::HasFolder)));
+        drop(hub);
+        // También tras reiniciar: en la carpeta, sin la sesión vieja y con lo hablado delante.
+        let (again, mut rx) = Hub::with_store(path);
+        again.prompt("sí, nuevo", Some(&id), None, "escritorio").unwrap();
+        let sent = rx.try_recv().unwrap();
+        assert_eq!(sent["folder"], json!(target));
+        assert!(sent.get("general").is_none() && sent.get("sessionId").is_none());
+        assert!(sent["text"].as_str().unwrap().contains("¿Repo nuevo?"));
     }
 
     #[test]

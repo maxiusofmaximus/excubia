@@ -4,6 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { onlyDownloads } from "./integrations.ts";
 
 /** `importante`: pregunta solo lo importante (por defecto). `libre`: no pregunta salvo la lista que siempre para. */
 export type Mode = "importante" | "libre";
@@ -129,7 +130,7 @@ const ALWAYS_ASK: Rule[] = [
   ["push", /\bgit\s+push\b|\s--push\b/i, "sube cambios a un repositorio remoto"],
   ["github", /\bgh\s+(repo\s+(create|delete|edit|rename|archive|fork)|pr\s+(create|merge|close)|release\s+(create|delete|upload|edit)|issue\s+(create|close|delete)|gist\s+create|secret\s+set|workflow\s+run)\b|\bgh\s+api\b.*\s-X\s*(POST|PUT|PATCH|DELETE)\b/i, "crea o cambia algo en GitHub"],
   ["publicar", /\b(npm|pnpm|yarn|cargo|dotnet|twine|flutter)\s+(publish|pub\s+publish)\b/i, "publica un paquete"],
-  ["desplegar", /\bvercel\b(?![^|;&]*\b(ls|list|logs|inspect|whoami|env\s+ls)\b)|\b(netlify|firebase|fly|flyctl|wrangler)\s+(deploy|publish)\b|\bterraform\s+(apply|destroy)\b|\bkubectl\s+(apply|delete|create)\b|\bamplify(gen\d*)?\s+(deploy|publish|push)\b/i, "despliega en un servidor"],
+  ["desplegar", /\bvercel\b(?!\.(app|com|dev|json)\b)(?![^|;&]*\b(ls|list|logs|inspect|whoami|env\s+ls)\b)|\b(netlify|firebase|fly|flyctl|wrangler)\s+(deploy|publish)\b|\bterraform\s+(apply|destroy)\b|\bkubectl\s+(apply|delete|create)\b|\bamplify(gen\d*)?\s+(deploy|publish|push)\b/i, "despliega en un servidor"],
   ["remoto", /\bsupabase\b[^|;&]*(\bdb\s+push\b|\bfunctions\s+deploy\b|\bsecrets\s+set\b|--linked\b|--db-url\b|\blink\b)|\baws\s+\S+\s+(create|delete|put|update|deploy|run|start|terminate)\S*/i, "escribe en un servicio remoto"],
   ["descarga", /\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^|]*\|\s*(sh|bash|iex|pwsh|powershell|python)\b/i, "ejecuta código descargado de internet"],
   // Solo como orden (al principio o tras ; && | ( ), no dentro de código: «.format(» o «shutdown()» en un script no lo son.
@@ -558,6 +559,8 @@ export function commandPaths(command: string, folder: string, tempDirs: string[]
       if (NULL_DEVICE.test(ws[i].replace(/^\d?>>?/, ""))) continue;
       // Lo que sigue a -match, -like, -replace… es un patrón, no una ruta ('\\.git\\' no es C:\.git).
       if (/^-(not)?(match|like)$|^-(i|c)?(replace|split|eq|ne)$/i.test(ws[i - 1] ?? "")) continue;
+      // Una barra suelta que se pega a un texto (`$_.path + '/'`) no es la raíz del disco.
+      if (/^[\\/][)};]*$/.test(ws[i]) && ws[i - 1] === "+") continue;
       const p = pathOf(ws[i], cwd);
       if (!p) continue;
       all.push(p);
@@ -582,6 +585,16 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
   const mcp = /^mcp__(.+?)__(.+)$/.exec(toolName);
   if (mcp?.[1] === "excubia") return { kind: "allow" };
   if (mcp) return { kind: "ask", reason: `Quiere usar «${mcp[2]}» del servidor «${mcp[1]}», que Excubia no conoce.`, rule: `tool:${toolName}` };
+
+  // Un programa de Opencode que Excubia no pudo leer herramienta por herramienta. Sin «Siempre»: valdría para cualquier
+  // programa futuro. Si usa las integraciones pregunta también en «Sin preguntar»: podría enviar un correo.
+  if (toolName === "execute") {
+    const code = String(input.code ?? "");
+    if (onlyDownloads(code)) return { kind: "allow" };
+    const accounts = /\btools\b/.test(code);
+    if (mode === "libre" && !accounts && code.trim()) return { kind: "allow" };
+    return { kind: "ask", reason: accounts ? "Alfred quiere ejecutar un pequeño programa que usa tus integraciones, y Excubia no puede asegurar que solo lea." : "Alfred quiere ejecutar un pequeño programa, y Excubia no puede asegurar que solo lea." };
+  }
 
   if (READ_TOOLS.has(toolName) || WRITE_TOOLS.has(toolName)) {
     const p = targetPath(input) ?? (typeof input.pattern === "string" && path.isAbsolute(input.pattern) ? input.pattern : undefined);

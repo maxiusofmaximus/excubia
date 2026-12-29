@@ -466,14 +466,18 @@ pub fn agent_engine(state: State<'_, AgentState>, engine: Option<String>, conver
 
 /// Escribir a Alfred: en una conversación que ya existe, o en una nueva dentro de `folder`. Devuelve su id.
 /// Varias conversaciones pueden trabajar a la vez.
+/// Fuera del hilo de la ventana: el primer mensaje arranca el agente y la dejaba congelada unos segundos.
 #[tauri::command]
-pub fn conversation_send(state: State<'_, AgentState>, text: String, conversation_id: Option<String>, folder: Option<String>) -> Result<String, String> {
+pub async fn conversation_send(app: AppHandle, text: String, conversation_id: Option<String>, folder: Option<String>) -> Result<String, String> {
+    let state = app.state::<AgentState>();
     let hub = hub(&state)?;
     // Una conversación sin carpeta (folder vacío) no cambia la última carpeta usada.
     if let (Some(f), Some(path)) = (folder.as_deref().filter(|f| !f.trim().is_empty()), state.last_folder.get()) {
         let _ = std::fs::write(path, f);
     }
-    hub.send(text.trim(), conversation_id.as_deref(), folder.as_deref(), "escritorio").map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || hub.send(text.trim(), conversation_id.as_deref(), folder.as_deref(), "escritorio").map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Pasa un WAV a texto. Con ElevenLabs activo, allí; si falla (sin internet, sin créditos), con el dictado de este PC.
@@ -789,6 +793,12 @@ pub async fn integration_key(app: AppHandle, state: State<'_, AgentState>, id: S
 #[tauri::command]
 pub fn conversation_general(state: State<'_, AgentState>, conversation_id: String) -> Result<(), String> {
     hub(&state)?.make_general(&conversation_id).map_err(|e| e.to_string())
+}
+
+/// Seguir una conversación sin carpeta en la carpeta elegida.
+#[tauri::command]
+pub fn conversation_continue_in(state: State<'_, AgentState>, conversation_id: String, folder: String) -> Result<(), String> {
+    hub(&state)?.continue_in(&conversation_id, &folder).map_err(|e| e.to_string())
 }
 
 /// Archivar una conversación (sale de la lista; su archivo se guarda).

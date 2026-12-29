@@ -104,6 +104,19 @@ export default function App() {
     }
   };
 
+  /** Una conversación sin carpeta sigue en la que elija la persona (elegirla ya es el permiso, como al empezar). */
+  const continueInFolder = async () => {
+    const f = await pickFolder();
+    if (!f || !conversationId) return;
+    try {
+      await invoke("conversation_continue_in", { conversationId, folder: f });
+      void grant(f);
+      setBump((b) => b + 1);
+    } catch (err) {
+      window.alert(String(err));
+    }
+  };
+
   /** Manda un mensaje. false si no se pudo: falta carpeta o motor, o la persona prefirió no hacerlo. */
   const sendText = async (message: string): Promise<boolean> => {
     if (needsEngine || (!folder && !(general && !conversationId))) return false;
@@ -430,7 +443,12 @@ export default function App() {
                 )}
               </div>
               <div className="flex items-center gap-2 px-2 pt-2">
-                {conversationId ? (
+                {conversationId && isGeneral ? (
+                  <button onClick={() => void continueInFolder()} disabled={busy} title="Elige una carpeta y esta misma conversación sigue allí: Alfred ya podrá crear y cambiar archivos en ella"
+                    className="flex items-center gap-1 border border-dashed px-2 py-0.5 font-mono text-xs hover:bg-muted disabled:opacity-50">
+                    <FolderOpen className="size-3.5" />Seguir en una carpeta
+                  </button>
+                ) : conversationId ? (
                   <span title={isGeneral ? "Conversación sin carpeta: Alfred conversa y busca, pero no cambia archivos" : folder} className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
                     {isGeneral ? <MessageCircle className="size-3.5" /> : <FolderOpen className="size-3.5" />}{isGeneral ? "Sin carpeta" : folder ? base(folder) : ""}
                   </span>
