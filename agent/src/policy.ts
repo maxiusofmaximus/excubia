@@ -189,6 +189,8 @@ const NULL_DEVICE = /^(\/dev\/null|\$null|nul)$/i;
 const PLAN_COMMANDS = new Set([
   // Filtros de PowerShell que solo dan forma a lo leído.
   ..."select-object where-object foreach-object sort-object format-table format-list format-hex out-string write-output get-location join-path split-path get-date".split(" "),
+  // Qué hay en marcha, qué arranca solo y quién lo firma.
+  ..."get-service get-scheduledtask get-scheduledtaskinfo get-ciminstance get-nettcpconnection get-authenticodesignature get-filehash get-itempropertyvalue".split(" "),
   ...[...READ_ONLY].filter((v) => !["node", "python", "python3", "docker", "supabase", "start-process", "start", "invoke-item"].includes(v)),
 ]);
 const PLAN_TOOLS = new Set(["Read", "Glob", "Grep", "LS", "TodoWrite", "ToolSearch", "Skill", "Task", "Agent", "WebFetch", "WebSearch", "mcp__excubia__problema_avisar"]);
@@ -210,10 +212,18 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
     if (ws.length === 0) continue;
     const verb = path.basename(ws[0]).toLowerCase().replace(/\.exe$/, "");
     if (verb === "cd" || verb === "set-location" || verb === "pushd") continue;
-    if (packageQuery(ws) || dotnetRead(part) || githubRead(ws)) continue;
+    if (windowsQuery(verb, ws) || packageQuery(ws) || dotnetRead(part) || githubRead(ws)) continue;
     if (!PLAN_COMMANDS.has(verb) || (verb === "git" && GIT_WRITES.test(ws[1] ?? ""))) return false;
   }
   return true;
+}
+
+/** Consultas de Windows cuyo programa también sabe escribir: solo vale la acción de mirar. */
+function windowsQuery(verb: string, ws: string[]): boolean {
+  const action = (ws[1] ?? "").toLowerCase();
+  if (verb === "reg") return action === "query";
+  if (verb === "schtasks") return action === "/query";
+  return verb === "sc" && /\.exe$/i.test(ws[0]) && /^(query|queryex|qc|qdescription)$/.test(action);
 }
 
 /** Un comando con bucles, condiciones, funciones o expresiones que juntan resultados: un miniprograma, que nadie puede juzgar en una tarjeta. */

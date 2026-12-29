@@ -396,3 +396,10 @@ describe("ejecutar un programa instalado", () => {
     expect(decide("PowerShell", { command: "& 'C:\\Users\\a\\Downloads\\raro.exe'" }, "D:\\p").kind).toBe("ask");
   });
 });
+
+it("mirar qué arranca solo no pide permiso; cambiarlo, sí", () => {
+  const ok = (command: string) => planAllows("Bash", { command });
+  expect(ok(String.raw`Get-ChildItem "$env:APPDATA\Microsoft" -Force | Select-Object Name; reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Run"`)).toBe(true);
+  expect(["Get-ScheduledTask | Where-Object { $_.TaskName -like '*x*' } | Format-List TaskName", "schtasks /query /tn x", "sc.exe qc x", "Get-AuthenticodeSignature a.exe"].map(ok)).toEqual([true, true, true, true]);
+  expect(["reg add HKCU\\x /v y", "reg delete HKCU\\x", "schtasks /delete /tn x", "schtasks /run /tn x", "sc.exe delete x", "sc x y", "Get-ScheduledTask x | Disable-ScheduledTask", "Get-CimInstance Win32_Process | Invoke-CimMethod -MethodName Terminate"].map(ok)).toEqual(Array(8).fill(false));
+});
