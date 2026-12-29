@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { AudioLines, BookOpenText, BrainCircuit, CalendarDays, Check, Cloud, Database, ExternalLink, GitPullRequest, HardDrive, KeyRound, Mail, Mails, NotebookPen, Palette, Rocket, Search, Server, X, type LucideIcon } from "lucide-react";
+import { Check, ExternalLink, KeyRound, Search, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -58,13 +58,13 @@ export function statusText(i: Pick<Integration, "activa" | "faltaClave" | "estad
 
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-/** Un dibujo de lo que hace cada una. No son logos: casi todas las marcas ponen condiciones o piden permiso para usarlos. */
-export const ICONS: Record<string, LucideIcon> = {
-  context7: BookOpenText, github: GitPullRequest, supabase: Database, huggingface: BrainCircuit, gmail: Mail, google_drive: HardDrive, outlook: Mails,
-  onedrive: Cloud, google_calendar: CalendarDays, notion: NotebookPen, canva: Palette, vercel: Rocket, aws: Server, elevenlabs: AudioLines,
-};
+/** El logo oficial de cada una, por su id (procedencia y normas, en assets/logos/README.md). */
+export const LOGOS: Record<string, string> = Object.fromEntries(
+  Object.entries(import.meta.glob<string>("../assets/logos/*.{svg,png}", { eager: true, query: "?url", import: "default" }))
+    .map(([path, url]) => [path.replace(/^.*\/|\.\w+$/g, ""), url]),
+);
 
-/** Dos letras, para la que aún no tenga dibujo. */
+/** Dos letras, para la que no tenga logo. */
 export function initials(name: string): string {
   const words = name.split(/\s+/).filter((w) => /^\p{Lu}/u.test(w));
   return words.length > 1 && !/^\p{Lu}{2}/u.test(name) ? words[0][0] + words[1][0] : name.slice(0, 2);
@@ -271,8 +271,13 @@ function Detail({ i, onChange }: { i: Integration; onChange: (list: Integration[
 }
 
 function Tile({ i }: { i: Integration }) {
-  const Icon = ICONS[i.id];
-  return <span aria-hidden className="grid size-9 shrink-0 place-items-center bg-muted text-sm font-bold">{Icon ? <Icon className="size-5" /> : initials(i.nombre)}</span>;
+  const logo = LOGOS[i.id];
+  // Sobre blanco en los dos temas: los logos van con su color, y algunos son negros.
+  return (
+    <span aria-hidden className={cn("grid size-9 shrink-0 place-items-center text-sm font-bold", logo ? "bg-white" : "bg-muted")}>
+      {logo ? <img src={logo} alt="" className="size-6 object-contain" /> : initials(i.nombre)}
+    </span>
+  );
 }
 
 /** Cuántas se dibujan de una vez al explorar: con cientos en el catálogo, el resto sale con «Ver más». */

@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { engineNote, initials, loadIntegrations, split, statusText } from "./Integrations";
+import catalog from "../../../core/crates/server/src/integraciones.json";
+import { engineNote, initials, loadIntegrations, LOGOS, split, statusText } from "./Integrations";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
+it("cada integración del catálogo tiene su logo", () => {
+  expect(catalog.map((i) => i.id).filter((id) => !LOGOS[id])).toEqual([]);
+});
 
 describe("pedir la lista", () => {
   it("una respuesta que llega tarde no pisa a la más nueva", async () => {
