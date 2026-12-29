@@ -136,7 +136,7 @@ fn saved_choice(history: &[Value]) -> Option<Choice> {
 
 /// Eventos que no forman parte de ninguna conversación guardada.
 fn is_noise(kind: Option<&str>) -> bool {
-    matches!(kind, Some("ready") | Some("grants") | Some("device_paired") | Some("models") | Some("conversation") | Some("context") | Some("project") | Some("verdict_pending") | Some("integrations") | Some("title") | Some("new_conversation"))
+    matches!(kind, Some("ready") | Some("grants") | Some("device_paired") | Some("models") | Some("conversation") | Some("context") | Some("project") | Some("verdict_pending") | Some("integrations") | Some("title") | Some("new_conversation") | Some("aloud"))
 }
 
 fn kind(e: &Value) -> Option<&str> {
@@ -422,7 +422,7 @@ fn fix_rounds(history: &[Value]) -> usize {
 }
 
 fn terminal(e: Option<&Value>) -> bool {
-    matches!(e.and_then(kind), None | Some("verdict") | Some("done") | Some("exited") | Some("engine_error") | Some("decision") | Some("decision_answered"))
+    matches!(e.and_then(kind), None | Some("verdict") | Some("done") | Some("exited") | Some("engine_error") | Some("decision") | Some("decision_answered") | Some("changes") | Some("undone"))
 }
 
 impl Hub {

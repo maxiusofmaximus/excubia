@@ -20,7 +20,8 @@ import { startReminders } from "./reminders.ts";
 import { mcpServersFor, integrationStates, integrationsKey, acpServersFor, codexConfigFor, executeCalls, integrationToolName } from "./integrations.ts";
 import { classifyEngineError, isEngineNotice, retryDelay, type EngineError } from "./errors.ts";
 import { runCheck, workSnapshot } from "./check.ts";
-import { existsSync, mkdirSync } from "node:fs";
+import { toggleTurn, watchFolder, type Watch } from "./undo.ts";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { GrantStore } from "./grants.ts";
@@ -33,11 +34,12 @@ import { judgeEngines, judgePrompt, parseVerdict, restUntil, verdictNote, type J
 /** Manda texto de Alfred; las líneas DECISIÓN salen como decisiones pendientes del proyecto. */
 type Emit = (o: Outbound) => void;
 function sendText(text: string, emit: Emit): string {
-  const { text: rest, decisions, tasks, title, newConversations } = extractDecisions(text);
+  const { text: rest, decisions, tasks, title, aloud, newConversations } = extractDecisions(text);
   if (rest && !isEngineNotice(rest)) emit({ type: "text", text: rest });
   for (const d of decisions) emit({ type: "decision", ...d });
   for (const t of tasks) emit({ type: "task", ...t });
   if (title) emit({ type: "title", title });
+  if (aloud) emit({ type: "aloud", text: aloud });
   for (const n of newConversations) emit({ type: "new_conversation", ...n });
   return rest || text;
 }
@@ -149,7 +151,46 @@ const makeTools = (emit: Emit) => createSdkMcpServer({
 
 type PromptMsg = Extract<Inbound, { type: "prompt" }>;
 /** Lo que un intento deja apartado cuando el corte se arregla esperando (sin cuota, saturado). */
-interface Hold { attempt: number; actions: string[]; decisions: string[]; error?: EngineError; sessionId?: string }
+interface Hold { undo: TurnUndo; attempt: number; actions: string[]; decisions: string[]; error?: EngineError; sessionId?: string }
+
+/** La copia de la carpeta de un turno (todos sus intentos). `wrote`: Alfred usó algo que puede cambiar archivos. */
+interface TurnUndo { watch?: Watch; wrote: boolean }
+/** En qué carpeta trabaja cada conversación en marcha. */
+const runFolder = new Map<string, string>();
+/** Lo que la persona deshizo, para decírselo a Alfred en su siguiente mensaje. */
+const undoNotes = new Map<string, string>();
+
+/** El turno acabó: se cuenta qué archivos cambiaron, sin hacer esperar a nadie. */
+function closeUndo(cid: string, undo: TurnUndo): void {
+  const watch = undo.watch;
+  undo.watch = undefined;
+  void watch?.finish().then((c) => {
+    if (c && undo.wrote) send({ type: "changes", ...c, conversationId: cid });
+  }).catch((e) => console.error(`deshacer: ${String(e)}`));
+}
+
+async function undoTurn(cid: string, carpeta: string, id: string): Promise<void> {
+  const at = (f: string) => path.resolve(f).toLowerCase();
+  const busy = [...runs.keys()].some((c) => runFolder.has(c) && at(runFolder.get(c)!) === at(carpeta));
+  const r = busy
+    ? { id, deshecho: false, hechos: 0, saltados: [], error: "Alfred está trabajando en esa carpeta. Espera a que termine o párala." }
+    : await toggleTurn(carpeta, id).catch((e) => ({ id, deshecho: false, hechos: 0, saltados: [], error: `No se pudo: ${e instanceof Error ? e.message : String(e)}` }));
+  if (r.hechos)
+    undoNotes.set(cid, r.deshecho
+      ? `(La persona pulsó «Deshacer»: ${r.hechos} archivos volvieron a como estaban antes de una petición anterior. Lee su contenido actual antes de cambiarlos y no rehagas aquello si no te lo pide.)`
+      : `(La persona deshizo una petición anterior y luego la volvió a poner: ${r.hechos} archivos. Lee su contenido actual antes de cambiarlos.)`);
+  send({ type: "undone", ...r, conversationId: cid });
+}
+
+/** ¿Quiere la persona un resumen en voz alta al terminar? Lo guarda la app en su carpeta de datos. */
+function wantsAloud(): boolean {
+  try {
+    return readFileSync(path.join(process.env.EXCUBIA_DATA_DIR ?? path.join(homedir(), ".excubia"), "resumen-hablado.txt"), "utf8").trim() === "si";
+  } catch {
+    return false;
+  }
+}
+const ALOUD_NOTE = "[Excubia] Al terminar, acaba tu respuesta final con una línea aparte «VOZ: <una o dos frases, máximo 40 palabras>»: Excubia la dice en voz alta y no la muestra. Cuenta el resultado como se lo dirías a alguien que no mira la pantalla (qué quedó hecho, qué falló) y, si necesitas algo de la persona, la pregunta. Sin rutas, código ni marcas.";
 
 /** Turnos que esperan cuota: con otra cuenta de su motor, siguen ya. */
 const quotaWaits = new Map<string, { engine: string; resume: () => void }>();
@@ -167,10 +208,16 @@ async function runPrompt(msg: PromptMsg): Promise<void> {
     pendingVerdicts.delete(cid);
     msg = { ...msg, text: `${verdict}\n\n${msg.text}` };
   }
+  const undone = undoNotes.get(cid);
+  if (undone) {
+    undoNotes.delete(cid);
+    msg = { ...msg, text: `${undone}\n\n${msg.text}` };
+  }
   const original = msg.text;
+  const undo: TurnUndo = { wrote: false };
   const actions: string[] = []; // lo que hizo Alfred en el turno, también antes de un reintento
   for (let attempt = 0; ; attempt++) {
-    const hold: Hold = { attempt, actions, decisions: [] };
+    const hold: Hold = { undo, attempt, actions, decisions: [] };
     await runPromptOnce({ ...msg, text: attempt ? `${RETRY_NOTE}\n\n${original}` : original }, hold);
     const wait = hold.error && retryDelay(hold.error, attempt);
     if (!hold.error || !wait) return;
@@ -193,6 +240,7 @@ async function runPrompt(msg: PromptMsg): Promise<void> {
       if (runs.get(cid) === ctl) {
         runs.delete(cid);
         send({ type: "done", conversationId: cid, result: "Paraste la espera; no se reintentó." } as Outbound);
+        closeUndo(cid, undo);
       }
       return;
     }
@@ -200,6 +248,9 @@ async function runPrompt(msg: PromptMsg): Promise<void> {
     msg = { ...msg, sessionId: hold.sessionId ?? msg.sessionId };
   }
 }
+
+/** Herramientas que no cambian archivos: no esperan a la copia de la carpeta. */
+const NO_WRITE = new Set(["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "TodoWrite", "ToolSearch"]);
 
 async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   const cid = msg.conversationId ?? "principal";
@@ -245,6 +296,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
       if (runs.get(cid) === ctl) runs.delete(cid);
     }
     send(Object.assign({}, o, { conversationId: cid }));
+    if (o.type === "done") closeUndo(cid, hold.undo);
   };
   problemEmit.set(cid, emit);
   forgetMail(cid);
@@ -279,6 +331,17 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
       return;
     }
     sendGrants();
+  }
+
+  // Antes de que Alfred toque nada, cómo está la carpeta (para «Deshacer»). Claude no espera: espera su primera
+  // herramienta que escribe. Los otros motores pueden escribir sin avisar, así que esperan aquí.
+  runFolder.set(cid, msg.folder);
+  if (!msg.general) {
+    hold.undo.watch ??= watchFolder(msg.folder);
+    if (msg.engine && msg.engine !== "claude") {
+      hold.undo.wrote = true;
+      await hold.undo.watch.ready;
+    }
   }
 
   let lastText: string | undefined;
@@ -401,6 +464,10 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   // Lo que se instala en el PC con permiso queda apuntado (qué, dónde, cómo quitarlo).
   const canUseTool = async (toolName: string, input: Record<string, unknown>): Promise<PermissionResult> => {
     const r = await decideTool(toolName, input);
+    if (r.behavior === "allow" && !NO_WRITE.has(toolName)) {
+      hold.undo.wrote = true;
+      await hold.undo.watch?.ready;
+    }
     if (r.behavior === "allow" && (toolName === "Bash" || toolName === "PowerShell")) {
       const comando = String(input.command ?? "");
       try {
@@ -425,6 +492,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
       },
     };
   };
+
+  const prompt = withClock(withProject(wantsAloud() ? `${ALOUD_NOTE}\n\n${msg.text}` : msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known, msg.title, msg.titleAuto));
 
   // En las pruebas (motor simulado) no se arranca ningún motor de verdad: usarían la cuenta de este PC.
   if (process.env.EXCUBIA_ENGINE !== "simulado" && msg.engine && msg.engine !== "claude" && (ACP_SPECS[msg.engine] || msg.engine === "chatgpt")) {
@@ -471,7 +540,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         recap: msg.recap,
         // Las integraciones activas: todos los motores las reciben todas y cada herramienta pasa por la política (tarjeta).
         mcp: { key: integrationsKey(msg.integrations), servers: acpServersFor(msg.integrations), config: codexConfigFor(msg.integrations) },
-        text: withClock(withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known, msg.title, msg.titleAuto)),
+        text: prompt,
         folder: msg.folder,
         // «sonnet»/«opus» son de Claude; el resto es un modelo que el propio motor listó.
         model: msg.model && msg.model !== "sonnet" && msg.model !== "opus" ? msg.model : undefined,
@@ -507,7 +576,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
 
   if (process.env.EXCUBIA_ENGINE === "simulado") {
     const ask = async (tool: string, input: Record<string, unknown>) => (await canUseTool(tool, input)).behavior === "allow";
-    await simulate(msg.text, emit, ask, Number(process.env.EXCUBIA_SIM_DELAY_MS ?? 400));
+    await simulate(msg.text, emit, ask, Number(process.env.EXCUBIA_SIM_DELAY_MS ?? 400), msg.folder);
     release();
     return;
   }
@@ -516,7 +585,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   let ctxModel: string | undefined;
   try {
     const q = query({
-      prompt: withClock(withProject(msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known, msg.title, msg.titleAuto)),
+      prompt,
       options: {
         cwd: msg.folder,
         resume: msg.sessionId,
@@ -567,7 +636,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         emit({
           type: "done",
           sessionId: m.session_id,
-          result: m.subtype === "success" ? m.result : undefined,
+          // Sin las líneas que son para Excubia (VOZ, TÍTULO…): esto es lo que enseña el aviso de Windows.
+          result: m.subtype === "success" ? extractDecisions(m.result).text || m.result : undefined,
           costUsd: m.total_cost_usd,
           turns: m.num_turns,
           contextPct: contextPct(ctxUsed, contextWindow(m.modelUsage, ctxModel)),
@@ -706,7 +776,8 @@ rl.on("line", (line) => {
   else if (msg.type === "approval") {
     pending.get(msg.id)?.(msg.allow, msg.always ?? false, msg.edit);
     pending.delete(msg.id);
-  } else if (msg.type === "stop") {
+  } else if (msg.type === "undo") void undoTurn(msg.conversationId, msg.carpeta, msg.id);
+  else if (msg.type === "stop") {
     if (msg.conversationId) runs.get(msg.conversationId)?.abort();
     else for (const c of runs.values()) c.abort();
   }

@@ -112,6 +112,7 @@ pub fn run() {
             agent::costs_summary,
             agent::conversation_archive,
             agent::agent_notify,
+            agent::voice_summary,
             agent::engines_status,
             agent::engine_install,
             agent::engine_login,

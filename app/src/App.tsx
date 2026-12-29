@@ -33,6 +33,7 @@ import { DEMO_FOLDER } from "@/lib/demo";
 import { checkMissingText, retryText, needsReview, reviewWarning } from "@/lib/session";
 import { useAttachments, withAttachments } from "@/lib/attachments";
 import { TalkBar } from "@/components/TalkBar";
+import { useAloud } from "@/lib/aloud";
 import { useTalk } from "@/lib/talk";
 import { useDictation } from "@/lib/voice";
 import { AttachmentChips } from "@/components/Attachments";
@@ -49,7 +50,7 @@ function ago(secs: number): string {
 }
 
 export default function App() {
-  const { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, clearQueue, grant, revoke, addNever, removeNever, removeRule } = useAgent();
+  const { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, clearQueue, undo, grant, revoke, addNever, removeNever, removeRule } = useAgent();
   // Se abre en el inicio: lo que te necesita y cómo van los proyectos.
   // En las demos de desarrollo (?demo=…) se abre directo la conversación.
   const [screen, setScreen] = useState<Screen>(import.meta.env.DEV && new URLSearchParams(location.search).has("demo") ? "chat" : "home");
@@ -149,6 +150,7 @@ export default function App() {
 
   const busy = session.status === "working" || session.status === "blocked";
   const talk = useTalk({ thread: session.thread, approvals: session.approvals.length, busy, failed: session.status === "failed", send: sendText });
+  useAloud(talk.on);
   // Al salir de la conversación se cuelga: el micrófono no se queda abierto donde no lo ves.
   const talkingIn = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -280,7 +282,7 @@ export default function App() {
                   <EmptyState folder={folder} general={general && !conversationId} noEngine={engineReady === false} onEngineReady={checkEngines} grants={session.grants} onPick={() => void choose()}
                     onUseFolder={(f) => { setFolder(f); setGeneral(false); }} onSuggest={setText} />
                 ) : (
-                  <Thread entries={session.thread} status={session.status} onOpenFile={(p) => openFile(p)} judging={session.judging}
+                  <Thread entries={session.thread} status={session.status} onOpenFile={(p) => openFile(p)} judging={session.judging} onUndo={undo}
                     onFix={busy ? undefined : (t) => { if (folder) void prompt(t, folder); }} />
                 )}
                 {session.downloadPercent !== undefined && (

@@ -38,19 +38,28 @@ const STATES: Record<string, TaskState | "quitar"> = { quitar: "quitar", quitada
 //   TÍTULO: Correo de Juan Carlos
 //   CONVERSACIÓN NUEVA: Pruebas de la tienda || Probar el carrito y el pago; el diseño ya está en docs/diseño.md
 const TITLE = /^\s*(?:[-*]\s*)?\**T[IÍ]TULO\**\s*:\s*\**\s*(.+?)\s*\**\s*$/i;
+// Lo que Excubia dice en voz alta al terminar, si la persona lo activó:
+//   VOZ: Ya arreglé el formulario; pasan todas las pruebas. ¿Lo publico?
+const ALOUD = /^\s*(?:[-*]\s*)?\**VOZ\**\s*:\s*\**\s*(.+?)\s*\**\s*$/;
 const NEW_CONVERSATION = /^\s*(?:[-*]\s*)?\**CONVERSACI[OÓ]N NUEVA\**\s*:\s*\**\s*(.+)$/i;
 
 /** Separa las decisiones, las tareas, el título y las conversaciones nuevas del resto del texto. */
-export function extractDecisions(text: string): { text: string; decisions: Decision[]; tasks: Task[]; title?: string; newConversations: Array<{ titulo: string; mensaje: string }> } {
+export function extractDecisions(text: string): { text: string; decisions: Decision[]; tasks: Task[]; title?: string; aloud?: string; newConversations: Array<{ titulo: string; mensaje: string }> } {
   const decisions: Decision[] = [];
   const tasks: Task[] = [];
   const kept: string[] = [];
   let title: string | undefined;
+  let aloud: string | undefined;
   const newConversations: Array<{ titulo: string; mensaje: string }> = [];
   for (const line of text.split("\n")) {
     const ti = TITLE.exec(line);
     if (ti) {
       title = ti[1].replace(/^[«"]|[»"]$/g, "").trim() || title;
+      continue;
+    }
+    const v = ALOUD.exec(line);
+    if (v) {
+      aloud = v[1];
       continue;
     }
     const nc = NEW_CONVERSATION.exec(line);
@@ -88,5 +97,5 @@ export function extractDecisions(text: string): { text: string; decisions: Decis
     if (!d.porque) delete d.porque;
     decisions.push(d);
   }
-  return { text: kept.join("\n").trim(), decisions, tasks, ...(title ? { title } : {}), newConversations };
+  return { text: kept.join("\n").trim(), decisions, tasks, ...(title ? { title } : {}), ...(aloud ? { aloud } : {}), newConversations };
 }

@@ -34,6 +34,18 @@ export function reviewWarning(s: Pick<Session, "judging" | "thread">): string | 
   return last?.kind === "verdict" && !last.error && last.veredicto === "mal" ? "El juez encontró algo grave en este trabajo: míralo antes de decidir." : undefined;
 }
 
+/** Los archivos que cambiaron en una petición; `deshecho`: la persona los devolvió a como estaban. */
+export interface ChangesInfo {
+  id: string;
+  carpeta: string;
+  cambios: Array<{ archivo: string; tipo: "creado" | "cambiado" | "borrado" }>;
+  total: number;
+  sinCopia: string[];
+  deshecho?: boolean;
+  saltados?: Array<{ archivo: string; porque: string }>;
+  error?: string;
+}
+
 export type AgentEvent =
   | { type: "ready" }
   | { type: "reset" }
@@ -56,6 +68,8 @@ export type AgentEvent =
   | { type: "text"; text: string }
   | { type: "tool"; name: string; summary: string }
   | { type: "photos"; fotos: Photo[] }
+  | ({ type: "changes" } & ChangesInfo)
+  | { type: "undone"; id: string; deshecho: boolean; hechos: number; saltados: Array<{ archivo: string; porque: string }>; error?: string }
   | ({ type: "approval_request" } & Approval)
   | ({ type: "problem" } & Problem)
   | { type: "reminder"; texto: string; mensaje: string; cuando: number; atrasado: boolean }
@@ -78,6 +92,7 @@ export type ThreadEntry =
   | { kind: "agent"; text: string }
   | { kind: "tool"; name: string; summary: string }
   | { kind: "photos"; fotos: Photo[] }
+  | ({ kind: "changes" } & ChangesInfo)
   | ({ kind: "verdict" } & VerdictInfo);
 
 export type Status = "idle" | "working" | "blocked" | "done" | "failed";
@@ -169,6 +184,13 @@ function reduceEvent(s0: Session, e: AgentEvent): Session {
       return { ...s, status: s.approvals.length ? "blocked" : "working", problems: withoutStall(s.problems), thread: [...s.thread, { kind: "agent", text: e.text }] };
     case "photos":
       return { ...s, thread: [...s.thread, { kind: "photos", fotos: e.fotos }] };
+    case "changes": {
+      const { type: _t, ...c } = e;
+      return { ...s, thread: [...s.thread, { kind: "changes", ...c }] };
+    }
+    case "undone":
+      // Con error no cambió nada: se queda como estaba y se dice por qué.
+      return { ...s, thread: s.thread.map((t) => (t.kind === "changes" && t.id === e.id ? { ...t, deshecho: e.error ? t.deshecho : e.deshecho, saltados: e.saltados, error: e.error } : t)) };
     case "reminder":
       // Un recordatorio que tocó: aparece en la conversación como un mensaje de Alfred (no cambia el estado del turno).
       return { ...s, thread: [...s.thread, { kind: "agent", text: e.mensaje }] };

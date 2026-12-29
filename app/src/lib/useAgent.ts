@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { initialSession, reduce, type AgentEvent } from "./session";
+import { initialSession, reduce, type AgentEvent, type ChangesInfo } from "./session";
 import { DEMO_EVENTS, DEMO_WAITING } from "./demo";
 
 const isDemo = import.meta.env.DEV && new URLSearchParams(location.search).has("demo");
@@ -74,6 +74,8 @@ export function useAgent() {
   const decide = useCallback((id: string, text: string) => invoke("decision_answer", { conversationId: current.current, id, text }), []);
   const clearQueue = useCallback(() => invoke("conversation_queue_clear", { conversationId: current.current }), []);
   const dismiss = useCallback((id: string) => invoke("decision_dismiss", { conversationId: current.current, id }), []);
+  /** Deshacer (o rehacer) lo que cambió una petición. */
+  const undo = useCallback((c: ChangesInfo) => send({ type: "undo", conversationId: current.current, carpeta: c.carpeta, id: c.id }), []);
   const grant = useCallback((folder: string) => send({ type: "grant", folder }), []);
   const revoke = useCallback((folder: string) => send({ type: "revoke_grant", folder }), []);
   const addNever = useCallback((folder: string, pattern: string) => send({ type: "add_never", folder, pattern }), []);
@@ -81,5 +83,5 @@ export function useAgent() {
   /** Retira una regla «permitir siempre» (sin carpeta: la de las conversaciones sin carpeta). */
   const removeRule = useCallback((folder: string | undefined, rule: string) => send({ type: "remove_rule", folder, rule }), []);
 
-  return { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, clearQueue, grant, revoke, addNever, removeNever, removeRule };
+  return { session, conversationId, listVersion, open, startNew, prompt, answer, stop, decide, dismiss, clearQueue, undo, grant, revoke, addNever, removeNever, removeRule };
 }

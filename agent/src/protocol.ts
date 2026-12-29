@@ -3,6 +3,7 @@ import type { MailForm } from "./mail.ts";
 // Mensajes entre el núcleo (Tauri) y este proceso: una línea JSON por mensaje, por stdin/stdout.
 import type { EngineError } from "./errors.ts";
 import type { Photo } from "./photos.ts";
+import type { ChangesEvent, UndoResult } from "./undo.ts";
 import { personalFolders, windowsRegion } from "./folders.ts";
 
 /** Una integración activa (servidor MCP oficial). Las cabeceras llevan la clave: no se guardan ni se publican. */
@@ -101,6 +102,8 @@ export type Inbound =
   /** `edit`: lo que la persona corrigió en la tarjeta de un correo (cuenta y campos). */
   | { type: "approval"; id: string; allow: boolean; always?: boolean; edit?: unknown }
   | { type: "stop"; conversationId?: string }
+  /** Deshacer (o volver a poner) lo que cambió una petición. */
+  | { type: "undo"; conversationId: string; carpeta: string; id: string }
   | { type: "list_grants" }
   | { type: "grant"; folder: string }
   | { type: "revoke_grant"; folder: string }
@@ -128,6 +131,11 @@ export type Outbound =
   | { type: "task"; titulo: string; estado: "pendiente" | "en curso" | "para revisar" | "hecho" | "quitar"; antes?: string }
   | { type: "models"; engine: string; current?: string; options: Array<{ value: string; name: string }> }
   | { type: "title"; title: string }
+  /** Resumen de una o dos frases para decirlo en voz alta al terminar. */
+  | { type: "aloud"; text: string }
+  /** Qué archivos cambiaron en esta petición (llega después de `done`). */
+  | ({ type: "changes" } & ChangesEvent)
+  | ({ type: "undone" } & UndoResult)
   | { type: "new_conversation"; titulo: string; mensaje: string }
   | { type: "grants"; grants: Array<{ folder: string; grantedAt: string; rules: string[]; never: string[] }>; general: string[] }
   | { type: "problem"; que: string; porque: string; stall?: boolean }

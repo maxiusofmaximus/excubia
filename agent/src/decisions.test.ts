@@ -114,6 +114,10 @@ describe("título y conversación nueva", () => {
     expect(r.newConversations).toEqual([{ titulo: "Pruebas de la tienda", mensaje: "Probar el carrito y el pago" }]);
     expect(r.text).toBe("Hecho.");
   });
+  it("VOZ no se ve: es lo que se dice en voz alta", () => {
+    expect(extractDecisions("Hecho.\n\nVOZ: Ya está arreglado. ¿Lo publico?")).toMatchObject({ text: "Hecho.", aloud: "Ya está arreglado. ¿Lo publico?" });
+    expect(extractDecisions("La voz: grave").aloud).toBeUndefined();
+  });
   it("sin esas líneas, nada cambia", () => {
     expect(extractDecisions("hola").title).toBeUndefined();
     expect(extractDecisions("hola").newConversations).toEqual([]);

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { setVoiceSpeed, speakText, SPEEDS, voiceSpeed } from "@/lib/speech";
+import { readyVoice, setVoiceSpeed, speakText, SPEEDS, voiceSpeed } from "@/lib/speech";
 
 type Voices = { nube: boolean; voces: { id: string; nombre: string }[]; elegida: string };
 
@@ -11,12 +11,19 @@ export function VoicePicker() {
   const [installing, setInstalling] = useState<number>();
   const [error, setError] = useState("");
   const [speed, setSpeed] = useState(voiceSpeed);
+  const [aloud, setAloud] = useState(false);
   useEffect(() => {
+    invoke<boolean>("voice_summary", { on: null }).then(setAloud).catch(() => undefined);
     invoke<Voices>("voice_list").then(setList).catch((e) => setError(String(e)));
   }, []);
   const attempt = (work: Promise<unknown>) => {
     setError("");
     work.catch((e) => setError(String(e instanceof Error ? e.message : e)));
+  };
+  // Al activarlo se deja lista la voz: si no, la descarga se pediría al acabar una petición, sin nadie delante.
+  const chooseAloud = async (on: boolean) => {
+    if (on && (await readyVoice(setInstalling)) === "no") return;
+    setAloud(await invoke<boolean>("voice_summary", { on }));
   };
   return (
     <div className="space-y-2 text-xs">
@@ -37,6 +44,13 @@ export function VoicePicker() {
           {installing !== undefined && <span role="status">Descargando la voz… {installing} %</span>}
         </div>
       ) : !error && <p className="text-muted-foreground">Buscando las voces…</p>}
+      <label className="flex max-w-3xl items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" checked={aloud} disabled={installing !== undefined} onChange={(e) => attempt(chooseAloud(e.target.checked))} />
+        <span>
+          <span className="font-semibold">Contarme en voz alta cómo quedó cada petición</span>
+          <span className="block text-xs text-muted-foreground">Una o dos frases cuando Alfred termina, aunque tengas Excubia minimizado. Gasta un poco más de cuota en cada respuesta.</span>
+        </span>
+      </label>
       {error && <p role="alert" className="text-state-blocked">{error}</p>}
     </div>
   );

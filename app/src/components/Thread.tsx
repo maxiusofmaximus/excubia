@@ -1,10 +1,11 @@
 import { Square, Volume2 } from "lucide-react";
 import { useSpeaker } from "@/lib/speech";
-import type { Status, ThreadEntry } from "@/lib/session";
+import type { ChangesInfo, Status, ThreadEntry } from "@/lib/session";
 import { Md, userText } from "@/components/Markdown";
 import { AttachmentChips } from "@/components/Attachments";
 import { parseAttachments } from "@/lib/attachments";
 import { AlfredFace } from "@/components/Alfred";
+import { Changes } from "@/components/Changes";
 import { Photos } from "@/components/Photos";
 import { Verdict } from "@/components/Verdict";
 
@@ -57,7 +58,7 @@ function Listen({ on, installing, error, onClick }: { on: boolean; installing?: 
   );
 }
 
-export function Thread({ entries, status, onOpenFile, onFix, judging }: { entries: ThreadEntry[]; status: Status; onOpenFile?: (path: string) => void; onFix?: (text: string) => void; judging?: string }) {
+export function Thread({ entries, status, onOpenFile, onFix, onUndo, judging }: { entries: ThreadEntry[]; status: Status; onOpenFile?: (path: string) => void; onFix?: (text: string) => void; onUndo?: (c: ChangesInfo) => Promise<unknown>; judging?: string }) {
   // Las herramientas seguidas se juntan en un grupo; lo bloqueado se ve siempre aparte.
   const items: Array<{ i: number; e: ThreadEntry } | { i: number; tools: ToolEntry[] }> = [];
   entries.forEach((e, i) => {
@@ -89,6 +90,7 @@ export function Thread({ entries, status, onOpenFile, onFix, judging }: { entrie
         const { e, i } = it;
         if (e.kind === "tool") return <div key={i} className="msg-new ml-[52px]"><ToolLine t={e} /></div>;
         if (e.kind === "photos") return <Photos key={i} fotos={e.fotos} />;
+        if (e.kind === "changes") return <Changes key={i} c={e} onUndo={onUndo} onOpenFile={onOpenFile} busy={status === "working" || status === "blocked"} />;
         if (e.kind === "verdict") return <Verdict key={i} v={e} onOpenFile={onOpenFile} onFix={n === items.length - 1 ? onFix : undefined} />;
         if (e.kind === "user") {
           firstOfRun = true;

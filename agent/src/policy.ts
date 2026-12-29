@@ -181,6 +181,8 @@ const SECRET =
   /(^|\/)\.(ssh|aws|gnupg|azure|kube)(\/|$)|(^|\/)\.config\/(gh|gcloud)(\/|$)|(^|\/)\.docker\/config\.json$|(^|\/)\.(npmrc|pypirc|netrc|git-credentials)$|(^|\/)\.env(\.(?!example$|sample$|template$|defaults$)[^/]*)?$|(^|\/)id_(rsa|ed25519|ecdsa|dsa)$|\.(pem|p12|pfx|jks|keystore|kdbx)$|(^|\/)keystore\.properties$|(^|\/)secretos(\/|$)|(^|\/)credentials?(\.json)?$|(^|\/)\.claude\/\.credentials\.json$|(^|\/)dev\.excubia\.app(\/(?!(copias|adjuntos|sin-carpeta)(\/|$))|$)/i;
 
 const slash = (p: string) => p.replace(/\\/g, "/").toLowerCase();
+/** ¿Es un archivo de claves o credenciales? */
+export const holdsSecrets = (file: string) => SECRET.test(slash(file));
 
 const HARMLESS_REDIRECT = /\d?>>?\s*(\/dev\/null|\$null|nul)(?=\s|$|[;|&)])|\d?>&\d/gi;
 const NULL_DEVICE = /^(\/dev\/null|\$null|nul)$/i;

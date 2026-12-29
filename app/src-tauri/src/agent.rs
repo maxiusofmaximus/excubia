@@ -413,6 +413,16 @@ pub fn agent_notify(state: State<'_, AgentState>, on: Option<bool>) -> bool {
     std::fs::read_to_string(path).map_or(true, |v| v.trim() != "no")
 }
 
+/// Resumen en voz alta al terminar cada petición: apagado de fábrica. Lo lee el agente en cada turno.
+#[tauri::command(async)]
+pub fn voice_summary(app: AppHandle, on: Option<bool>) -> Result<bool, String> {
+    let path = data_dir(&app)?.join("resumen-hablado.txt");
+    if let Some(on) = on {
+        std::fs::write(&path, if on { "si" } else { "no" }).map_err(|e| e.to_string())?;
+    }
+    Ok(std::fs::read_to_string(path).is_ok_and(|v| v.trim() == "si"))
+}
+
 /// El juez: `auto` (otro motor revisa cada trabajo y lo grave vuelve a Alfred), `avisar` (solo revisa) o `no`. Se guarda.
 #[tauri::command]
 pub fn agent_judge(state: State<'_, AgentState>, judge: Option<String>) -> Result<String, String> {
