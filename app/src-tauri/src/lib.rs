@@ -8,6 +8,7 @@ mod firewall;
 mod installs;
 mod integration_keys;
 mod oauth;
+mod security;
 mod mic;
 mod voice;
 mod webview_fix;
@@ -141,6 +142,11 @@ pub fn run() {
             agent::mobile_pair,
             agent::mobile_devices,
             agent::mobile_revoke,
+            security::security_state,
+            security::security_scan,
+            security::security_known,
+            security::security_seen,
+            security::security_watch,
             firewall::firewall_ok,
             firewall::firewall_allow,
             firewall::public_networks,

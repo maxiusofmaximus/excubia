@@ -181,6 +181,8 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
         }
     });
 
+    crate::security::watch(app.clone());
+
     // Hub → agente: lo arranca la primera vez y si se cerró.
     let agent_hub = hub.clone();
     let agent_dir = data_dir.clone();

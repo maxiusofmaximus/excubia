@@ -1,8 +1,8 @@
-import { Bell, FolderLock, House, MessageSquare, Plug, Settings as SettingsIcon, Smartphone } from "lucide-react";
+import { Bell, FolderLock, House, MessageSquare, Plug, Settings as SettingsIcon, ShieldCheck, Smartphone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Conversations } from "@/components/Projects";
 
-export type Screen = "home" | "chat" | "project" | "folders" | "phone" | "integrations" | "settings";
+export type Screen = "home" | "chat" | "project" | "folders" | "phone" | "integrations" | "security" | "settings";
 
 const ITEMS: Array<{ id: Screen; label: string; icon: typeof Bell }> = [
   { id: "home", label: "Inicio", icon: House },
@@ -10,6 +10,7 @@ const ITEMS: Array<{ id: Screen; label: string; icon: typeof Bell }> = [
   { id: "folders", label: "Carpetas", icon: FolderLock },
   { id: "phone", label: "Móvil", icon: Smartphone },
   { id: "integrations", label: "Integraciones", icon: Plug },
+  { id: "security", label: "Seguridad", icon: ShieldCheck },
   { id: "settings", label: "Ajustes", icon: SettingsIcon },
 ];
 

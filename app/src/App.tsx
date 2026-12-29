@@ -11,6 +11,7 @@ import { NetworkWarning } from "@/components/NetworkWarning";
 import { askYesNo } from "@/lib/confirm";
 import { DecisionCard, SavedAnswers } from "@/components/DecisionCard";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { StatusBadge } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
 import { AlfredFace } from "@/components/Alfred";
@@ -18,6 +19,7 @@ import { Folders, pickFolder } from "@/components/Folders";
 import { Mobile } from "@/components/Mobile";
 import { Integrations, loadIntegrations } from "@/components/Integrations";
 import { ModelSwitch } from "@/components/ModelSwitch";
+import { loadSecurity, type Report, Security, unseen } from "@/components/Security";
 import { Settings } from "@/components/Settings";
 import { FileViewer } from "@/components/FileViewer";
 import { ModeLabel } from "@/components/PermissionSwitch";
@@ -87,6 +89,13 @@ export default function App() {
   // «Hoy» y las fechas del registro, en tu hora local.
   // La lista de integraciones se pide ya, para que su pantalla salga llena a la primera.
   useEffect(() => void loadIntegrations().catch(() => undefined), []);
+  const [security, setSecurity] = useState<Report>();
+  useEffect(() => {
+    const load = () => void loadSecurity().then(setSecurity).catch(() => undefined);
+    load();
+    const off = listen("security", load);
+    return () => void off.then((f) => f());
+  }, []);
   useEffect(() => void invoke("set_utc_offset", { secs: -new Date().getTimezoneOffset() * 60 }).catch(() => undefined), []);
 
   /** Archivo abierto en el visor (los que nombran Alfred o sus decisiones). */
@@ -193,7 +202,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen bg-background text-foreground">
-      <Nav screen={screen} onSelect={setScreen} counts={{ home: needsYou }} version={listVersion} current={conversationId} onOpen={(id) => { void open(id); setConverting(false); }} onNew={() => { startNew(); setGeneral(true); setConverting(false); }}
+      <Nav screen={screen} onSelect={setScreen} counts={{ home: needsYou, security: unseen(security) }} version={listVersion} current={conversationId} onOpen={(id) => { void open(id); setConverting(false); }} onNew={() => { startNew(); setGeneral(true); setConverting(false); }}
         onProject={(f) => { setProjectFolder(f); setScreen("project"); }} projectOf={projectOf} />
       <main className="flex min-w-0 flex-1 flex-col">
         <NetworkWarning />
@@ -482,6 +491,10 @@ export default function App() {
           <Mobile />
         ) : screen === "integrations" ? (
           <Integrations />
+        ) : screen === "security" ? (
+          <Security onReport={setSecurity} onAsk={(text) => {
+            void invoke<string>("conversation_send", { text, conversationId: null, folder: "" }).then((id) => { void open(id); setConverting(false); setScreen("chat"); }, (e) => window.alert(String(e)));
+          }} />
         ) : screen === "folders" ? (
           <Folders grants={session.grants} onGrant={(f) => void grant(f)} onRevoke={(f) => void revoke(f)} onAddNever={(f, p) => void addNever(f, p)} onRemoveNever={(f, p) => void removeNever(f, p)} generalRules={session.generalRules} onRemoveRule={(f, r) => void removeRule(f, r)} />
         ) : (
