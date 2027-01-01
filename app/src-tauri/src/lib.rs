@@ -1,6 +1,7 @@
 mod agent;
 mod notify;
 mod claude_auth;
+mod crash;
 mod engine;
 mod elevenlabs;
 mod engines;
@@ -56,6 +57,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 pub fn run() {
     // Antes de cualquier hilo y de crear la ventana: WebView2 con el registro desfasado.
     webview_fix::apply();
+    crash::watch();
     tauri::Builder::default()
         // El primero de todos: una segunda copia debe cerrarse antes de arrancar nada.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))

@@ -167,7 +167,7 @@ const ASK_WHEN_CAREFUL: Rule[] = [
 
 /** Comandos que solo miran: una ruta fuera de la carpeta en ellos no necesita permiso. */
 const READ_ONLY = new Set(
-  "ls dir cat type head tail less more grep rg egrep fgrep find fd wc stat file du df tree which where whereis echo printf pwd test realpath readlink basename dirname sort uniq cut awk diff cmp sha256sum md5sum certutil node python python3 git docker supabase get-childitem get-content select-string test-path get-item get-itemproperty resolve-path measure-object start-process start invoke-item tasklist netstat findstr sleep ps get-process where-object select-object sort-object group-object format-table format-list out-string get-location get-date get-command".split(
+  "ls dir cat type head tail less more grep rg egrep fgrep find fd wc stat file du df tree which where whereis echo printf pwd test realpath readlink basename dirname sort uniq cut awk diff cmp sha256sum md5sum certutil node python python3 git docker supabase get-childitem get-content select-string test-path get-item get-itemproperty resolve-path measure-object start-process start invoke-item tasklist netstat findstr sleep ps get-process where-object select-object sort-object group-object format-table format-list out-string get-location get-date get-command select gci gc gi gp gcm sls measure ft fl gps".split(
     " ",
   ),
 );
@@ -180,6 +180,12 @@ const GIT_WRITES = /^(clone|init|worktree|add|commit|mv|rm|apply|am|merge|rebase
 const SECRET =
   /(^|\/)\.(ssh|aws|gnupg|azure|kube)(\/|$)|(^|\/)\.config\/(gh|gcloud)(\/|$)|(^|\/)\.docker\/config\.json$|(^|\/)\.(npmrc|pypirc|netrc|git-credentials)$|(^|\/)\.env(\.(?!example$|sample$|template$|defaults$)[^/]*)?$|(^|\/)id_(rsa|ed25519|ecdsa|dsa)$|\.(pem|p12|pfx|jks|keystore|kdbx)$|(^|\/)keystore\.properties$|(^|\/)secretos(\/|$)|(^|\/)credentials?(\.json)?$|(^|\/)\.claude\/\.credentials\.json$|(^|\/)dev\.excubia\.app(\/(?!(copias|adjuntos|sin-carpeta)(\/|$))|$)/i;
 
+/** Programas de audio y video que leen lo que va tras «-i» y solo escriben su salida. */
+const MEDIA = new Set(["ffmpeg", "ffprobe"]);
+/** Dónde están los programas instalados de verdad: uno con el mismo nombre en otro sitio no es de fiar. */
+const INSTALLED = /^(?!.*[\\/]\.\.(?:[\\/]|$))(?:[a-z]:\\Program Files( \(x86\))?\\.+\.exe$|.*\\AppData\\Local\\Microsoft\\WinGet\\(Packages|Links)\\.+\.exe$|.*\\scoop\\(apps|shims)\\.+\.exe$|[a-z]:\\ProgramData\\chocolatey\\.+\.exe$)/i;
+const programName = (file: string) => path.win32.basename(file).toLowerCase().replace(/\.exe$/, "");
+
 const slash = (p: string) => p.replace(/\\/g, "/").toLowerCase();
 /** ¿Es un archivo de claves o credenciales? */
 export const holdsSecrets = (file: string) => SECRET.test(slash(file));
@@ -190,7 +196,7 @@ const NULL_DEVICE = /^(\/dev\/null|\$null|nul)$/i;
 /** En modo plan los comandos solo pueden mirar: sin los intérpretes ni lo que arranca programas. */
 const PLAN_COMMANDS = new Set([
   // Filtros de PowerShell que solo dan forma a lo leído.
-  ..."select-object where-object foreach-object sort-object format-table format-list format-hex out-string write-output get-location join-path split-path get-date".split(" "),
+  ..."select-object where-object foreach-object sort-object format-table format-list format-hex out-string write-output get-location join-path split-path get-date out-null gsv start-sleep".split(" "),
   // Qué hay en marcha, qué arranca solo y quién lo firma.
   ..."get-service get-scheduledtask get-scheduledtaskinfo get-ciminstance get-nettcpconnection get-authenticodesignature get-filehash get-itempropertyvalue".split(" "),
   ...[...READ_ONLY].filter((v) => !["node", "python", "python3", "docker", "supabase", "start-process", "start", "invoke-item"].includes(v)),
@@ -214,6 +220,8 @@ export function planAllows(toolName: string, input: Record<string, unknown>): bo
     if (ws.length === 0) continue;
     const verb = path.basename(ws[0]).toLowerCase().replace(/\.exe$/, "");
     if (verb === "cd" || verb === "set-location" || verb === "pushd") continue;
+    // «ForEach-Object Delete» llama a un método de lo que recibe: no es solo mirar.
+    if (verb === "foreach-object" && ws.slice(1).some((w) => !w.startsWith("-"))) return false;
     if (windowsQuery(verb, ws) || packageQuery(ws) || dotnetRead(part) || githubRead(ws)) continue;
     if (!PLAN_COMMANDS.has(verb) || (verb === "git" && GIT_WRITES.test(ws[1] ?? ""))) return false;
   }
@@ -344,7 +352,8 @@ function psPieces(part: string): string[] {
     if (cond) p = cond[1].trim().replace(/^-not\s+|^!\s*/i, "").replace(/^\((.*)\)$/, "$1").trim();
     const assign = /^\$[\w:]+\s*[+]?=\s*(.*)$/.exec(p);
     if (assign) p = assign[1].trim();
-    if (!p || PS_VALUE.test(p) || PS_COMPARE.test(p)) continue;
+    // «$_.Name», «$b.Source»: solo lee una propiedad (sin paréntesis no llama a nada).
+    if (!p || /^\$\w+(\.\w+)*$/.test(p) || PS_VALUE.test(p) || PS_COMPARE.test(p)) continue;
     pieces.push(p);
   }
   return pieces;
@@ -360,7 +369,7 @@ function isInside(base: string, target: string): boolean {
   return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
-function defaultTempDirs(): string[] {
+export function defaultTempDirs(): string[] {
   return [os.tmpdir(), process.env.TEMP, process.env.TMP, "/tmp"].filter((d): d is string => !!d);
 }
 
@@ -449,7 +458,7 @@ function pathOf(word: string, cwd: string): string | undefined {
   // «//FI» es un modificador de Windows escrito en Git Bash (tasklist //FI …), no una ruta.
   if (/^\/\/[A-Za-z?]/.test(w)) return undefined;
   w = w.replace(/^\(+(?=\$|%)/, "");
-  if (TEMP_VAR.test(w)) return "temp:";
+  if (TEMP_VAR.test(w)) return /(^|[\\/])\.\.([\\/]|$)/.test(w) ? path.resolve(w.replace(TEMP_VAR, () => os.tmpdir())) : "temp:";
   w = expandVars(w, new Map());
   if (w.startsWith("~")) w = path.join(os.homedir(), w.slice(1));
   else if (/^\$HOME\b|^%USERPROFILE%/i.test(w)) w = path.join(os.homedir(), w.replace(/^\$HOME|^%USERPROFILE%/i, ""));
@@ -543,10 +552,13 @@ export function commandPaths(command: string, folder: string, tempDirs: string[]
   // Las subórdenes `$(...)` y `` `...` `` se tratan como comandos aparte.
   for (const part of splitCommands(command)) {
     // `$x = Remove-Item …` ejecuta la orden: se mira lo de la derecha.
-    const body = part.trim().replace(/^\$[\w:]+\s*=\s*(?=[A-Za-z&])/, "");
+    // «Measure-Command { … }» solo cronometra: cuenta lo de dentro.
+    const body = part.trim().replace(/^\$[\w:]+\s*=\s*(?=[A-Za-z&])/, "").replace(/^Measure-Command\s*\{\s*/i, "");
     // Las variables del propio comando solo importan donde se escribe: abrir un programa ya instalado no cambia.
-    const own = WRITER.test(body) ? vars : new Map<string, string>();
-    const ws = words(body).map((w) => (TEMP_VAR.test(w) ? w : expandVars(w, own)));
+    const raw = words(body);
+    const media = MEDIA.has(programName(raw[0] === "&" ? expandVars(raw[1] ?? "", vars) : (raw[0] ?? "")));
+    const own = WRITER.test(body) || media ? vars : new Map<string, string>();
+    const ws = raw.map((w) => (TEMP_VAR.test(w) ? w : expandVars(w, own)));
     if (ws.length === 0) continue;
     const set = /^\$?([A-Za-z_]\w*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))$/.exec(part.trim());
     if (set) vars.set(set[1].toLowerCase(), expandVars(set[2] ?? set[3] ?? set[4], vars));
@@ -580,11 +592,60 @@ export function commandPaths(command: string, folder: string, tempDirs: string[]
       const isRedirect = /^\d?>>?/.test(ws[i]) || /^\d?>>?$/.test(ws[i - 1] ?? "");
       if ((readOnly && !isRedirect) || inTemp(p) || isInside(folder, p)) continue;
       // `& "C:\\Program Files\\…\\msedge.exe"`: el programa instalado que se ejecuta no es un sitio donde se escribe.
-      if (i === 1 && ws[0] === "&" && /^[a-z]:\\Program Files( \(x86\))?\\.+\.exe$/i.test(p)) continue;
+      if (ws[i - 1] === "&" && /^[a-z]:\\Program Files( \(x86\))?\\(?!.*\.\.[\\/]).+\.exe$/i.test(p)) continue;
+      if (media) {
+        // ffmpeg lee lo que va tras «-i»; ffprobe solo escribe con «-o». El resto de rutas son salidas.
+        if (i === 1 && ws[0] === "&" && INSTALLED.test(p)) continue;
+        if (ws[i - 1] === "-i") continue;
+        if (programName(ws[0] === "&" ? ws[1] : ws[0]) === "ffprobe" && !isRedirect && ws[i - 1] !== "-o") continue;
+      }
       writesOutside.push(p);
     }
   }
   return { all, writesOutside };
+}
+
+/** ¿Escribe un archivo dentro de alguna de estas carpetas (y no es uno de claves)? Sin ruta no se sabe: no. */
+export function writesInside(toolName: string, input: Record<string, unknown>, dirs: string[]): boolean {
+  const p = targetPath(input);
+  if (!WRITE_TOOLS.has(toolName) || p === undefined || !path.isAbsolute(p)) return false;
+  return !SECRET.test(slash(path.resolve(p))) && dirs.some((d) => isInside(d, p));
+}
+export const isWriteTool = (toolName: string) => WRITE_TOOLS.has(toolName);
+
+/**
+ * Órdenes que no ejecutan código ajeno y solo dejan archivos en las carpetas de Alfred: mirar, crear una carpeta
+ * y convertir audio o video. En una conversación sin carpeta pasan sin tarjeta. En la duda, no.
+ */
+export function onlyOwnFiles(command: string, folder: string, dirs: string[]): boolean {
+  if (/\$\(|`|:\/\/|\btee\b/i.test(command) || />/.test(unquoted(command.replace(HARMLESS_REDIRECT, "")))) return false;
+  if (commandPaths(command, folder, dirs).writesOutside.length > 0) return false;
+  const vars = new Map<string, string>();
+  for (const part of splitCommands(command)) {
+    const set = /^\$([A-Za-z_]\w*)\s*=\s*(?:"([^"]*)"|'([^']*)')$/.exec(part.trim());
+    if (set) {
+      vars.set(set[1].toLowerCase(), expandVars(set[2] ?? set[3], vars));
+      continue;
+    }
+    if (planAllows("PowerShell", { command: part })) continue;
+    const ws = words(part.trim()).map((w) => expandVars(w, vars));
+    const called = ws[0] === "&";
+    const file = called ? (ws[1] ?? "") : (ws[0] ?? "");
+    const verb = programName(file);
+    const args = ws.slice(called ? 2 : 1);
+    if (verb === "mkdir" || verb === "md") continue;
+    if (verb === "new-item" && args.some((a, i) => /^-(itemtype|type)$/i.test(a) && /^directory$/i.test(args[i + 1] ?? ""))) continue;
+    if (!MEDIA.has(verb) || (/[\\/]/.test(file) && !INSTALLED.test(file))) return false;
+    // Una variable sin resolver, una dirección de red o una ruta metida dentro de un filtro: no se sabe qué toca.
+    if (args.some((a) => /\$/.test(a.replace(TEMP_VAR, "")) || /^[a-z][a-z0-9]+:/i.test(a) || /^[\\/]{2}/.test(a) || /.[a-z]\\*:\\*[\\/]/i.test(a))) return false;
+  }
+  return true;
+}
+
+/** ¿Trabaja en la carpeta de Alfred (la nombra) sin escribir en otro sitio? Puede ejecutar programas: con permiso. */
+export function worksIn(command: string, folder: string, work: string, dirs: string[]): boolean {
+  const paths = commandPaths(command, folder, dirs);
+  return paths.writesOutside.length === 0 && paths.all.some((p) => p !== "temp:" && isInside(work, p));
 }
 
 export function decide(toolName: string, input: Record<string, unknown>, folder: string, opts: PolicyOptions = {}): Decision {
@@ -654,7 +715,8 @@ export function decide(toolName: string, input: Record<string, unknown>, folder:
     for (const [id, pattern, reason] of ASK_WHEN_CAREFUL) {
       if (pattern.test(command)) return { kind: "ask", reason: `El comando ${reason}.`, rule: `Bash:${id}` };
     }
-    if (paths.writesOutside.length > 0)
+    // Un «si… si no…» que solo mira nombra rutas de fuera, pero no escribe en ellas.
+    if (paths.writesOutside.length > 0 && !planAllows(toolName, input))
       return { kind: "ask", reason: `El comando escribe fuera de la carpeta concedida: ${paths.writesOutside[0]}` };
     return { kind: "allow" };
   }

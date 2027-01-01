@@ -9,14 +9,17 @@ export function FileViewer({ path, conversationId, onClose, onOpenFile }: { path
   const [file, setFile] = useState<{ path: string; text: string } | undefined>();
   const [error, setError] = useState<string | undefined>();
   const body = useRef<HTMLDivElement>(null);
+  // Una imagen, un video o un audio que hizo Alfred: el navegador ya sabe enseñarlos.
+  const isMedia = /\.(png|jpe?g|gif|webp|svg|mp4|webm|mp3|wav|ogg|m4a|pdf)$/i.test(path);
   useEffect(() => {
     body.current?.scrollTo({ top: 0 });
   }, [file]);
   useEffect(() => {
     setFile(undefined);
     setError(undefined);
+    if (isMedia) return;
     invoke<{ path: string; text: string }>("project_file_read", { path, conversationId: conversationId ?? null }).then(setFile).catch((e) => setError(String(e)));
-  }, [path, conversationId]);
+  }, [path, conversationId, isMedia]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", esc);
@@ -30,10 +33,10 @@ export function FileViewer({ path, conversationId, onClose, onOpenFile }: { path
   const [reload, setReload] = useState(0);
   useEffect(() => {
     setUrl(undefined);
-    if (!isHtml) return;
+    if (!isHtml && !isMedia) return;
     invoke<string>("preview_url", { path, conversationId: conversationId ?? null }).then(setUrl).catch((e) => setError(String(e)));
-  }, [path, conversationId, isHtml]);
-  const showPreview = isHtml && tab === "preview";
+  }, [path, conversationId, isHtml, isMedia]);
+  const showPreview = isMedia || (isHtml && tab === "preview");
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={onClose}>
       <aside className="flex h-full w-[min(56rem,92vw)] flex-col border-l-2 border-foreground bg-card" onClick={(e) => e.stopPropagation()}>
@@ -59,8 +62,14 @@ export function FileViewer({ path, conversationId, onClose, onOpenFile }: { path
         </div>
         {showPreview ? (
           <div className="min-h-0 flex-1 overflow-auto bg-muted p-3">
-            {url ? (
-              <iframe key={reload} src={url} title="Vista previa" sandbox="allow-scripts allow-forms allow-same-origin allow-modals"
+            {url && /\.(mp4|webm)$/i.test(path) ? (
+              <video src={url} controls autoPlay loop className="mx-auto max-h-full max-w-full border-2 border-foreground" />
+            ) : url && /\.(mp3|wav|ogg|m4a)$/i.test(path) ? (
+              <audio src={url} controls className="mx-auto mt-8 w-full max-w-lg" />
+            ) : url && /\.(png|jpe?g|gif|webp|svg)$/i.test(path) ? (
+              <img src={url} alt={path.split(/[\\/]/).pop()} className="mx-auto max-h-full max-w-full border-2 border-foreground object-contain" />
+            ) : url ? (
+              <iframe key={reload} src={url} title="Vista previa" sandbox={isMedia ? undefined : "allow-scripts allow-forms allow-same-origin allow-modals"}
                 className={`mx-auto block h-full border-2 border-foreground bg-white ${phone ? "w-[390px]" : "w-full"}`} />
             ) : (
               <p className="p-4 text-sm text-muted-foreground">{error ?? "Preparando la vista previa…"}</p>

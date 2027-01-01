@@ -117,13 +117,14 @@ export default function App() {
   };
 
   /** Una conversación sin carpeta sigue en la que elija la persona (elegirla ya es el permiso, como al empezar). */
-  const continueInFolder = async () => {
+  const continueInFolder = async (then?: string) => {
     const f = await pickFolder();
     if (!f || !conversationId) return;
     try {
       await invoke("conversation_continue_in", { conversationId, folder: f });
       void grant(f);
       setBump((b) => b + 1);
+      if (then) void prompt(then, f);
     } catch (err) {
       window.alert(String(err));
     }
@@ -289,6 +290,16 @@ export default function App() {
                 ) : (
                   <Thread entries={session.thread} status={session.status} onOpenFile={(p) => openFile(p)} judging={session.judging} onUndo={undo}
                     onFix={busy ? undefined : (t) => { if (folder) void prompt(t, folder); }} />
+                )}
+                {session.needsFolder && isGeneral && !busy && (
+                  <div className="space-y-2 border-2 border-foreground bg-card px-4 py-3 text-sm">
+                    <p>Para cambiar este archivo, Alfred necesita que elijas su carpeta:</p>
+                    <p className="break-all font-mono text-xs text-muted-foreground">{session.needsFolder}</p>
+                    <button onClick={() => void continueInFolder("Ya elegí la carpeta. Sigue con lo que quedó pendiente.")}
+                      className="flex items-center gap-1.5 border-2 border-foreground bg-primary px-3 py-1 font-semibold text-primary-foreground">
+                      <FolderOpen className="size-4" />Elegir carpeta y seguir
+                    </button>
+                  </div>
                 )}
                 {session.downloadPercent !== undefined && (
                   <div className="border bg-card px-4 py-3 text-sm">

@@ -901,7 +901,17 @@ fn is_secret(path: &Path) -> bool {
 /// (sale de una carpeta concedida). Rutas canónicas.
 fn allowed_roots(hub: &Hub, conversation_id: Option<&str>) -> Vec<PathBuf> {
     let copy = conversation_id.and_then(|c| hub.conversation_copy(c)).map(|(path, _)| path);
-    hub.granted_folders().into_iter().chain(copy).filter_map(|g| std::fs::canonicalize(g).ok()).collect()
+    hub.granted_folders().into_iter().chain(copy).map(PathBuf::from).chain(own_docs()).filter_map(|g| std::fs::canonicalize(g).ok()).collect()
+}
+
+/// Lo que Alfred crea sin carpeta: Documentos\Excubia y cada trabajo de dentro (así una página de un trabajo no ve los demás).
+fn own_docs() -> Vec<PathBuf> {
+    let Some(home) = std::env::var_os("USERPROFILE") else { return Vec::new() };
+    let base = PathBuf::from(home).join("Documents").join("Excubia");
+    let works = std::fs::read_dir(&base).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir());
+    let mut all: Vec<PathBuf> = works.collect();
+    all.push(base);
+    all
 }
 
 /// La ruta canónica de un archivo que nombra Alfred, relativa a la conversación o absoluta.

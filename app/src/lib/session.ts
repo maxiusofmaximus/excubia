@@ -80,7 +80,7 @@ export type AgentEvent =
   | { type: "verdict_pending"; juez: string }
   | ({ type: "verdict" } & VerdictInfo)
   | { type: "grants"; grants: Grant[]; general?: string[] }
-  | { type: "denied"; tool: string; summary: string; reason: string }
+  | { type: "denied"; tool: string; summary: string; reason: string; needsFolder?: boolean }
   | ({ type: "models" } & EngineModels);
 
 /** Una foto de lo que Alfred compara; `referencia`: del mismo modelo, no de esa unidad. */
@@ -103,6 +103,8 @@ export interface Session {
   approvals: Approval[];
   problems: Problem[];
   engineError?: EngineError;
+  /** Alfred quiso cambiar un archivo de una carpeta que no tiene: cuál. Sale el botón para elegirla. */
+  needsFolder?: string;
   sessionId?: string;
   lastCostUsd?: number;
   /** Cuánto de la memoria de la conversación ocupa ya (al terminar el último turno), en %. */
@@ -165,11 +167,11 @@ function reduceEvent(s0: Session, e: AgentEvent): Session {
       return { ...s, decisions: s.decisions.filter((d) => d.id !== e.id), ready: e.descartada ? s.ready : s.ready + 1 };
     case "user":
       // Un mensaje nuevo responde a lo que faltaba: los avisos anteriores ya no bloquean.
-      return { ...s, folder: e.folder ?? s.folder, /* La petición de carpeta puede llegar antes que el mensaje. */ status: s.approvals.length ? "blocked" : "working", engineError: undefined, check: undefined, problems: [], ready: e.answersCarried === undefined ? 0 : Math.max(0, s.ready - e.answersCarried), queued: e.carried === undefined ? [] : s.queued.slice(e.carried), copyBrought: false, started: false, thread: [...s.thread, { kind: "user", text: e.text, ...(e.origin === "juez" ? { auto: true } : {}) }] };
+      return { ...s, needsFolder: undefined, folder: e.folder ?? s.folder, /* La petición de carpeta puede llegar antes que el mensaje. */ status: s.approvals.length ? "blocked" : "working", engineError: undefined, check: undefined, problems: [], ready: e.answersCarried === undefined ? 0 : Math.max(0, s.ready - e.answersCarried), queued: e.carried === undefined ? [] : s.queued.slice(e.carried), copyBrought: false, started: false, thread: [...s.thread, { kind: "user", text: e.text, ...(e.origin === "juez" ? { auto: true } : {}) }] };
     case "queued":
       return { ...s, queued: [...s.queued, e.text] };
     case "folder_changed":
-      return { ...s, folder: e.folder };
+      return { ...s, folder: e.folder, needsFolder: undefined };
     case "worktree":
       return { ...s, copy: { branch: e.branch, root: e.root }, copyBrought: false };
     case "worktree_done":
@@ -199,7 +201,7 @@ function reduceEvent(s0: Session, e: AgentEvent): Session {
       return { ...s, models };
     }
     case "denied":
-      return { ...s, thread: [...s.thread, { kind: "tool", name: "Bloqueado", summary: `${e.reason} (${e.summary})` }] };
+      return { ...s, needsFolder: e.needsFolder ? e.summary : s.needsFolder, thread: [...s.thread, { kind: "tool", name: "Bloqueado", summary: `${e.reason} (${e.summary})` }] };
     case "compacted":
       return { ...s, contextPct: undefined, thread: [...s.thread, { kind: "tool", name: "Resumen", summary: "La conversación se llenó: Alfred la resumió para seguir con espacio" }] };
     case "tool":

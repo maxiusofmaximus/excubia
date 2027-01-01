@@ -3,7 +3,8 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, query, tool, type HookCallback, type PermissionResult, type PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { commandRule, connectorTool, decide, integrationTool, isScript, planAllows, detectInstalls } from "./policy.ts";
+import { commandRule, connectorTool, decide, defaultTempDirs, integrationTool, isScript, isWriteTool, onlyOwnFiles, planAllows, detectInstalls, worksIn, writesInside } from "./policy.ts";
+import { workFolder } from "./workfolder.ts";
 import { onPhotos } from "./photos.ts";
 import { localIntegrations, onConfirm, onProblem, sendScheduled } from "./local.ts";
 import { approveMail, forgetMail, mailCard, mailForm, mailNote, missingMail, readChange, useOwnMail, type MailForm } from "./mail.ts";
@@ -43,6 +44,7 @@ function sendText(text: string, emit: Emit): string {
   for (const n of newConversations) emit({ type: "new_conversation", ...n });
   return rest || text;
 }
+import { openTurn } from "./openturn.ts";
 import { contextPct, contextWindow, send, summarize, withClock, withProject, type Inbound, type Integration, type Outbound } from "./protocol.ts";
 
 const pending = new Map<string, (allow: boolean, always: boolean, edit?: unknown) => void>();
@@ -104,10 +106,15 @@ function acpEngine(name: string): AcpEngine {
   return e;
 }
 
+/** Conversaciones sin carpeta donde la persona ya permitió ejecutar programas para ese trabajo. */
+const programsAllowed = new Set<string>();
+
 const SYSTEM_APPEND = `Te llamas Alfred: ese es tu nombre, no el de la persona. Si te saluda con «Alfred», te habla a ti; nunca la llames así a ella. Si no sabes su nombre, no uses ninguno. Trabajas para una sola persona dentro de la carpeta que te ha concedido.
 Habla siempre en el idioma de la persona (español si Excubia no dice otro), también en los avisos cortos mientras trabajas. No supongas país, moneda ni formatos: si Excubia te pasa su perfil, úsalo; si no y hace falta, pregúntalo.
 Haz el trabajo tú mismo: lee, edita, ejecuta y prueba. Lanza un subagente solo si una parte larga se puede hacer en paralelo.
 Para ver una página web (.html) no levantes servidores ni dejes procesos encendidos: nombra la ruta del archivo en tu respuesta y la persona la abre en la vista previa de Excubia (sirve también módulos ES, estilos e imágenes de la carpeta). Levanta un servidor solo si el proyecto lo necesita de verdad (una API) y apágalo antes de terminar.
+Si la persona te da una referencia (un video, una imagen, una página), es para inspirarte en su estilo, ambiente y ritmo: haz algo propio desde cero. No uses, recortes ni copies ese material en el resultado salvo que lo pida claramente.
+Antes de preguntar detalles con una DECISIÓN (formato, calidad, estilo), comprueba que puedes hacer el trabajo: que tienes dónde guardarlo y los programas que hacen falta. Si algo te impide empezar, resuélvelo o dilo primero; no hagas elegir a la persona para luego decirle que no puedes.
 Si te falta un acceso, una credencial o un archivo para seguir, usa la herramienta problema_avisar y para; no inventes valores. Si solo necesitas una aclaración (por ejemplo, a qué proyecto se refiere), pregúntalo en tu respuesta, sin problema_avisar.
 Si la persona pone una condición (por ejemplo, «si cuesta algo, no lo hagas»), compruébala antes de actuar con lo que tengas para mirarla (en Supabase, el plan de la organización); si no puedes comprobarla, no actúes: dilo y pregunta.
 Excubia tiene la pantalla Integraciones (menú de la izquierda), donde la persona conecta sus cuentas: GitHub, Supabase, Vercel, AWS y Amplify, Gmail, Outlook, Google Drive, OneDrive, Google Calendar, Notion, Canva, Hugging Face, Context7 y ElevenLabs (la voz de Excubia: dictar mejor y escuchar tus respuestas; no te da herramientas). Si lo que pide necesita una de ellas y no tienes sus herramientas, no está conectada: dile como primer paso que abra Integraciones, busque ese servicio y siga los pasos de su tarjeta, y que luego te avise. No le pidas claves en la conversación ni la mandes a instalar programas o a hacerlo a mano en la web si la integración lo resuelve.
@@ -190,6 +197,7 @@ function wantsAloud(): boolean {
     return false;
   }
 }
+
 const ALOUD_NOTE = "[Excubia] Al terminar, acaba tu respuesta final con una línea aparte «VOZ: <una o dos frases, máximo 40 palabras>»: Excubia la dice en voz alta y no la muestra. Cuenta el resultado como se lo dirías a alguien que no mira la pantalla (qué quedó hecho, qué falló) y, si necesitas algo de la persona, la pregunta. Sin rutas, código ni marcas.";
 
 /** Turnos que esperan cuota: con otra cuenta de su motor, siguen ya. */
@@ -316,6 +324,8 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
   if (msg.copy)
     msg.text = `(Trabajas en una copia separada de ${root}, en la rama «${msg.copy.branch}», porque otra conversación está cambiando esa carpeta. Sale del último commit: si faltan dependencias, como node_modules, instálalas aquí. No hagas push ni cambies de rama; la persona traerá estos cambios a su carpeta cuando termines.)\n\n${msg.text}`;
   // Sin carpeta: la carpeta es de Excubia y no hace falta concederla.
+  const work = msg.general ? workFolder(cid, msg.title) : undefined;
+  const ownDirs = work ? [work, ...defaultTempDirs()] : [];
   if (msg.general) mkdirSync(msg.folder, { recursive: true });
   else if (!store.isGranted(root)) {
     const [allow] = await ask(emit, "Carpeta", root, "El agente pide trabajar en esta carpeta. Podrá leer, editar y ejecutar comandos dentro de ella.", false);
@@ -416,13 +426,29 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     if ((msg.project?.plan || msg.general) && !reads && !planAllows(toolName, input)) {
       // Sin carpeta, un comando fuera de la lista de lectura o una herramienta de una cuenta (enviar un correo) se
       // puede permitir a mano: la lista blanca crece solo con lo que la persona aprueba. Editar archivos, no.
+      if (work && !msg.project?.plan && writesInside(toolName, input, ownDirs)) return { behavior: "allow", updatedInput: input };
       if (msg.general && !msg.project?.plan && (shell || external)) {
-        const d = decide(toolName, input, msg.folder, { mode: "importante", never: store.never(root), integrations: msg.integrations });
+        const d = decide(toolName, input, msg.folder, { mode: "importante", never: store.never(root), integrations: msg.integrations, tempDirs: ownDirs });
         if (d.kind === "deny") {
           emit({ type: "denied", tool: toolName, summary: summarize(input), reason: d.reason });
           return { behavior: "deny", message: `${d.reason} No lo intentes por otro camino; dilo en tu respuesta.` };
         }
         if (toolName === "execute" && d.kind === "allow") return { behavior: "allow", updatedInput: input };
+        // Lo suyo, en su carpeta: crear carpetas y convertir audio o video pasa; ejecutar programas (Blender, un script
+        // que acaba de escribir) se permite una vez por conversación, como al conceder una carpeta.
+        if (work && shell && d.kind === "allow" && !erases) {
+          const command = String(input.command ?? "");
+          const own = onlyOwnFiles(command, msg.folder, ownDirs);
+          if (own || worksIn(command, msg.folder, work, ownDirs)) {
+            if (!own && !programsAllowed.has(cid)) {
+              const { allow } = await askTool(toolName, input, `Alfred quiere ejecutar programas en este PC para este trabajo, en su carpeta ${work}. Si lo permites, en esta conversación no volverá a preguntar mientras trabaje ahí.`, false);
+              if (!allow) return reject(toolName, input);
+              programsAllowed.add(cid);
+            }
+            mkdirSync(work, { recursive: true });
+            return { behavior: "allow", updatedInput: input };
+          }
+        }
         const rule = d.kind === "ask" ? d.rule : shell ? commandRule(String(input.command ?? "")) : undefined;
         if (rule && !erases && allowedAlways(rule)) return { behavior: "allow", updatedInput: input };
         const why = d.kind === "ask" ? d.reason : "Alfred quiere ejecutar este comando en tu PC y Excubia no puede asegurar que solo mire. Si lo permites, se ejecuta tal cual.";
@@ -437,8 +463,11 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
         if (always && rule) rememberAlways(rule);
         return { behavior: "allow", updatedInput: input };
       }
-      const reason = msg.general ? "Conversación sin carpeta: Alfred conversa, lee y busca, pero no cambia archivos." : "Modo plan: hasta que apruebes el plan, Alfred solo lee y pregunta.";
-      emit({ type: "denied", tool: toolName, summary: summarize(input), reason });
+      const outside = work !== undefined && !msg.project?.plan && isWriteTool(toolName);
+      const reason = work ? `Conversación sin carpeta: Alfred crea archivos en ${work}, pero no cambia los demás.` : "Modo plan: hasta que apruebes el plan, Alfred solo lee y pregunta.";
+      emit({ type: "denied", tool: toolName, summary: summarize(input), reason, ...(outside ? { needsFolder: true } : {}) });
+      if (outside)
+        return { behavior: "deny", message: `${reason} Si es algo nuevo, guárdalo ahí, con la ruta completa. Si de verdad hay que cambiar un archivo que ya existe en otra carpeta, no busques otro camino: Excubia ya le enseña a la persona el botón para elegir esa carpeta y seguir; di en una frase qué carpeta hace falta y por qué.` };
       // Que no concluya «no tengo shell»: los comandos sencillos de lectura sí pasan.
       const hint = shell ? " Los comandos que solo leen sí se permiten (git status, git log, dir, Get-ChildItem, type…): úsalos de uno en uno, sin bucles ni escribir en archivos." : "";
       return { behavior: "deny", message: msg.general ? `${reason}${hint} No lo intentes por otro camino; dilo en tu respuesta.` : `${reason}${hint} No lo intentes por otro camino: deja el paso en el plan (TAREA) y sigue planificando.` };
@@ -493,7 +522,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     };
   };
 
-  const prompt = withClock(withProject(wantsAloud() ? `${ALOUD_NOTE}\n\n${msg.text}` : msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known, msg.title, msg.titleAuto));
+  const prompt = withClock(withProject(wantsAloud() ? `${ALOUD_NOTE}\n\n${msg.text}` : msg.text, msg.project, msg.decisions, msg.profile, msg.general, msg.known, msg.title, msg.titleAuto, work));
 
   // En las pruebas (motor simulado) no se arranca ningún motor de verdad: usarían la cuenta de este PC.
   if (process.env.EXCUBIA_ENGINE !== "simulado" && msg.engine && msg.engine !== "claude" && (ACP_SPECS[msg.engine] || msg.engine === "chatgpt")) {
@@ -583,9 +612,10 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
 
   let ctxUsed: number | undefined;
   let ctxModel: string | undefined;
+  const turn = openTurn(prompt);
   try {
     const q = query({
-      prompt,
+      prompt: turn.prompt,
       options: {
         cwd: msg.folder,
         resume: msg.sessionId,
@@ -607,6 +637,9 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
       },
     });
     for await (const m of q) {
+      turn.see(m);
+      // Si Alfred sigue al acabar un trabajo en segundo plano, «Parar» tiene que volver a funcionar.
+      if (m.type === "assistant" && !runs.has(cid)) runs.set(cid, ctl);
       if (m.type === "system" && m.subtype === "init") {
         emit({ type: "session", sessionId: m.session_id });
         reportIntegrations(m.mcp_servers, msg.integrations, emit);
@@ -648,6 +681,7 @@ async function runPromptOnce(msg: PromptMsg, hold: Hold): Promise<void> {
     if (!ctl.signal.aborted)
       emit({ type: "engine_error", error: classifyEngineError({ text: err instanceof Error ? err.message : String(err) }) });
   } finally {
+    turn.close();
     release();
   }
   maybeJudge();

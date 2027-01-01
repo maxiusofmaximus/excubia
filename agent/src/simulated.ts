@@ -36,6 +36,14 @@ export async function simulate(text: string, send: (m: Outbound) => void, ask: A
     send({ type: "done", sessionId, result: "simulado", costUsd: 0, turns: 1 });
     return;
   }
+  // «guarda en <ruta>» y «ejecuta: <comando>»: para probar los permisos de una conversación sin carpeta.
+  const target = /guarda en (.+)$/i.exec(text)?.[1];
+  const order = /ejecuta: (.+)$/i.exec(text)?.[1];
+  if (target || order) {
+    const ok = target ? await ask("Write", { file_path: target, content: "x" }) : await ask("PowerShell", { command: order });
+    send({ type: "done", sessionId, result: ok ? "permitido" : "negado", costUsd: 0, turns: 1 });
+    return;
+  }
   const command = "git push origin main";
   if (await ask("Bash", { command })) {
     send({ type: "tool", name: "Bash", summary: command });
