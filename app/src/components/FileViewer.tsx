@@ -1,12 +1,35 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { RotateCw, Smartphone, X } from "lucide-react";
+import { File, Folder, RotateCw, Smartphone, X } from "lucide-react";
 import { Md } from "@/components/Markdown";
 
 // Un archivo del proyecto, dentro de Excubia: markdown con formato; una página web, en vista previa (servida
 // en 127.0.0.1 desde su carpeta, para que carguen sus estilos y scripts); el resto, como texto.
+type Opened = { path: string; text?: string; folder?: Array<{ name: string; dir: boolean }>; more?: number };
+
+/** Alfred a veces nombra la carpeta y no el archivo: se ve lo que hay y se abre desde ahí. */
+function FolderList({ file, onOpenFile }: { file: Opened; onOpenFile: (p: string) => void }) {
+  if (!file.folder?.length) return <p className="text-sm text-muted-foreground">Esta carpeta está vacía.</p>;
+  return (
+    <>
+      <p className="mb-3 text-sm text-muted-foreground">Es una carpeta. Esto es lo que tiene ahora, lo más nuevo primero:</p>
+      <ul className="space-y-1">
+        {file.folder.map((i) => (
+          <li key={i.name}>
+            <button onClick={() => onOpenFile(`${file.path}\\${i.name}`)} className="flex items-center gap-2 text-left text-sm break-all hover:underline">
+              {i.dir ? <Folder className="size-4 shrink-0" /> : <File className="size-4 shrink-0 text-muted-foreground" />}
+              {i.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {!!file.more && <p className="mt-3 text-sm text-muted-foreground">Y {file.more} más.</p>}
+    </>
+  );
+}
+
 export function FileViewer({ path, conversationId, onClose, onOpenFile }: { path: string; conversationId?: string; onClose: () => void; onOpenFile: (p: string) => void }) {
-  const [file, setFile] = useState<{ path: string; text: string } | undefined>();
+  const [file, setFile] = useState<Opened | undefined>();
   const [error, setError] = useState<string | undefined>();
   const body = useRef<HTMLDivElement>(null);
   // Una imagen, un video o un audio que hizo Alfred: el navegador ya sabe enseñarlos.
@@ -18,7 +41,7 @@ export function FileViewer({ path, conversationId, onClose, onOpenFile }: { path
     setFile(undefined);
     setError(undefined);
     if (isMedia) return;
-    invoke<{ path: string; text: string }>("project_file_read", { path, conversationId: conversationId ?? null }).then(setFile).catch((e) => setError(String(e)));
+    invoke<Opened>("project_file_read", { path, conversationId: conversationId ?? null }).then(setFile).catch((e) => setError(String(e)));
   }, [path, conversationId, isMedia]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -79,7 +102,7 @@ export function FileViewer({ path, conversationId, onClose, onOpenFile }: { path
         <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
           {error && <p className={`break-words text-sm ${error.startsWith("Este archivo no existe") ? "text-muted-foreground" : "text-destructive"}`}>{error}</p>}
           {!file && !error && <p className="text-sm text-muted-foreground">Abriendo…</p>}
-          {file && (isMd ? <Md text={file.text} onOpenFile={onOpenFile} /> : <pre className="whitespace-pre-wrap font-mono text-xs">{file.text}</pre>)}
+          {file && (file.folder ? <FolderList file={file} onOpenFile={onOpenFile} /> : isMd ? <Md text={file.text ?? ""} onOpenFile={onOpenFile} /> : <pre className="whitespace-pre-wrap font-mono text-xs">{file.text}</pre>)}
         </div>
         )}
       </aside>

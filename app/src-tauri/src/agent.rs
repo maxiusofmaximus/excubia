@@ -947,6 +947,21 @@ pub fn photo_read(state: State<'_, AgentState>, file: String) -> Result<String, 
     Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
+/// Lo que hay en una carpeta: los archivos, del más nuevo al más viejo, y después las subcarpetas.
+fn folder_items(dir: &Path) -> std::io::Result<(Vec<Value>, usize)> {
+    const MAX: usize = 200;
+    let mut all: Vec<(bool, std::time::SystemTime, String)> = std::fs::read_dir(dir)?
+        .flatten()
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            Some((m.is_dir(), m.modified().unwrap_or(std::time::UNIX_EPOCH), e.file_name().to_string_lossy().into_owned()))
+        })
+        .collect();
+    all.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    let more = all.len().saturating_sub(MAX);
+    Ok((all.into_iter().take(MAX).map(|(dir, _, name)| json!({ "name": name, "dir": dir })).collect(), more))
+}
+
 /// Ruta relativa al proyecto que se mira, o absoluta; solo dentro de carpetas concedidas, nunca claves.
 #[tauri::command(async)]
 pub fn project_file_read(state: State<'_, AgentState>, path: String, conversation_id: Option<String>) -> Result<Value, String> {
@@ -959,12 +974,16 @@ pub fn project_file_read(state: State<'_, AgentState>, path: String, conversatio
     if is_secret(&full) {
         return Err("Ese archivo guarda claves o credenciales: no se muestra.".to_owned());
     }
+    let shown = full.display().to_string().trim_start_matches(r"\\?\").to_owned();
     let meta = std::fs::metadata(&full).map_err(|e| e.to_string())?;
+    if meta.is_dir() {
+        let (items, more) = folder_items(&full).map_err(|e| open_error(&full, e.kind()))?;
+        return Ok(json!({ "path": shown, "folder": items, "more": more }));
+    }
     if meta.len() > 1_000_000 {
         return Err("Es demasiado grande para verlo aquí (más de 1 MB).".to_owned());
     }
     let text = String::from_utf8(std::fs::read(&full).map_err(|e| e.to_string())?).map_err(|_| "No es un archivo de texto.".to_owned())?;
-    let shown = full.display().to_string().trim_start_matches(r"\\?\").to_owned();
     Ok(json!({ "path": shown, "text": text }))
 }
 
@@ -1102,6 +1121,16 @@ pub fn mobile_revoke(state: State<'_, AgentState>, device_id: String) -> Result<
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_folder_shows_what_is_inside_instead_of_access_denied() {
+        let d = std::env::temp_dir().join(format!("excubia-carpeta-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("frames")).unwrap();
+        std::fs::write(d.join("video.mp4"), b"x").unwrap();
+        let (items, more) = super::folder_items(&d).unwrap();
+        assert_eq!((items, more), (vec![serde_json::json!({ "name": "video.mp4", "dir": false }), serde_json::json!({ "name": "frames", "dir": true })], 0));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn el_visor_no_muestra_la_clave_de_insforge_y_explica_lo_que_no_existe() {
         assert!(super::is_secret(std::path::Path::new(r"D:\p\.insforge\project.json")));
