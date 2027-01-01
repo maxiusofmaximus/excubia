@@ -20,7 +20,12 @@ $env:PATH = "$tc\flutter\bin;$env:JAVA_HOME\bin;$tc\android-sdk\cmdline-tools\la
 # Los paquetes, siempre desde esta cache: si quedaron en otra unidad (un «pub add» sin este entorno), Kotlin no compila.
 # Va antes de pedir la contrasena para no hacer esperar a nadie por un fallo que ya se ve aqui.
 Push-Location (Join-Path $repo 'mobile')
-& "$tc\flutter\bin\flutter.bat" pub get --enforce-lockfile
+# Primero sin internet: lo normal es tenerlos ya, y una conexion muerta dejo esto colgado 70 minutos (2026-12-31).
+& "$tc\flutter\bin\flutter.bat" pub get --offline --enforce-lockfile
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Faltan paquetes: se descargan. Si pasa de 5 minutos, cierra la ventana y avisa."
+    & "$tc\flutter\bin\flutter.bat" pub get --enforce-lockfile
+}
 $pub = $LASTEXITCODE
 Pop-Location
 if ($pub -ne 0) { throw "No se pudieron preparar los paquetes ($pub). No se compilo nada." }
@@ -39,7 +44,7 @@ if (-not $plain) { throw 'No se pudo abrir el almacen tras 3 intentos. No se com
 
 try {
     Push-Location (Join-Path $repo 'mobile')
-    & "$tc\flutter\bin\flutter.bat" build apk --release --target-platform android-arm64,android-x64
+    & "$tc\flutter\bin\flutter.bat" build apk --release --no-pub --target-platform android-arm64,android-x64
     if ($LASTEXITCODE -ne 0) { throw "La compilacion fallo ($LASTEXITCODE)" }
 } finally {
     Pop-Location -ErrorAction SilentlyContinue
