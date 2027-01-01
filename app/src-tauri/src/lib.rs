@@ -143,6 +143,7 @@ pub fn run() {
             agent::set_utc_offset,
             agent::decision_dismiss,
             agent::project_file_read,
+            agent::progress_read,
             agent::photo_read,
             agent::claude_status,
             agent::claude_connect,

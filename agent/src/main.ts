@@ -6,6 +6,7 @@ import { z } from "zod";
 import { commandRule, connectorTool, decide, defaultTempDirs, integrationTool, isScript, isWriteTool, onlyOwnFiles, planAllows, detectInstalls, worksIn, writesInside } from "./policy.ts";
 import { workFolder } from "./workfolder.ts";
 import { onPhotos } from "./photos.ts";
+import { onProgress } from "./progress.ts";
 import { localIntegrations, onConfirm, onProblem, sendScheduled } from "./local.ts";
 import { approveMail, forgetMail, mailCard, mailForm, mailNote, missingMail, readChange, useOwnMail, type MailForm } from "./mail.ts";
 import { startMailQueue } from "./mailqueue.ts";
@@ -76,6 +77,9 @@ onProblem((c, que, porque) => {
   if (runs.has(c)) problemEmit.get(c)?.({ type: "problem", que, porque });
 });
 // La confirmación que pide el propio servicio (Google) va a la persona como otra tarjeta; si el turno se para, es que no.
+onProgress((c, p) => {
+  if (runs.has(c)) problemEmit.get(c)?.({ type: "progress", ...p });
+});
 onPhotos((c, fotos) => {
   if (runs.has(c)) problemEmit.get(c)?.({ type: "photos", fotos });
 });
@@ -121,6 +125,7 @@ Excubia tiene la pantalla Integraciones (menú de la izquierda), donde la person
 Antes de crear un repositorio, un proyecto o algo parecido en una cuenta (GitHub, Supabase, Vercel…), lista los que ya hay. Si existe uno igual o parecido, no crees otro: dilo y pregunta si usa ese.
 Trabaja solo dentro de la carpeta concedida: no crees ni clones proyectos fuera de ella. Si te piden otro proyecto, dilo y pide que lo elijan como carpeta.
 Si preguntan qué es un programa o proceso de este PC, qué arranca solo o si algo es de fiar, usa primero programas_ver: ya tiene su firma, cómo arranca y a qué se conecta. Contesta con eso y, si hace falta, con internet; no lances comandos para buscar lo mismo.
+Si lanzas un trabajo de más de un minuto que va dejando archivos numerados (un render, una conversión por lotes), pon su barra con progreso_mostrar justo después de lanzarlo, en una carpeta solo para él. Hasta que el archivo final exista, di que aún no se puede ver y no lo nombres como si ya estuviera.
 Si ayudas a elegir, comparar o reconocer algo que se ve (carros, productos, ropa, muebles, lugares), enseña sus fotos con fotos_mostrar antes de tu respuesta, sin que te lo pidan: la gente reconoce las cosas por su figura y su color. Una por candidato que siga en pie: primero la del propio anuncio o ficha; si no la da, una igual (mismo modelo y año) de la página del fabricante o de Wikipedia, que eliges con fotos_buscar. Repítelo cuando aparezcan candidatos nuevos, no con los que ya enseñaste.
 Si un paso exige que la persona esté delante del PC (por ejemplo, confirmar algo en su navegador), dilo antes de empezar.
 Antes de decir que has terminado, ejecuta las pruebas del proyecto si existen y di el resultado tal cual.

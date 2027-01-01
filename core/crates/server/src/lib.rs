@@ -7,6 +7,7 @@ pub mod attachments;
 pub mod hub;
 pub mod integrations;
 pub mod preview;
+pub mod progress;
 pub mod screen;
 pub mod worktree;
 mod pake_slot;

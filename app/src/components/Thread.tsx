@@ -7,6 +7,7 @@ import { parseAttachments } from "@/lib/attachments";
 import { AlfredFace } from "@/components/Alfred";
 import { Changes } from "@/components/Changes";
 import { Photos } from "@/components/Photos";
+import { JobProgress } from "@/components/JobProgress";
 import { Verdict } from "@/components/Verdict";
 
 type ToolEntry = Extract<ThreadEntry, { kind: "tool" }>;
@@ -90,6 +91,7 @@ export function Thread({ entries, status, onOpenFile, onFix, onUndo, judging }: 
         const { e, i } = it;
         if (e.kind === "tool") return <div key={i} className="msg-new ml-[52px]"><ToolLine t={e} /></div>;
         if (e.kind === "photos") return <Photos key={i} fotos={e.fotos} />;
+        if (e.kind === "progress") return <JobProgress key={i} job={e.job} onOpenFile={onOpenFile} />;
         if (e.kind === "changes") return <Changes key={i} c={e} onUndo={onUndo} onOpenFile={onOpenFile} busy={status === "working" || status === "blocked"} />;
         if (e.kind === "verdict") return <Verdict key={i} v={e} onOpenFile={onOpenFile} onFix={n === items.length - 1 ? onFix : undefined} />;
         if (e.kind === "user") {

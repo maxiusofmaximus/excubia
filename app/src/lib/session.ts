@@ -68,6 +68,7 @@ export type AgentEvent =
   | { type: "text"; text: string }
   | { type: "tool"; name: string; summary: string }
   | { type: "photos"; fotos: Photo[] }
+  | ({ type: "progress" } & Job)
   | ({ type: "changes" } & ChangesInfo)
   | { type: "undone"; id: string; deshecho: boolean; hechos: number; saltados: Array<{ archivo: string; porque: string }>; error?: string }
   | ({ type: "approval_request" } & Approval)
@@ -84,6 +85,8 @@ export type AgentEvent =
   | ({ type: "models" } & EngineModels);
 
 /** Una foto de lo que Alfred compara; `referencia`: del mismo modelo, no de esa unidad. */
+/** Un trabajo largo que va dejando archivos; cuánto lleva lo cuenta el PC, no Alfred. */
+export interface Job { titulo: string; carpeta: string; extension: string; total: number; resultado?: string; desde: number; conversationId?: string }
 export interface Photo { archivo: string; titulo: string; fuente: string; enlace: string; referencia: boolean }
 
 export type ThreadEntry =
@@ -92,6 +95,7 @@ export type ThreadEntry =
   | { kind: "agent"; text: string }
   | { kind: "tool"; name: string; summary: string }
   | { kind: "photos"; fotos: Photo[] }
+  | { kind: "progress"; job: Job }
   | ({ kind: "changes" } & ChangesInfo)
   | ({ kind: "verdict" } & VerdictInfo);
 
@@ -186,6 +190,10 @@ function reduceEvent(s0: Session, e: AgentEvent): Session {
       return { ...s, status: s.approvals.length ? "blocked" : "working", problems: withoutStall(s.problems), thread: [...s.thread, { kind: "agent", text: e.text }] };
     case "photos":
       return { ...s, thread: [...s.thread, { kind: "photos", fotos: e.fotos }] };
+    case "progress": {
+      const { type: _, ...job } = e;
+      return { ...s, thread: [...s.thread, { kind: "progress", job }] };
+    }
     case "changes": {
       const { type: _t, ...c } = e;
       return { ...s, thread: [...s.thread, { kind: "changes", ...c }] };

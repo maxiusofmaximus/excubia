@@ -987,6 +987,24 @@ pub fn project_file_read(state: State<'_, AgentState>, path: String, conversatio
     Ok(json!({ "path": shown, "text": text }))
 }
 
+/// Cómo va un trabajo largo, contado en los archivos de su carpeta (solo dentro de las concedidas).
+#[tauri::command(async)]
+pub fn progress_read(state: State<'_, AgentState>, job: Value, conversation_id: Option<String>) -> Result<Value, String> {
+    let hub = hub(&state)?;
+    let text = |k: &str| job.get(k).and_then(Value::as_str).unwrap_or_default();
+    let roots = allowed_roots(&hub, conversation_id.as_deref());
+    let inside = |p: &Path| std::fs::canonicalize(p).is_ok_and(|f| roots.iter().any(|g| f.starts_with(g)));
+    let dir = PathBuf::from(text("carpeta"));
+    if !inside(&dir) {
+        return Err("La carpeta de este trabajo ya no está o no es de las concedidas.".to_owned());
+    }
+    // Si el resultado aún no existe, se mira su carpeta.
+    let result = Some(PathBuf::from(text("resultado"))).filter(|r| r.is_absolute() && r.parent().is_some_and(&inside));
+    let since = excubia_server::progress::since_ms(job.get("desde").and_then(Value::as_u64).unwrap_or(0));
+    let total = job.get("total").and_then(Value::as_u64).unwrap_or(1).max(1) as usize;
+    Ok(excubia_server::progress::measure(&excubia_server::progress::Job { dir, ext: text("extension").to_owned(), total, result, since }, std::time::SystemTime::now()))
+}
+
 /// Dirección de la vista previa de un archivo (una página web del proyecto), servida en 127.0.0.1 desde su
 /// carpeta concedida: así cargan sus estilos, scripts e imágenes.
 #[tauri::command(async)]
