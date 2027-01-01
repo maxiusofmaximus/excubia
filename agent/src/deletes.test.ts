@@ -6,6 +6,8 @@ describe("la tarjeta dice qué borra un comando", () => {
     ["rm -rf dist build", ["dist", "build"]],
     ['Remove-Item -Recurse -Force "C:\\Mis cosas\\x" -ErrorAction SilentlyContinue', ["C:\\Mis cosas\\x"]],
     ["cd /d/x && del /q /s viejo.txt", ["viejo.txt"]],
+    ["Remove-Item Env:NOFOG, C:\\x\\a.png", ["C:\\x\\a.png"]],
+    ["$env:NOFOG=1; blender -b x; Remove-Item Env:NOFOG -ErrorAction SilentlyContinue", []],
     ["ls && rm a.txt > /dev/null", ["a.txt"]],
     ["Get-ChildItem *.log | Remove-Item", ["lo que le pase la orden anterior"]],
     ["Get-ChildItem | ForEach-Object { Remove-Item $_ }", ["$_"]],

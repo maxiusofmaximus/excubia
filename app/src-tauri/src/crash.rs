@@ -18,6 +18,8 @@ pub fn watch() {
         let reason = info.payload().downcast_ref::<String>().map(String::as_str).or_else(|| info.payload().downcast_ref::<&str>().copied()).unwrap_or("sin motivo");
         let place = info.location().map(ToString::to_string).unwrap_or_default();
         if let Some(f) = log_file() {
+            // En el primer arranque la carpeta aún no existe.
+            let _ = f.parent().map(std::fs::create_dir_all);
             let _ = std::fs::write(f, report(reason, &place));
         }
         if !cfg!(test) {

@@ -5,6 +5,8 @@ const VERB = /(?:^|[{(]\s*|&\s+|\bsudo\s+|\bxargs\s+(?:-\S+\s+)*|-exec\s+)(rm|rm
 /** Opciones de PowerShell cuyo valor no es lo que se borra. */
 const VALUED = /\s-(ErrorAction|EA|Filter|Include|Exclude|WarningAction)\s+("[^"]*"|'[^']*'|\S+)/gi;
 
+/** «Remove-Item Env:X»: una variable de esa consola, que desaparece sola al acabar. No es un archivo. */
+const SESSION_ITEM = /^(env|variable|function|alias):[\\/]?[\w*?-]+$/i;
 /** Otras órdenes que borran o sobrescriben sin vuelta atrás. */
 const OTHERS: Array<[RegExp, string]> = [
   [/\bfind\b.*\s-delete\b/i, "los archivos que encuentre la búsqueda"],
@@ -68,7 +70,8 @@ export function commandDeletes(raw: string, depth = 0): string[] {
     const v = VERB.exec(bare);
     if (v) {
       const t = targets(part.slice(v.index + v[0].length));
-      out.push(...(t.length ? t : ["lo que le pase la orden anterior"]));
+      const real = /^(ri|remove-item)$/i.test(v[1]) ? t.filter((x) => !SESSION_ITEM.test(x)) : t;
+      out.push(...(t.length ? real : ["lo que le pase la orden anterior"]));
     }
     for (const [re, what] of OTHERS) if (re.test(bare)) out.push(what);
     if (CODE_RUNNER.test(part) && CODE_DELETES.test(part)) out.push("archivos, desde un programa");

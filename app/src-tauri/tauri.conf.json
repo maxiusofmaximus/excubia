@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "create": false,
         "title": "Excubia",
         "width": 1100,
         "height": 700,

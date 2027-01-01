@@ -11,6 +11,7 @@ mod integration_keys;
 mod oauth;
 mod screen;
 mod security;
+mod main_window;
 mod mic;
 mod voice;
 mod winvoice;
@@ -67,9 +68,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(agent::AgentState::default())
         .setup(|app| {
-            if let Some(w) = app.get_webview_window("main") {
-                mic::grant(&w);
-            }
+            mic::grant(&main_window::open(app)?);
             agent::setup(app.handle())?;
             tray(app.handle())?;
             Ok(())
