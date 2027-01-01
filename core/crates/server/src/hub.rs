@@ -99,6 +99,8 @@ pub struct Hub {
     seq: AtomicU64,
     /// Dictado: voz (WAV) a texto. Lo pone la app de escritorio; sin él, el celular no puede dictar.
     transcriber: Mutex<Option<Transcriber>>,
+    /// La pantalla del PC en el móvil (apagada de fábrica).
+    screen: std::sync::Arc<crate::screen::Screen>,
     /// Claves de las integraciones (las guarda la app de escritorio en el almacén de Windows).
     secrets: Mutex<Option<Secrets>>,
     /// Si hay clave guardada, sin renovarla por internet: para pintar la pantalla.
@@ -426,11 +428,15 @@ fn terminal(e: Option<&Value>) -> bool {
 }
 
 impl Hub {
+    pub fn screen(&self) -> std::sync::Arc<crate::screen::Screen> {
+        self.screen.clone()
+    }
+
     /// El receptor es lo que hay que escribir al agente, en orden.
     pub fn new() -> (Self, mpsc::UnboundedReceiver<Value>) {
         let (events, _) = broadcast::channel(1024);
         let (inbound, rx) = mpsc::unbounded_channel();
-        (Self { events, inbound, state: Mutex::default(), dir: None, seq: AtomicU64::new(0), transcriber: Mutex::default(), secrets: Mutex::default(), secret_check: Mutex::default(), read: Mutex::default() }, rx)
+        (Self { events, inbound, state: Mutex::default(), dir: None, seq: AtomicU64::new(0), transcriber: Mutex::default(), screen: std::sync::Arc::default(), secrets: Mutex::default(), secret_check: Mutex::default(), read: Mutex::default() }, rx)
     }
 
     /// Como `new`, pero guarda las conversaciones en `conversaciones/` junto a `legacy` y las recupera al

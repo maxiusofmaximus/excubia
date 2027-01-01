@@ -282,7 +282,7 @@ export default function App() {
         ) : screen === "chat" ? (
           <>
             <section ref={scroller} onScroll={(e) => { const el = e.currentTarget; setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 120); }}
-              className="app-backdrop flex-1 overflow-y-auto px-6 pt-6 pb-10">
+              className={`app-backdrop flex-1 overflow-y-auto px-6 pt-6 ${empty ? "pb-4" : "pb-10"}`}>
               <div className="mx-auto max-w-3xl space-y-5">
                 {empty ? (
                   <EmptyState folder={folder} general={general && !conversationId} noEngine={engineReady === false} onEngineReady={checkEngines} grants={session.grants} onPick={() => void choose()}

@@ -6,6 +6,7 @@ import 'alerts_ui.dart';
 import 'decision_card.dart';
 import 'permissions_screen.dart';
 import 'profile_screen.dart';
+import 'screen_view.dart';
 import 'theme.dart';
 
 /// Inicio del móvil: lo que te necesita primero, lo que está en marcha y las conversaciones por proyecto.
@@ -139,11 +140,13 @@ class HomeScreen extends StatelessWidget {
                       onSelected: (v) => switch (v) {
                         'olvidar' => onUnpair(),
                         'avisos' => showAlertsSheet(context),
+                        'pantalla' => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ScreenView(feed: ClientScreen(c.client)))),
                         'permisos' => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PermissionsScreen(conversation: c))),
                         'perfil' => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ProfileScreen(conversation: c))),
                         _ => c.reconnectNow(),
                       },
                       itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'pantalla', child: Text('Ver la pantalla del PC')),
                         PopupMenuItem(value: 'perfil', child: Text('Sobre ti')),
                         PopupMenuItem(value: 'permisos', child: Text('Permisos')),
                         PopupMenuItem(value: 'avisos', child: Text('Avisos en este celular')),

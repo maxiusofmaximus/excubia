@@ -9,6 +9,7 @@ mod firewall;
 mod installs;
 mod integration_keys;
 mod oauth;
+mod screen;
 mod security;
 mod mic;
 mod voice;
@@ -76,6 +77,10 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
+                if window.label() == screen::NOTICE {
+                    screen::cut(window.app_handle());
+                    return;
+                }
                 let _ = window.hide();
             }
         })
@@ -147,6 +152,8 @@ pub fn run() {
             agent::mobile_pair,
             agent::mobile_devices,
             agent::mobile_revoke,
+            screen::screen_status,
+            screen::screen_set,
             security::security_state,
             security::security_scan,
             security::security_known,

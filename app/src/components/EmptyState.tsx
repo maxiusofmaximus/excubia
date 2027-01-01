@@ -31,8 +31,8 @@ export function EmptyState({ folder, general, noEngine, onEngineReady, grants, o
 }) {
   if (noEngine) {
     return (
-      <div className="mx-auto flex max-w-3xl flex-col items-center gap-6 pt-10 text-center">
-        <AlfredFace status="idle" size={132} large />
+      <div className="mx-auto flex max-w-3xl flex-col items-center gap-6 pt-10 text-center [@media(max-height:820px)]:gap-4 [@media(max-height:820px)]:pt-0 [@media(max-height:640px)]:gap-2">
+        <div className="[@media(max-height:820px)]:[zoom:0.65] [@media(max-height:640px)]:hidden"><AlfredFace status="idle" size={132} large /></div>
         <div className="space-y-1">
           <h1 className="comic-title text-2xl">Hola, soy Alfred</h1>
           <p className="text-sm text-muted-foreground">
@@ -48,8 +48,8 @@ export function EmptyState({ folder, general, noEngine, onEngineReady, grants, o
   }
   if (general) {
     return (
-      <div className="mx-auto flex max-w-xl flex-col items-center gap-6 pt-10 text-center">
-        <AlfredFace status="idle" size={132} large />
+      <div className="mx-auto flex max-w-xl flex-col items-center gap-6 pt-10 text-center [@media(max-height:820px)]:gap-4 [@media(max-height:820px)]:pt-0 [@media(max-height:640px)]:gap-2">
+        <div className="[@media(max-height:820px)]:[zoom:0.65] [@media(max-height:640px)]:hidden"><AlfredFace status="idle" size={132} large /></div>
         <div className="space-y-1">
           <h1 className="comic-title text-2xl">Hola, soy Alfred</h1>
           <p className="text-sm text-muted-foreground">
@@ -58,7 +58,7 @@ export function EmptyState({ folder, general, noEngine, onEngineReady, grants, o
         </div>
         <div className="flex w-full flex-col gap-2">
           {GENERAL_SUGGESTIONS.map((s) => (
-            <button key={s} onClick={() => onSuggest(s.replace(/…$/, ""))} className="border bg-card px-4 py-2.5 text-left text-sm hover:border-primary">
+            <button key={s} onClick={() => onSuggest(s.replace(/…$/, ""))} className="border bg-card px-4 py-2.5 text-left text-sm [@media(max-height:640px)]:py-1.5 hover:border-primary">
               {s}
             </button>
           ))}
@@ -78,8 +78,8 @@ export function EmptyState({ folder, general, noEngine, onEngineReady, grants, o
     );
   }
   return (
-    <div className="mx-auto flex max-w-xl flex-col items-center gap-6 pt-10 text-center">
-      <AlfredFace status="idle" size={132} large />
+    <div className="mx-auto flex max-w-xl flex-col items-center gap-6 pt-10 text-center [@media(max-height:820px)]:gap-4 [@media(max-height:820px)]:pt-0 [@media(max-height:640px)]:gap-2">
+      <div className="[@media(max-height:820px)]:[zoom:0.65] [@media(max-height:640px)]:hidden"><AlfredFace status="idle" size={132} large /></div>
       <div className="space-y-1">
         <h1 className="comic-title text-2xl">Hola, soy Alfred</h1>
         <p className="text-sm text-muted-foreground">
@@ -104,7 +104,7 @@ export function EmptyState({ folder, general, noEngine, onEngineReady, grants, o
       {folder && (
         <div className="flex w-full flex-col gap-2">
           {SUGGESTIONS.map((s) => (
-            <button key={s} onClick={() => onSuggest(s)} className="border bg-card px-4 py-2.5 text-left text-sm hover:border-primary">
+            <button key={s} onClick={() => onSuggest(s)} className="border bg-card px-4 py-2.5 text-left text-sm [@media(max-height:640px)]:py-1.5 hover:border-primary">
               {s}
             </button>
           ))}

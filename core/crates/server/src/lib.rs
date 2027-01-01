@@ -7,6 +7,7 @@ pub mod attachments;
 pub mod hub;
 pub mod integrations;
 pub mod preview;
+pub mod screen;
 pub mod worktree;
 mod pake_slot;
 mod tls;
@@ -17,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::{to_bytes, Body, Bytes};
-use axum::extract::{ConnectInfo, Path as UrlPath, Request, State};
+use axum::extract::{ConnectInfo, Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -117,6 +118,8 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/v1/transcribe", post(transcribe).layer(axum::extract::DefaultBodyLimit::max(30 * 1024 * 1024)))
         .route("/v1/attachments", post(attachment).layer(axum::extract::DefaultBodyLimit::max(crate::attachments::MAX_BYTES / 3 * 4 + 64 * 1024)))
         .route("/v1/photos/{file}", get(photo))
+        .route("/v1/screen", get(screen_info))
+        .route("/v1/screen/live", get(screen_live))
         .route("/v1/approvals/{id}", post(approval))
         .route("/v1/conversations", get(conversations))
         .route("/v1/conversations/{id}", get(conversation))
@@ -138,6 +141,9 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/v1/health", get(|| async { Json(json!({ "ok": true, "app": "excubia" })) }))
         .route("/v1/pair/pake/start", post(pake_start))
         .route("/v1/pair/pake/finish", post(pake_finish))
+        // Sin firma: el pase (128 bits) solo lo conoce quien recibe la imagen, y solo sirve para decir «ya la pinté».
+        // Firmar 10 por segundo llenaría la memoria de firmas usadas, que protege las aprobaciones.
+        .route("/v1/screen/ack/{token}/{n}", post(screen_ack))
         .merge(signed)
         .with_state(state)
 }
@@ -366,6 +372,37 @@ async fn events(State(state): State<Arc<AppState>>, Extension(device): Extension
         .take_while(move |_| still_trusted(&devices, &id))
         .map(|r| Ok::<Event, std::convert::Infallible>(Event::default().data(r.map(|v| v.to_string()).unwrap_or_default())));
     Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(20)))
+}
+
+/// Si se puede ver la pantalla del PC y qué monitores hay.
+async fn screen_info(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let screen = state.hub.screen();
+    let monitors = tokio::task::spawn_blocking(move || screen.monitors()).await.unwrap_or_default();
+    Json(json!({ "on": state.hub.screen().is_on(), "monitors": monitors }))
+}
+
+#[derive(Deserialize)]
+struct ScreenQuery {
+    monitor: u32,
+    width: u32,
+}
+
+async fn screen_live(State(state): State<Arc<AppState>>, Extension(device): Extension<VerifiedDevice>, Query(q): Query<ScreenQuery>) -> Response {
+    let id = device.device_id.clone();
+    let who = state.devices.list().into_iter().find(|d| d.device_id == id).and_then(|d| d.label).unwrap_or_else(|| "Un móvil".into());
+    let devices = state.devices.clone();
+    match screen::watch(state.hub.screen(), who, q.monitor, q.width, move || still_trusted(&devices, &id)).await {
+        Ok(rx) => {
+            let live = tokio_stream::wrappers::ReceiverStream::new(rx).map(|m| Ok::<Event, std::convert::Infallible>(Event::default().data(m.to_string())));
+            Sse::new(live).into_response()
+        }
+        Err(screen::OpenError::Off) => refuse(StatusCode::CONFLICT, "screen_off"),
+        Err(screen::OpenError::NoNotice) => refuse(StatusCode::SERVICE_UNAVAILABLE, "screen_notice"),
+    }
+}
+
+async fn screen_ack(State(state): State<Arc<AppState>>, UrlPath((token, n)): UrlPath<(String, u64)>) -> StatusCode {
+    if state.hub.screen().ack(&token, n) { StatusCode::NO_CONTENT } else { StatusCode::GONE }
 }
 
 async fn app_state(State(state): State<Arc<AppState>>) -> Json<Value> {

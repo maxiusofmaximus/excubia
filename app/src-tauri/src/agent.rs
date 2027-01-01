@@ -134,6 +134,7 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     hub.set_secrets(Arc::new(|id: &str| if let Some(p) = signin(id) { crate::oauth::access_token(p, id) } else { crate::integration_keys::load(id) }));
     hub.set_secret_check(Arc::new(|id: &str| if signin(id).is_some() { crate::oauth::connected(id) } else { crate::integration_keys::load(id).is_some() }));
     // Los pases de las cuentas se renuevan ya, para que el primer mensaje no espere por ellos.
+    hub.screen().install(Arc::new(crate::screen::PcScreen::new(app.clone())), data_dir.join("pantalla.txt"));
     let early = hub.clone();
     std::thread::spawn(move || early.renew_integrations());
     let preview_app = app.clone();
@@ -256,7 +257,7 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-fn hub(state: &State<'_, AgentState>) -> Result<Arc<Hub>, String> {
+pub(crate) fn hub(state: &State<'_, AgentState>) -> Result<Arc<Hub>, String> {
     state.hub.get().cloned().ok_or_else(|| "el núcleo aún no ha arrancado".to_owned())
 }
 

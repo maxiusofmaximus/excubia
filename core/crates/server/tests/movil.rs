@@ -176,6 +176,49 @@ async fn pair_watch_and_approve_from_the_phone() {
     let (status, _) = request(&mut tls, "POST", path, &signed(&key, &device, "POST", path, body.as_bytes()), body.as_bytes()).await;
     assert_eq!(status, 409);
 
+    // La pantalla del PC: apagada de fábrica; encendida en el PC, llega por la conexión firmada y se confirma.
+    struct Eye;
+    impl excubia_server::screen::ScreenSource for Eye {
+        fn monitors(&self) -> Vec<excubia_server::screen::Monitor> {
+            vec![excubia_server::screen::Monitor { id: 7, name: "Principal".into(), width: 1920, height: 1080, primary: true }]
+        }
+        fn shot(&self, monitor: u32, width: u32, last: Option<u64>) -> Result<Option<excubia_server::screen::Shot>, excubia_server::screen::ShotError> {
+            assert_eq!((monitor, width), (7, 1280));
+            Ok(Some(excubia_server::screen::Shot { key: last.unwrap_or(0) + 1, jpeg: vec![0xFF, 0xD8] }))
+        }
+        fn show_notice(&self, who: &str) -> bool {
+            who == "Pixel de prueba"
+        }
+        fn hide_notice(&self) {}
+    }
+    hub.screen().install(Arc::new(Eye), dir.join("pantalla.txt"));
+    let live = "/v1/screen/live?monitor=7&width=1280";
+    assert_eq!(request(&mut tls, "GET", "/v1/screen", &[], b"").await.0, 401);
+    let (_, info) = request(&mut tls, "GET", "/v1/screen", &signed(&key, &device, "GET", "/v1/screen", b""), b"").await;
+    assert_eq!(info, json!({ "on": false, "monitors": [] }));
+    assert_eq!(request(&mut tls, "GET", live, &signed(&key, &device, "GET", live, b""), b"").await.0, 409);
+    hub.screen().set_on(true).unwrap();
+    let mut eye = connect(&link).await;
+    let head = format!(
+        "GET {live} HTTP/1.1\r\nhost: excubia\r\n{}\r\n",
+        signed(&key, &device, "GET", live, b"").iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect::<String>()
+    );
+    eye.write_all(head.as_bytes()).await.unwrap();
+    let mut seen = String::new();
+    while !seen.contains("\"n\":3") {
+        let n = tokio::time::timeout(Duration::from_secs(5), eye.read(&mut chunk)).await.expect("imagen a tiempo").unwrap();
+        seen.push_str(&String::from_utf8_lossy(&chunk[..n]));
+    }
+    assert!(seen.contains("/9g="), "{seen}");
+    let token = seen.split("\"token\":\"").nth(1).unwrap().split('"').next().unwrap().to_owned();
+    assert_eq!(request(&mut tls, "POST", "/v1/screen/ack/inventado/3", &[], b"").await.0, 410);
+    assert_eq!(request(&mut tls, "POST", &format!("/v1/screen/ack/{token}/3"), &[], b"").await.0, 204);
+    hub.screen().set_on(false).unwrap();
+    while !seen.contains("cortado") {
+        let n = tokio::time::timeout(Duration::from_secs(5), eye.read(&mut chunk)).await.expect("corte a tiempo").unwrap();
+        seen.push_str(&String::from_utf8_lossy(&chunk[..n]));
+    }
+
     // Un adjunto desde el móvil: se guarda en el PC y vuelve su ruta; una «imagen» falsa se rechaza.
     let png = [0x89u8, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
     use base64::Engine;

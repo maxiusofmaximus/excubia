@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Smartphone, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ScreenShare } from "./ScreenShare";
 
 interface Offer { code: string; uri: string; expires_at: number; addresses: string[] }
 interface Device { device_id: string; label: string | null; created_at: number; last_seen_at: number | null }
@@ -90,6 +91,8 @@ export function Mobile() {
           </div>
         )}
         {offer && left === 0 && <p className="text-sm text-muted-foreground">El código caducó. Pide otro.</p>}
+
+        <ScreenShare />
 
         <h3 className="comic-title text-sm">Móviles emparejados</h3>
         {devices.length === 0 && <p className="text-sm text-muted-foreground">Ninguno todavía.</p>}

@@ -8,6 +8,7 @@ import 'package:excubia_movil/src/rust/api/stream.dart' as stream;
 
 import 'pake_pairing.dart';
 import 'pinned_client.dart';
+import 'screen.dart';
 import 'session.dart';
 import 'store.dart';
 import 'attachments.dart';
@@ -360,6 +361,40 @@ class ExcubiaClient {
     if (a.status >= 300) throw ClientException('El PC respondió ${a.status}.');
     return true;
   }
+
+  /// Si el PC deja ver su pantalla y qué monitores tiene.
+  Future<({bool on, List<PcMonitor> monitors})> screenInfo() async {
+    final a = await _get('/v1/screen');
+    if (a.status == 404) throw ClientException('El Excubia del PC es anterior: actualízalo para ver su pantalla.');
+    if (a.status != 200) throw ClientException('El PC respondió ${a.status}.');
+    final j = jsonDecode(a.body) as Map<String, dynamic>;
+    return (on: j['on'] == true, monitors: [for (final m in (j['monitors'] as List? ?? const [])) PcMonitor.of(m as Map<String, dynamic>)]);
+  }
+
+  /// La pantalla en directo. Termina si se corta la conexión.
+  Stream<ScreenMessage> screenLive(int monitor, int width) async* {
+    final target = '/v1/screen/live?monitor=$monitor&width=$width';
+    final lines = transport.eventLines(
+      addresses: pairing.addresses,
+      pins: HostPins(primary: pairing.pin),
+      target: target,
+      headers: _signed('GET', target, const []),
+    );
+    await for (final line in lines) {
+      final m = ScreenMessage.line(line);
+      if (m != null) yield m;
+    }
+  }
+
+  /// «Ya pinté hasta aquí». Va sin firma: el pase solo lo conoce quien recibe la imagen.
+  Future<void> screenAck(String token, int n) => transport.request(
+        addresses: pairing.addresses,
+        pins: HostPins(primary: pairing.pin),
+        method: 'POST',
+        target: '/v1/screen/ack/$token/$n',
+        headers: const {},
+        body: const [],
+      );
 
   /// La conversación desde el principio y lo que vaya llegando. Termina si se corta la conexión.
   Stream<Map<String, dynamic>> events() async* {
