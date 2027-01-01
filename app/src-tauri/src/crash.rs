@@ -23,26 +23,33 @@ pub fn watch() {
             let _ = std::fs::write(f, report(reason, &place));
         }
         if !cfg!(test) {
-            tell();
+            message("Excubia tuvo un fallo y se va a cerrar. Tus conversaciones están guardadas.\n\nVuelve a abrirla. Si el PC está muy cargado, espera un poco antes.", ERROR);
         }
     }));
 }
 
+/// Un aviso de error con «Aceptar»; o uno de atención con «Reintentar» y «Cancelar».
+pub const ERROR: u32 = 0x10;
+pub const RETRY: u32 = 0x30 | 0x5;
+
+/// Por delante de las demás ventanas. Dice si se pulsó «Reintentar».
 #[cfg(windows)]
-fn tell() {
+pub fn message(text: &str, kind: u32) -> bool {
     #[link(name = "user32")]
     unsafe extern "system" {
         fn MessageBoxW(owner: isize, text: *const u16, title: *const u16, kind: u32) -> i32;
     }
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let text = wide("Excubia tuvo un fallo y se va a cerrar. Tus conversaciones están guardadas.\n\nVuelve a abrirla. Si el PC está muy cargado, espera un poco antes.");
+    let text = wide(text);
     let title = wide("Excubia");
-    // Aviso de error, por delante de las demás ventanas.
-    unsafe { MessageBoxW(0, text.as_ptr(), title.as_ptr(), 0x10 | 0x1_0000 | 0x4_0000) };
+    const ID_RETRY: i32 = 4;
+    unsafe { MessageBoxW(0, text.as_ptr(), title.as_ptr(), kind | 0x1_0000 | 0x4_0000) == ID_RETRY }
 }
 
 #[cfg(not(windows))]
-fn tell() {}
+pub fn message(_: &str, _: u32) -> bool {
+    false
+}
 
 #[cfg(test)]
 mod tests {
